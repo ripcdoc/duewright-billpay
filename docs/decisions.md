@@ -52,6 +52,19 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 5. A bill paid in parts counts once when the app looks for price increases.
 6. Bills still to do in a session count as unpaid too, not only the skipped ones, so an extra card payment is never offered ahead of them.
 
+## Assumed, please confirm (corrections, after the code review)
+
+1. "Nothing more is due now", for a card paid less than its minimum, moves its due date on as if the minimum was paid.
+2. A part payment on a card counts toward the minimum that is due now. Entering a new minimum starts again.
+3. The question is asked only when the payment would count toward the minimum. Extra paid early is just extra.
+4. When savings go to another account, there are two answers: the money was moved, so both balances change, or it was there all along, so only the label changes. An account cannot be changed while an agreed session is open.
+5. More spent from living money than there is comes out of what is left.
+6. Set-aside money with no savings item is kept back in the session it was planned in. The next session starts again from the checking balance.
+7. A bill that is retired, paused or no longer saved for during a session drops out of the savings transfer. The money is then free. What was already moved stays moved.
+8. Correcting an amount changes balances and savings by the difference. It never moves a due date. Removing a payment puts the date back only when nothing has moved it since.
+9. Payments cannot be removed, nor their amounts changed, while an agreed session is open, because it has already counted them. In the session, "Take this back" does it.
+10. Removing a payment from a finished session changes its report: the item is listed as skipped, with the date it was removed. The totals saved with the report stay as they were.
+
 ## Assumed, please confirm (several paydays)
 
 1. Money is held back after bills, savings and living money, and before holiday money and extra card payments. If it cannot all be held, the plan says so but does not count the payday itself as short.
@@ -129,6 +142,8 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 - When someone chooses to save less, the suggestion is to cut the bill due furthest away first.
 - For a bill with an early-payment discount, use the discount deadline and amount. Later amounts go in the notes.
 - When less than a bill's amount is recorded, the app asks whether the rest is still owed (2026-12-26). If it is, the rest keeps its due date and importance. The next month's bill is added separately.
+- When a card is paid less than its minimum, the app asks whether the rest is still owed (2026-12-26). If it is, that money is kept back, not offered to another card.
+- Set-aside money with no savings account to go to is kept back, not offered to a card (2026-12-26).
 - Every unpaid bill in a session, flexible ones too, comes before extra card payments (2026-12-26). Card minimums are still offered.
 - With several paydays, some of a paycheck is held back when a later payday's bills need more than the usual paycheck (2026-12-26). Without a usual paycheck amount, each payday only pays what is due before the next one. Once a month stays the normal setting.
 - A card's statement balance is paid in full from leftover money only, after bills, savings and living money (2026-12-26). It comes before other extra card payments.

@@ -105,7 +105,7 @@ function Question({ step, questions, session }: { step: string; questions: strin
   const account = state.accounts.find((a) => a.id === id);
   return (
     <>
-      {kind === 'checking' && <CheckingQuestion session={session} busy={busy} error={error} fail={setError} onDone={(checkingCents) => void goOn({ checkingCents })} />}
+      {kind === 'checking' && <CheckingQuestion session={session} busy={busy} error={error} fail={setError} onDone={(checkingCents, includesEmergency) => void goOn({ checkingCents, ...(includesEmergency !== null && { includesEmergency }) })} />}
       {kind === 'cleared' && <ClearedQuestion busy={busy} error={error} onDone={(clearedIds) => void goOn({ clearedIds })} />}
       {kind === 'card' && card && <CardQuestion card={card} busy={busy} error={error} fail={setError} onDone={(balanceCents, minimumCents, statementCents) => void goOn({ card: { id: card.id, balanceCents, minimumCents, statementCents } })} />}
       {kind === 'account' && account && <><h1>{account.name}</h1><BalanceEditor account={account} action="Next" onSaved={() => void goOn()} /></>}
@@ -137,7 +137,9 @@ function Question({ step, questions, session }: { step: string; questions: strin
 }
 
 type Ask = { busy: boolean; error: string | null };
-function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { session: SessionState; fail: (m: string) => void; onDone: (cents: number) => void }) {
+function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { session: SessionState; fail: (m: string) => void; onDone: (cents: number, includesEmergency: boolean | null) => void }) {
+  const { emergencyCents } = session;
+  const [included, setIncluded] = useState(session.checkingCents !== null && emergencyCents > 0 && session.addedCents === 0 ? 'yes' : '');
   const [text, setText] = useState(asText(session.checkingCents));
   return (
     <>
@@ -145,10 +147,15 @@ function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { sessio
       <Form busy={busy} error={error} action="Next" onSubmit={() => {
         const cents = parseMoney(text);
         if (cents === null) return fail('Enter the balance your bank shows, like 1200.00.');
-        onDone(cents);
+        if (emergencyCents > 0 && !included) return fail('Say whether the emergency money is in that balance.');
+        onDone(cents, emergencyCents > 0 ? included === 'yes' : null);
       }}>
         <MoneyField label="Checking balance" value={text} onValue={setText} autoFocus
-          hint={`Use the balance the bank shows. Leave out any overdraft cushion.${session.addedCents ? ' If you already moved emergency money over, include it.' : ''}`} />
+          hint="Use the balance the bank shows. Leave out any overdraft cushion." />
+        {emergencyCents > 0 && (
+          <Select label={`Is the ${formatMoney(emergencyCents)} of emergency money in that balance?`} hint="You chose to use it for this session. It is counted once either way." value={included} onValue={setIncluded}
+            options={[['', 'Choose an answer'], ['no', 'No, it has not arrived yet'], ['yes', 'Yes, the balance includes it']]} />
+        )}
       </Form>
     </>
   );
@@ -175,7 +182,9 @@ function ClearedQuestion({ busy, error, onDone }: Ask & { onDone: (ids: string[]
 
 function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRecord; fail: (m: string) => void; onDone: (balance: number, minimum: number, statement: number | null) => void }) {
   const [balance, setBalance] = useState(asText(card.balanceCents));
-  const [minimum, setMinimum] = useState(asText(card.minimumCents));
+  // What was already paid toward it is no longer asked for.
+  const minimumLeft = Math.max(0, card.minimumCents - (card.partPaidCents ?? 0));
+  const [minimum, setMinimum] = useState(asText(minimumLeft));
   const [statement, setStatement] = useState('');
   return (
     <>
@@ -187,7 +196,7 @@ function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRec
         if (m === null || m < 0) return fail('Enter the minimum payment, like 25.00.');
         const s = statement.trim() === '' ? null : parseMoney(statement);
         if (statement.trim() !== '' && (s === null || s < 0)) return fail('Enter the statement balance, like 120.00, or leave it empty.');
-        onDone(b, m, s);
+        onDone(b, m === minimumLeft ? card.minimumCents : m, s);
       }}>
         <MoneyField label="Current balance" value={balance} onValue={setBalance} />
         <MoneyField label="Minimum payment due" value={minimum} onValue={setMinimum} />
@@ -228,7 +237,9 @@ function PlanStep({ session }: { session: SessionState }) {
     session: session.month, schedule, paycheckCents, checkingCents: (session.checkingCents ?? 0) + session.addedCents, unclearedCents: state.unclearedCents,
     bills: state.bills, funds: state.funds, cards, plan: s, cardOrder: state.settings.cardOrder, confirmedSaveAhead: saving,
   });
-  const result = problem ? null : work(settings, saveAhead);
+  /** Something paid from living money earlier in this session has already used some of it. */
+  const lessSpent = (s: PlanSettings) => ({ ...s, livingCents: Math.max(0, s.livingCents - session.livingSpentCents) });
+  const result = problem ? null : work(settings && lessSpent(settings), saveAhead);
   const normal = planById('normal');
   const change = () => setAccepted(false);
   const emergency = state.funds.find((f) => f.kind === 'emergency');
@@ -241,6 +252,7 @@ function PlanStep({ session }: { session: SessionState }) {
       <p>Checking {formatMoney(session.checkingCents ?? 0)}{session.addedCents > 0 && ` + ${formatMoney(session.addedCents)} emergency money`}{state.unclearedCents > 0 && ` − ${formatMoney(state.unclearedCents)} not cleared yet`}</p>
       <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(share(planById(id).settings))); change(); }} />
       <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
+      {session.livingSpentCents > 0 && <Notice>{formatMoney(session.livingSpentCents)} of living money is already spent, so this plan keeps back that much less.</Notice>}
       <details open={startsAtZero}>
         <summary>Change amounts for this {word} only</summary>
         <PlanFields texts={texts} onChange={(t) => { setTexts(t); change(); }} />
@@ -289,7 +301,7 @@ function PlanStep({ session }: { session: SessionState }) {
           <p className="hint">You can also save less for a big bill above, or carry on and skip an item when you reach it.</p>
         </section>
       )}
-      {result && <MonthResult result={result} baseline={work(share(normal.settings), {})!} normalName={normal.name} />}
+      {result && <MonthResult result={result} baseline={work(lessSpent(share(normal.settings)), {})!} normalName={normal.name} />}
       {result && result.savingLess.length > 0 && (
         <section className="notice">
           <h2>Saving less now means more later</h2>
@@ -388,7 +400,7 @@ function ItemList({ session }: { session: SessionState }) {
         {session.items!.map((i) => (
           <li key={i.key}>
             <strong>{i.label}</strong>: {STATUS[i.status]}{i.status === 'paid' && ` ${formatMoney(i.paidCents)}`}{i.status === 'part' && `, ${formatMoney(i.paidCents)} of ${formatMoney(i.plannedCents)}. The rest is still owed`}{i.reason && `. ${i.reason}`}
-            {i.status === 'part' && <a className="button" href={`#/pay/bill/${i.refId}`}>Pay more of it</a>}
+            {i.status === 'part' && <a className="button" href={`#/pay/${i.kind}/${i.refId}`}>Pay more of it</a>}
             {(i.status === 'paid' || i.status === 'part' || i.status === 'skipped') && <button disabled={busy} onClick={() => void save('POST', '/api/session/undo', { key: i.key }, () => void save('PUT', '/api/session/step', { step: 'pay' }))}>Take this back</button>}
           </li>
         ))}
@@ -453,6 +465,7 @@ function FinishStep({ session }: { session: SessionState }) {
       <h2>What is left</h2>
       <p>Living money: <strong>{formatMoney(session.livingCents + Math.min(0, session.leftCents))}</strong></p>
       {session.heldCents > 0 && <p>Kept in checking for later paydays: <strong>{formatMoney(session.heldCents)}</strong></p>}
+      {session.noPlaceCents > 0 && <p>Set aside, but still in checking: <strong>{formatMoney(session.noPlaceCents)}</strong>. <a href="#/funds/new">Add a savings item</a>, so next time it has a place to go.</p>}
       {session.leftCents > 0 && <p>Not assigned: <strong>{formatMoney(session.leftCents)}</strong></p>}
       {session.leftCents > 0 && session.heldBackCents > 0 && <p>Unpaid bills{!isMonthly(state.settings.schedule) && ' and the next paydays'} still need {formatMoney(session.heldBackCents)}, so keep it for that first.</p>}
       {big.length > 0 && (

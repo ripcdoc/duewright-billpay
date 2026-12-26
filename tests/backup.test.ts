@@ -15,7 +15,7 @@ function fillEverything(db: Db) {
     INSERT INTO people VALUES ('a', 'Alex', 'scrypt$x', '2030-01-01'), ('b', 'Zoë "Z" O''Neil', NULL, '2030-01-01');
     INSERT INTO settings VALUES ('billDay', '3');
     INSERT INTO accounts (id, name, type, last_four, able_features, balance_cents, balance_on) VALUES ('sav', 'Savings', 'savings', '1234', 1, 61000, '2030-01-03');
-    INSERT INTO cards VALUES ('c', 'Card', NULL, NULL, NULL, 30000, 2500, 1999, 12, NULL${versionOf(db) >= 5 ? ", '2030-01-20'" : ''}${versionOf(db) >= 7 ? ', 9000, 100000' : ''});
+    INSERT INTO cards VALUES ('c', 'Card', NULL, NULL, NULL, 30000, 2500, 1999, 12, NULL${versionOf(db) >= 5 ? ", '2030-01-20'" : ''}${versionOf(db) >= 7 ? ', 9000, 100000' : ''}${versionOf(db) >= 12 ? ', 500' : ''});
     INSERT INTO bills (id, name, priority, every_months, next_due, due_day, expected_cents, paid_from, save_ahead, start_date, notes)
       VALUES ('tax', 'Tax', 'required', 12, '2031-02-28', 31, 60000, 'savings', 1, '2029-01-01', 'Line one' || char(10) || 'Line two');
     INSERT INTO bills (id, name, priority, due_day, expected_cents, balance_cents, paid_from, start_date)
@@ -25,7 +25,7 @@ function fillEverything(db: Db) {
     INSERT INTO funds VALUES ('f', 'Tax', 'bill', 'tax', 'sav', 11000, NULL, '2030-01'), ('e', 'Emergency', 'emergency', NULL, 'sav', 50000, 100000, NULL);
     INSERT INTO month_plans VALUES ('2030-01', 'normal', '{"livingCents":15000}');
     INSERT INTO sessions VALUES ('s', '2030-01', 'completed', 'a', '2030-01-03', '2030-01-03', '{}');
-    INSERT INTO payments VALUES ('p', 'tax', NULL, 's', 'Tax', '2030-01-31', 60000, 60000, 'f', 'savings', '2030-01-03', 'a', 'OK-1', 1, NULL);
+    INSERT INTO payments VALUES ('p', 'tax', NULL, 's', 'Tax', '2030-01-31', 60000, 60000, 'f', 'savings', '2030-01-03', 'a', 'OK-1', 1, NULL${versionOf(db) >= 12 ? ", '{}'" : ''});
     INSERT INTO skips VALUES ('k', 's', NULL, 'c', 'Waiting', 'b');
     INSERT INTO fund_movements VALUES ('m', 'f', -60000, 'Paid', 's', 'p', '2030-01-03', 'a');
     INSERT INTO audit_log VALUES (7, '2030-01-03', 'a', 'note', 'Hello'), (9, '2030-01-04', NULL, 'note', 'Later');

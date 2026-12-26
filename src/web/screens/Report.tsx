@@ -57,6 +57,7 @@ export function MonthReport({ month }: { month: string }) {
           <Line title="Money in" amount={formatMoney(s.moneyInCents)} />
           <Line title="Living money" amount={formatMoney(s.livingCents + Math.min(0, s.leftCents))} />
           {(s.heldCents ?? 0) > 0 && <Line title="Kept for later paydays" amount={formatMoney(s.heldCents!)} />}
+          {(s.noPlaceCents ?? 0) > 0 && <Line title="Set aside, still in checking" amount={formatMoney(s.noPlaceCents!)} />}
           <Line title="Not assigned" amount={formatMoney(Math.max(0, s.leftCents))} />
         </div>
       )}

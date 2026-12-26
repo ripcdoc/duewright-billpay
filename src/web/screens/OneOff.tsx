@@ -15,7 +15,7 @@ function protectedMoney(state: AppState) {
   if (session?.items) {
     const items = session.items.map((i) => (i.status === 'pending' || i.status === 'skipped' ? i.reservedCents
       : i.status === 'part' ? Math.max(0, i.reservedCents - i.fromCheckingCents) : 0));
-    return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)) + session.heldCents, livingCents: session.livingCents };
+    return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)) + session.heldCents + session.noPlaceCents, livingCents: session.livingCents };
   }
   // Until the next bill day arrives, its bills wait for that deposit. Only older ones need covering now.
   const month = today >= sessionDay(state.nextSession, settings.schedule) ? state.nextSession : sessionBefore(state.nextSession, settings.schedule);

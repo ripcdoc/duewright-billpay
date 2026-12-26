@@ -46,6 +46,8 @@ export type Card = {
   name: string;
   balanceCents: Cents;
   minimumCents: Cents;
+  /** Already paid toward the minimum that is due now, when the rest of it is still owed. */
+  partPaidCents?: Cents;
   /** Pay this much and no interest is charged on it. null or missing = not given. */
   statementCents?: Cents | null;
   /** Hundredths of a percent: 1999 = 19.99%. null = unknown. */
