@@ -25,7 +25,8 @@ describe('signing in', () => {
     expect(password_hash).toMatch(/^scrypt\$/);
     const res = await s.send('POST', '/api/login', { name: 'alex', password: 'correct horse' }, { 'x-forwarded-proto': 'https' });
     expect(res.statusCode).toBe(200);
-    expect(res.headers['set-cookie']).toMatch(/HttpOnly; SameSite=Strict;.*Secure/);
+    expect(res.headers['set-cookie']).toHaveLength(2);
+    for (const cookie of res.headers['set-cookie']!) expect(cookie).toMatch(/HttpOnly; SameSite=Strict;.*Secure/);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body).not.toContain('scrypt');
   });
