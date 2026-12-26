@@ -30,10 +30,19 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 1. An amount counts as unusual when it is more than 15% and more than $10 away from the usual one, higher or lower, as in the old app. Credit cards, and debts with no due date, have no usual amount, so they are not checked.
 2. The check is about recording. Nothing about how money is assigned changes.
 3. The home screen warns after two days without a good backup.
-4. Looking for updates is on unless the server turns it off. It asks GitHub once a day for the newest version number and sends nothing about the household.
+4. Looking for updates is on unless the server turns it off. It asks GitHub once a day for the newest version number, and whether that version passed its tests, and sends nothing about the household.
 5. Two-factor sign-in is each person's own choice. A code is asked for at every sign-in, and a sign-in lasts 30 days.
 6. Resetting a password on the server also turns off that person's two-factor sign-in, because whoever can run that command can already read the database.
 7. A backup file includes the two-factor keys, so restoring brings back the setting as it was that day.
+
+## Assumed, please confirm (sign-in and updates, after the code review)
+
+1. Five wrong tries from one address lock that name for that address for 15 minutes. Twenty from all addresses together lock it for every device that has not signed in before.
+2. A device that has signed in before keeps a second cookie for up to 400 days. It opens nothing. It only gives that device its own five tries.
+3. So someone with many addresses can still keep a person from signing in on a new device for a while, but not on one they already use.
+4. The address is the last one in `X-Forwarded-For`, which our own web server adds. It is used only when the request comes from the same machine or a private network.
+5. Failed sign-ins within an hour add up in one line of the history. A name that nobody has is not written down, because it could be a password typed in the wrong box.
+6. A release whose tests have not passed is not offered. The app asks again every hour.
 
 ## Assumed, please confirm (records and card statements)
 

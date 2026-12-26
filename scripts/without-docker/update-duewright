@@ -65,6 +65,15 @@ healthy() {
   return 1
 }
 
+# The copy is made and compared first. Only then does it take the place of the failed one, so the data folder is never empty.
+put_data_back() {
+  mkdir -p "$work/failed-data" "$work/put-back" || return 1
+  cp -a "$work/old-data/"duewright.db* "$work/put-back/" || return 1
+  for file in "$work/old-data/"duewright.db*; do
+    cmp -s "$file" "$work/put-back/${file##*/}" || return 1
+  done
+  mv duewright-data/duewright.db* "$work/failed-data/" && mv "$work/put-back/"duewright.db* duewright-data/
+}
 # Whatever goes wrong, this leaves the old version running with its data as it was.
 stage=preparing
 finish() {
@@ -76,11 +85,14 @@ finish() {
     echo "The new version did not start. Putting the old one back."
     systemctl --user stop duewright
     if [ "$stage" = switched ]; then
-      mkdir -p "$work/failed-data"
       [ ! -d duewright ] || mv duewright "$work/failed"
       mv "$work/old" duewright
-      mv duewright-data/duewright.db* "$work/failed-data/"
-      cp -a "$work/old-data/"duewright.db* duewright-data/
+      if ! put_data_back; then
+        echo "The old data could not be put back, so Duewright is stopped. Do not start it yet."
+        echo "Your records are safe in $work/old-data. Check that the disk is not full, then copy the files from there into $HOME/duewright-data."
+        tell failed
+        exit 1
+      fi
     fi
     systemctl --user start duewright
     if healthy; then echo "The old version is running again, with its data as it was."

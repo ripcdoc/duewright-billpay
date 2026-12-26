@@ -17,7 +17,7 @@ const reset = (...args: string[]) => run(process.execPath, ['src/server/reset-pa
 
 it('gives a new password while the app is running, and signs that person out', async () => {
   const login = (password: string) => s.send('POST', '/api/login', { name: 'Alex', password });
-  s.db.prepare("INSERT INTO login_failures (name, at) SELECT 'alex', ? FROM (VALUES (1), (2), (3), (4), (5))").run(Date.now());
+  s.db.prepare("INSERT INTO login_failures (name, at) SELECT 'alex', ? FROM json_each(?)").run(Date.now(), JSON.stringify(Array(20).fill(0)));
   expect((await login('correct horse')).statusCode).toBe(429);
 
   const { stdout } = await reset('ALEX');

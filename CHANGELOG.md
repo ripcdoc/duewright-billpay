@@ -4,6 +4,13 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## Unreleased
 
+- **A stranger's wrong passwords no longer lock you out.** Wrong tries count for the place they come from. A phone or computer you have signed in on before has its own tries. Your first sign-in after this update sets that up.
+- **Failed sign-ins are shown in the History,** with how many and where the last one came from. If you see many that were not you, change your password and turn on two-factor sign-in.
+- **A new version is offered only after its own tests have passed.**
+- **Fixed:** without Docker, if an update failed and the old data could not be copied back, Duewright started empty and said all was well. Now it stays stopped and says where the records are. This works from the next update on, because each update runs the script that came with the version before it.
+
+## Unreleased
+
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.15.1, restore that copy or a snapshot.
 
 - **More than one payday a month.** Under Settings, Paydays, choose twice a month, every two weeks or every week. Each payday gets its own short session, which pays what is due before the next one. Living money and savings are shared out between the paydays. Enter what a paycheck usually brings, and money is kept back when a later payday's bills need more than that. Once a month stays the normal setting, and nothing changes for you if you keep it.
