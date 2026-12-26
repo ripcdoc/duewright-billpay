@@ -1,0 +1,10 @@
+# Waits for someone to press Update in the app. The app only leaves a version number in this file.
+[Unit]
+Description=Waits for a Duewright update request
+
+[Path]
+PathExists=%h/duewright-data/update/request
+Unit=duewright-update.service
+
+[Install]
+WantedBy=default.target

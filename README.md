@@ -44,6 +44,7 @@ It is one container with one data folder.
 | [Install guide](docs/install.md) | Putting it on a server, starting from an empty machine |
 | [Getting started](docs/getting-started.md) | The people paying the bills |
 | [Server notes](docs/server-notes.md) | Backups, restoring, updates and problems |
+| [Without Docker](docs/without-docker.md) | Running it as an ordinary user, and the Update button |
 
 Want to look around first? A new install offers sample data that is removed in one step.
 

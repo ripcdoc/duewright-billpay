@@ -30,12 +30,14 @@ import {
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
+import type { selfUpdater } from './self-update.ts';
 import type { UpdateStatus } from './updates.ts';
 
 export type AppOptions = {
   backupFolder: string; version: string; webFolder?: string;
   /** Left out when looking for updates is turned off. */
   update?: () => UpdateStatus;
+  selfUpdate?: ReturnType<typeof selfUpdater>;
   /** Set for the throwaway copy used when practicing. */
   practice?: boolean;
 };
@@ -99,7 +101,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const changed = (who: Person) => {
     const last = lastBackup(options.backupFolder);
     return readState(db, who, {
-      version: options.version, lastBackup: last, backupLate: isBackupLate(last), update: options.update?.() ?? null, practice: options.practice ?? false,
+      version: options.version, lastBackup: last, backupLate: isBackupLate(last), update: options.update?.() ?? null, selfUpdate: options.selfUpdate?.status() ?? null, practice: options.practice ?? false,
     });
   };
   const tokenOf = (req: FastifyRequest) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
@@ -719,6 +721,19 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(realCents, todayFor(db), account.id);
       audit(db, p, 'balance', `Entered ${formatMoney(realCents)} as the balance of "${account.name}"`);
     }));
+
+  // ---- Updating. Only to the newer release the app found by itself, so nobody can use this to install anything else.
+  app.post<{ Body: { version: string } }>('/api/update', body({ version: words(20) }), (req) => {
+    const { selfUpdate } = options;
+    if (!selfUpdate?.status()) throw new UserError('The Update button is not set up on this server');
+    if (selfUpdate.isBusy()) throw new UserError('An update is already running');
+    const { version } = req.body;
+    if (version !== options.update?.().newer) throw new UserError('That version is not available. Reload the page and look again.');
+    createBackup(db, options.backupFolder, `before-update-${stamp()}`);
+    const state = change(req, (p) => audit(db, p, 'update', `Asked for the update from ${options.version} to ${version}`));
+    selfUpdate.ask(version);
+    return { ...state, selfUpdate: selfUpdate.status() };
+  });
 
   // ---- Backup, restore and import
   app.post('/api/backup', (req) => {

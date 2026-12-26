@@ -38,7 +38,7 @@ function line(r: Reminder, state: AppState): string {
 export async function sendNew(db: Db, table: 'pushes_sent' | 'emails_sent', now: Date, send: (title: string, lines: string[]) => Promise<unknown>): Promise<number> {
   const person = db.prepare('SELECT id, name FROM people ORDER BY rowid').get() as Person | undefined;
   if (!person || getSetting(db, 'sampleData') !== undefined || hourIn(timeZoneOf(db), now) < FROM_HOUR) return 0;
-  const state = readState(db, person, { version: '', lastBackup: null, backupLate: false, update: null, practice: false });
+  const state = readState(db, person, { version: '', lastBackup: null, backupLate: false, update: null, selfUpdate: null, practice: false });
   const sent = db.prepare(`SELECT 1 FROM ${table} WHERE kind = ? AND ref_id = ? AND date = ? AND lead_days = ?`);
   const key = (r: Reminder) => [r.kind, r.refId, r.date, r.leadDays ?? -1] as const;
   const fresh = state.reminders.filter((r) => !sent.get(...key(r)));

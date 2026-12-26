@@ -47,6 +47,13 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 
 The owner found it wrong that every regular bill counted as a subscription. A bill is a subscription only when someone marks it as one. Assumed, please confirm: nothing is marked to begin with, and the app does not guess.
 
+## Assumed, please confirm (the Update button)
+
+1. Anyone with an account may press it. It installs only the newest published release, so the worst a stolen sign-in can do with it is update Duewright.
+2. The app never installs anything itself. It leaves a version number in a folder, and a separate service on the server does the work.
+3. It is off until whoever looks after the server turns it on, and is only for a Duewright without Docker. With Docker, the app would need control of the whole server.
+4. Old versions and data copies are kept until a person deletes them.
+
 ## Assumed, please confirm (closing an account)
 
 1. A closed account is hidden, not erased, because old records point to it. It can be opened again, with no balance.

@@ -623,6 +623,40 @@ it('closes an account when someone changes banks, and opens it again', async () 
   await heading('Old bank');
 });
 
+it('offers the update as a button only where the server is set up for it, and says how it goes', async () => {
+  await createAccount();
+  let selfUpdate: object | null = null;
+  let version = '';
+  await page.route('**/api/state', async (route) => {
+    const res = await route.fetch();
+    const state = await res.json();
+    await route.fulfill({ response: res, json: { ...state, ...(version && { version }), update: { checkedAt: '2030-01-01T00:00:00Z', newer: version ? null : '99.0.0' }, selfUpdate } });
+  });
+  await page.route('**/api/update', async (route) => {
+    selfUpdate = { last: { version: '99.0.0', state: 'waiting', at: new Date().toISOString() } };
+    await route.fulfill({ json: { ...await (await page.request.get(`http://127.0.0.1:${port}/api/state`)).json(), update: { checkedAt: null, newer: '99.0.0' }, selfUpdate } });
+  });
+  await open('/about');
+  await page.reload();
+  await page.getByText('Whoever looks after the server can install it.').waitFor();
+  expect(await page.getByRole('button', { name: /Update to/ }).count()).toBe(0);
+  selfUpdate = { last: null };
+  await page.reload();
+  await page.getByRole('button', { name: 'Update to 99.0.0' }).waitFor();
+  await fits();
+  await press('Update to 99.0.0');
+  await page.getByText('Updating to 99.0.0.').waitFor();
+  await fits();
+  selfUpdate = { last: { version: '99.0.0', state: 'failed', at: new Date().toISOString() } };
+  await page.getByText('The update did not work.').waitFor();
+  await fits();
+  await press('Update to 99.0.0');
+  await page.getByText('Updating to 99.0.0.').waitFor();
+  version = '99.0.0';
+  await page.getByText('Version 99.0.0', { exact: true }).waitFor();
+  await page.getByText('This is the newest version.').waitFor();
+});
+
 it('14: can be installed, stores no household data, and says when the server is stopped', async () => {
   await createAccount();
   await press('Look around with sample data');

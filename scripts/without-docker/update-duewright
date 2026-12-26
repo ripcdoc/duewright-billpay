@@ -1,0 +1,124 @@
+#!/bin/bash
+# Updates a Duewright that runs without Docker. Run it as the account that owns Duewright, never as root.
+#   ~/update-duewright 1.2.3             update to that version
+#   ~/update-duewright --enable-button   show an Update button in the app from now on
+#   ~/update-duewright --disable-button  take the button away again
+# If the new version does not start, the old one and its data are put back.
+# It never deletes anything. Every update keeps the old version and a copy of the data in ~/duewright-updates.
+set -euo pipefail
+repository="https://github.com/ripcdoc/duewright-billpay"
+port="${DUEWRIGHT_PORT:-8091}"
+[ "$(id -u)" -ne 0 ] || { echo "Do not run this as root. Switch to the account that owns Duewright."; exit 1; }
+umask 077
+cd "$HOME"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" PATH="$HOME/node/bin:$PATH"
+button="$HOME/duewright-data/update"
+units="$HOME/.config/systemd/user"
+
+case "${1:-}" in
+  --enable-button)
+    mkdir -p "$button" "$units"
+    cp duewright/scripts/without-docker/duewright-update.{path,service} "$units/"
+    systemctl --user daemon-reload
+    systemctl --user enable --now duewright-update.path
+    echo "Done. When a new version is out, the app shows an Update button under Settings, About."
+    exit 0 ;;
+  --disable-button)
+    systemctl --user disable --now duewright-update.path
+    [ ! -d "$button" ] || mv "$button" "$HOME/duewright-data/update-off-$(date +%Y-%m-%d-%H%M%S)"
+    echo "Done. The app no longer shows an Update button."
+    exit 0 ;;
+esac
+
+is_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+if [ "${1:-}" = "--requested" ]; then
+  # The app only leaves a version number here. Nothing else in the file is ever used.
+  version="$(head -c 20 "$button/request" | tr -d '[:space:]')"
+  mv "$button/request" "$button/request-taken"
+  is_version "$version" || { echo "That request is not a version number."; exit 1; }
+  installed="$(node -p 'require("./duewright/package.json").version')"
+  if [ "$version" = "$installed" ] || [ "$(printf '%s\n' "$version" "$installed" | sort -V | tail -n 1)" != "$version" ]; then
+    echo "Version $version is not newer than $installed."; exit 1
+  fi
+else
+  version="${1:-}"
+  is_version "$version" || { echo "Say which version, for example: ~/update-duewright 1.2.3"; exit 1; }
+fi
+
+mkdir -p duewright-updates
+exec 9> duewright-updates/lock
+flock -n 9 || { echo "Another update is running."; exit 1; }
+work="$HOME/duewright-updates/$(date +%Y-%m-%d-%H%M%S)-to-$version"
+mkdir -p "$work/new" "$work/old-data"
+
+# Tells the app how it is going.
+tell() {
+  [ -d "$button" ] || return 0
+  printf '{"version":"%s","state":"%s","at":"%s"}\n' "$version" "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$button/result.new"
+  mv "$button/result.new" "$button/result"
+}
+healthy() {
+  for _ in $(seq 30); do
+    curl -fs "http://127.0.0.1:$port/healthz" > /dev/null && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Whatever goes wrong, this leaves the old version running with its data as it was.
+stage=preparing
+finish() {
+  code=$?
+  trap - EXIT
+  set +e
+  [ "$stage" != finished ] || exit 0
+  if [ "$stage" != preparing ]; then
+    echo "The new version did not start. Putting the old one back."
+    systemctl --user stop duewright
+    if [ "$stage" = switched ]; then
+      mkdir -p "$work/failed-data"
+      [ ! -d duewright ] || mv duewright "$work/failed"
+      mv "$work/old" duewright
+      mv duewright-data/duewright.db* "$work/failed-data/"
+      cp -a "$work/old-data/"duewright.db* duewright-data/
+    fi
+    systemctl --user start duewright
+    if healthy; then echo "The old version is running again, with its data as it was."
+    else echo "The old version did not start either. Its data is safe in $work/old-data"; fi
+  fi
+  tell failed
+  [ "$code" -ne 0 ] || code=1
+  exit "$code"
+}
+trap finish EXIT
+tell running
+
+echo "1/4 Downloading $version"
+curl -fsSL -o "$work/source.tar.gz" "$repository/archive/refs/tags/v$version.tar.gz" \
+  || { echo "Version $version could not be downloaded. Nothing was changed."; exit 1; }
+tar -xzf "$work/source.tar.gz" -C "$work/new" --strip-components=1
+
+echo "2/4 Building it. Duewright keeps running meanwhile."
+(cd "$work/new" && npm ci --ignore-scripts --no-fund --no-audit && npm run build) > "$work/build.log" 2>&1 \
+  || { echo "The build failed. Nothing was changed. Details: $work/build.log"; exit 1; }
+
+echo "3/4 Saving the data and switching"
+stage=stopped
+systemctl --user stop duewright
+cp -a duewright-data/duewright.db* "$work/old-data/"
+mv duewright "$work/old"
+stage=switched
+mv "$work/new" duewright
+systemctl --user start duewright
+
+echo "4/4 Checking it"
+healthy
+stage=finished
+tell done
+# The next update uses the script that came with this version.
+if [ -f duewright/scripts/without-docker/update-duewright ]; then
+  cp duewright/scripts/without-docker/update-duewright "$work/script"
+  chmod 700 "$work/script"
+  mv "$work/script" "$HOME/update-duewright"
+fi
+echo "Done. Duewright $version is running. The old version and data are kept in $work"

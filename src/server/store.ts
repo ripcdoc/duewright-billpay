@@ -8,6 +8,7 @@ import { isCalendarOn } from './calendar.ts';
 import { readSession } from './session.ts';
 import type { SessionState } from './session.ts';
 import { backupCodesLeft, hasTwoStep } from './two-step.ts';
+import type { SelfUpdate } from './self-update.ts';
 import type { UpdateStatus } from './updates.ts';
 
 export type AccountType = 'checking' | 'vault' | 'savings';
@@ -41,6 +42,8 @@ export type AppState = {
   backupLate: boolean;
   /** Null when looking for updates is turned off. */
   update: UpdateStatus | null;
+  /** null where the Update button has not been set up on the server. */
+  selfUpdate: SelfUpdate | null;
   /** True when this is a throwaway copy for practicing. */
   practice: boolean;
   me: Person;
@@ -193,7 +196,7 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
   });
 }
 
-export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'practice'>): AppState {
+export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'selfUpdate' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');
   const billDay = Number(savedBillDay ?? 1);
   const today = todayFor(db);

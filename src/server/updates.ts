@@ -21,7 +21,7 @@ export async function newestRelease(get: typeof fetch = fetch): Promise<string> 
   return version;
 }
 
-/** Looks for a newer release about once a day. It only tells: it never downloads or installs anything. */
+/** Looks for a newer release about once a day. It only tells: it never downloads or installs anything. See self-update.ts for the button. */
 export function updateChecker(current: string, get: typeof fetch = fetch) {
   let status: UpdateStatus = { checkedAt: null, newer: null };
   return {
