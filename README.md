@@ -9,7 +9,7 @@
 
 https://github.com/user-attachments/assets/def121da-4f1d-4f8d-a19b-3f17524d01ab
 
-Duewright is a bill-pay planner for a household, on a server you run yourself. Once a month it walks you through your bills one at a time. In between, it saves a little toward the big ones, so a yearly bill is not a surprise.
+Duewright is a bill-pay planner for a household, on a server you run yourself. Once a month, or on each payday, it walks you through your bills one at a time. In between, it saves a little toward the big ones, so a yearly bill is not a surprise.
 
 <p align="center">
   <img src="docs/screenshots/phone/04-home.png" alt="Home screen with a button to start the monthly session" width="240">
@@ -19,17 +19,19 @@ Duewright is a bill-pay planner for a household, on a server you run yourself. O
 
 ## What it does
 
-- **Guides the monthly session.** It asks for your balances, shows where the money goes, then takes you through each bill. It saves after every step, so you can stop and carry on later.
+- **Guides each session.** It asks for your balances, shows where the money goes, then takes you through each bill. It saves after every step, so you can stop and carry on later.
+- **Works with your paydays:** once a month, twice a month, every two weeks or every week. When a later payday's bills need more than that paycheck brings, it keeps some money back.
 - **Saves ahead.** Bills that come once or twice a year are split into monthly amounts, moved in one transfer.
 - **Plans the way out of card debt.** See when each card is done, what the interest costs, and what a little extra would change.
 - **Keeps clear records.** Print a report for a month or a year, search every payment, compare a bill month by month, or save a spreadsheet. Compare months side by side.
+- **Remembers the details.** Add dated notes to a bill, correct a payment later, and compare your savings transfers with the bank.
 - **Points out what costs more.** It says when a bill has gone up, and what each subscription costs in a year.
 - **Prints a page for someone else,** so they could take over the bills if something happened to you.
 - **Tells you exactly what is short.** Nothing is dropped quietly when money is tight.
 - **Handles surprises.** A one-off can wait for the next session or be paid now, and you see what each choice would leave.
 - **Asks again when an amount looks wrong.** A bill far from its usual amount is checked before it is saved.
 - **Reminds you** on the home screen, and by email or phone message if you turn them on. Your calendar app can show the due dates too.
-- **Lets two people share it,** each with their own sign-in and optional two-factor codes, and a practice mode that changes nothing real.
+- **Lets two people share it,** each with their own sign-in and optional two-factor codes, and a practice mode that changes nothing real. Light or dark, as each device prefers.
 
 ## What it does not do
 
