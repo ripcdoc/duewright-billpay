@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  activeDue, addDays, addMonths, allocate, contributionsFor, effectivePlan, formatMoney, monthOf, parseMoney,
+  activeDue, addDays, addMonths, allocate, contributionsFor, effectivePlan, formatMoney, monthOf, owedFor, parseMoney,
 } from '../../money/index.ts';
 import type { SessionState } from '../../server/session.ts';
 import type { AppState, CardRecord } from '../../server/store.ts';
@@ -9,7 +9,7 @@ import { comeBackTo, go, setPracticing } from '../nav.ts';
 import { asText, Check, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
 import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
-import { changesFrom, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
+import { changesFrom, LivingNote, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
 import { PlannedAmounts } from './Regular.tsx';
 import { FollowUps } from './Reminders.tsx';
 import { BalanceEditor } from './Savings.tsx';
@@ -203,6 +203,7 @@ function PlanStep({ session }: { session: SessionState }) {
   const planById = (id: string | undefined) => state.plans.find((p) => p.id === id) ?? state.plans.find((p) => p.id === 'normal') ?? state.plans[0]!;
   const [planId, setPlanId] = useState(planById(chosen?.planId).id);
   const [texts, setTexts] = useState(() => toTexts(effectivePlan(planById(chosen?.planId).settings, chosen?.overrides)));
+  const [startsAtZero] = useState(() => parseMoney(texts.living) === 0);
   const [less, setLess] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState(false);
   const [extra, setExtra] = useState('');
@@ -235,7 +236,8 @@ function PlanStep({ session }: { session: SessionState }) {
       <h1>Choose this month's plan</h1>
       <p>Checking {formatMoney(session.checkingCents ?? 0)}{session.addedCents > 0 && ` + ${formatMoney(session.addedCents)} emergency money`}{state.unclearedCents > 0 && ` − ${formatMoney(state.unclearedCents)} not cleared yet`}</p>
       <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(planById(id).settings)); change(); }} />
-      <details>
+      <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${planId}`}>set it for every month</a>.</LivingNote>
+      <details open={startsAtZero}>
         <summary>Change amounts for this month only</summary>
         <PlanFields texts={texts} onChange={(t) => { setTexts(t); change(); }} />
       </details>
@@ -304,7 +306,7 @@ function PlanStep({ session }: { session: SessionState }) {
   );
 }
 
-const STATUS = { pending: 'To do', paid: '✓ Paid', skipped: 'Skipped', notPaying: 'Not paying' };
+const STATUS = { pending: 'To do', paid: '✓ Paid', part: 'Part paid', skipped: 'Skipped', notPaying: 'Not paying' };
 
 function PayStep({ session }: { session: SessionState }) {
   const { state } = useApp();
@@ -318,6 +320,7 @@ function PayStep({ session }: { session: SessionState }) {
   const step = (name: string) => void save('PUT', '/api/session/step', { step: name });
   const bill = item && state.bills.find((b) => `bill:${b.id}` === item.key);
   const statement = item && state.cards.find((c) => `card:${c.id}` === item.key)?.statementCents;
+  const uncovered = item ? (item.kind === 'card' ? Math.max(0, item.plannedCents - item.suggestedCents) : item.shortCents) : 0;
   const paysStatement = !!statement && item!.suggestedCents >= statement;
   return (
     <>
@@ -333,10 +336,13 @@ function PayStep({ session }: { session: SessionState }) {
             <p className="hint">{item.kind === 'card'
               ? `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}${paysStatement ? '. This pays the whole statement.' : ''}`
               : bill?.amountIsEstimate ? 'Estimate. Pay the real amount.' : 'Fixed amount'}</p>
-            {item.shortCents > 0 && <p className="problem"><strong>{formatMoney(item.shortCents)} of this is not covered</strong> by this month's money.</p>}
+            {uncovered > 0 && <p className="problem"><strong>{formatMoney(uncovered)} of this is not covered</strong> by this month's money.</p>}
+            {item.kind === 'card' && session.heldBackCents > 0 && session.leftCents > 0 && item.suggestedCents <= item.plannedCents && (
+              <Notice><strong>No extra is suggested for this card.</strong> Bills that are not fully paid still need {formatMoney(session.heldBackCents)}.</Notice>
+            )}
             {session.leftCents < 0 && <Notice>What is left to do needs {formatMoney(-session.leftCents)} more than there is. Real amounts were higher than planned.</Notice>}
             <PayItem item={{ ...item, sure: item.kind === 'card' || !bill?.amountIsEstimate }} payerId={session.payer.id}
-              onPaid={(s, cents, covered) => { if (asksToUpdate(s, item.key, cents, covered)) setAsk({ billId: item.refId, cents }); }} />
+              onPaid={(s, cents, covered, inParts) => { if (!inParts && asksToUpdate(s, item.key, cents, covered)) setAsk({ billId: item.refId, cents }); }} />
             <details>
               <summary>Not paying it now</summary>
               <Form busy={busy} error={error} action="Skip it this month" onSubmit={() => {
@@ -376,8 +382,9 @@ function ItemList({ session }: { session: SessionState }) {
       <ul className="log">
         {session.items!.map((i) => (
           <li key={i.key}>
-            <strong>{i.label}</strong>: {STATUS[i.status]}{i.status === 'paid' && ` ${formatMoney(i.paidCents)}`}{i.reason && `. ${i.reason}`}
-            {(i.status === 'paid' || i.status === 'skipped') && <button disabled={busy} onClick={() => void save('POST', '/api/session/undo', { key: i.key }, () => void save('PUT', '/api/session/step', { step: 'pay' }))}>Take this back</button>}
+            <strong>{i.label}</strong>: {STATUS[i.status]}{i.status === 'paid' && ` ${formatMoney(i.paidCents)}`}{i.status === 'part' && `, ${formatMoney(i.paidCents)} of ${formatMoney(i.plannedCents)}. The rest is still owed`}{i.reason && `. ${i.reason}`}
+            {i.status === 'part' && <a className="button" href={`#/pay/bill/${i.refId}`}>Pay more of it</a>}
+            {(i.status === 'paid' || i.status === 'part' || i.status === 'skipped') && <button disabled={busy} onClick={() => void save('POST', '/api/session/undo', { key: i.key }, () => void save('PUT', '/api/session/step', { step: 'pay' }))}>Take this back</button>}
           </li>
         ))}
       </ul>
@@ -435,13 +442,15 @@ function FinishStep({ session }: { session: SessionState }) {
       <h2>Paid</h2>
       {by('paid').length ? <ul>{by('paid').map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)}</li>)}</ul> : <p>Nothing.</p>}
       {session.transfers.filter((t) => t.status === 'done').map((t) => <p key={t.accountId}>✓ {formatMoney(t.totalCents)} moved to {t.accountName}</p>)}
+      {by('part').length > 0 && <><h2>Paid in part, the rest still owed</h2><ul>{by('part').map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)} of {formatMoney(i.plannedCents)}</li>)}</ul></>}
       {by('skipped').length > 0 && <><h2>Skipped, still owed</h2><ul>{by('skipped').map((i) => <li key={i.key}>{i.label}: {i.reason}</li>)}</ul></>}
       <h2>What is left</h2>
       <p>Living money: <strong>{formatMoney(session.livingCents + Math.min(0, session.leftCents))}</strong></p>
       {session.leftCents > 0 && <p>Not assigned: <strong>{formatMoney(session.leftCents)}</strong></p>}
+      {session.leftCents > 0 && session.heldBackCents > 0 && <p>Unpaid bills still need {formatMoney(session.heldBackCents)}, so keep it for those first.</p>}
       {big.length > 0 && (
         <><h2>Big bills in the next 90 days</h2>
-          <ul>{big.map(({ b, due, saved }) => <li key={b.id}>{b.name}, {showDate(due)}: {formatMoney(b.expectedCents)}{saved > 0 && `, ${formatMoney(saved)} saved`}</li>)}</ul></>
+          <ul>{big.map(({ b, due, saved }) => <li key={b.id}>{b.name}, {showDate(due)}: {formatMoney(owedFor(b))}{saved > 0 && `, ${formatMoney(saved)} saved`}</li>)}</ul></>
       )}
       {state.followUps.length > 0 && <><h2>Still to look into</h2><ul>{state.followUps.map((f) => <li key={f.id}>{f.note}</li>)}</ul></>}
       {open.length > 0 && (

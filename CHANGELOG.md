@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+The database is upgraded the first time this version starts. The app copies it first. To go back to 0.15.1, restore that copy or a snapshot.
+
+- **Living money is part of setup.** Until an amount is entered, every plan says that nothing is kept back for groceries and gas.
+- **Paying part of a bill no longer closes it.** When you record less than the bill, Duewright asks whether the rest is still owed. If it is, the rest stays on your list with the same due date, and you can pay it in as many parts as you need.
+- **Unpaid bills come before extra card payments.** When money frees up during a session, cards are still offered their minimum, but nothing extra while bills on the list are not covered.
+- **Fixed:** a bill or card whose pause had ended was left out of the session without a word, and could miss its payment.
+
 ## 0.15.1
 
 **Security fix. Update as soon as you can.**

@@ -3,7 +3,7 @@ import type { Cents } from './cents.ts';
 import { dateInMonth, monthsBetween } from './dates.ts';
 import type { Month } from './dates.ts';
 import type { Bill, Fund } from './model.ts';
-import { activeDue, amountDue, isPausedOn, payingMonth } from './schedule.ts';
+import { activeDue, owedFor, isPausedOn, payingMonth } from './schedule.ts';
 
 /** (expected - saved) / sessions left, rounded up to the cent and never below zero. */
 export function monthlyAmount(expectedCents: Cents, savedCents: Cents, sessionsLeft: number): Cents {
@@ -37,7 +37,7 @@ export function contributionFor(bill: Bill, fund: Fund, session: Month, billDay:
   if (fund.contributedThrough !== null && fund.contributedThrough >= session) return null;
   const sessionsLeft = monthsBetween(session, payingMonth(due, billDay));
   if (sessionsLeft <= 0) return null;
-  const expectedCents = amountDue(bill);
+  const expectedCents = owedFor(bill);
   const amountCents = monthlyAmount(expectedCents, fund.balanceCents, sessionsLeft);
   if (amountCents === 0) return null;
   const evenPace = Math.ceil(expectedCents / (bill.everyMonths ?? sessionsLeft));

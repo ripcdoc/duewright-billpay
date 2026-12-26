@@ -123,7 +123,7 @@ export function readBills(db: Db): BillRecord[] {
   return (db.prepare('SELECT * FROM bills ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, category: r.category, website: r.website, phone: r.phone, notes: r.notes,
     autopay: bool(r.autopay), priority: r.priority, everyMonths: r.every_months, nextDue: r.next_due, dueDay: r.due_day,
-    expectedCents: r.expected_cents, amountIsEstimate: bool(r.amount_is_estimate), subscription: bool(r.is_subscription), balanceCents: r.balance_cents,
+    expectedCents: r.expected_cents, partPaidCents: r.part_paid_cents, amountIsEstimate: bool(r.amount_is_estimate), subscription: bool(r.is_subscription), balanceCents: r.balance_cents,
     paidFrom: r.paid_from, saveAhead: bool(r.save_ahead), leadDays: JSON.parse(r.lead_days), consequence: r.consequence,
     startDate: r.start_date, endDate: r.end_date, notPaying: notPaying.get(r.id) ?? null,
   }));
@@ -183,10 +183,12 @@ function emergencyUsed(db: Db): number {
 export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] {
   const seen = new Map((db.prepare('SELECT id, price_seen_cents AS cents FROM bills').all() as Array<{ id: string; cents: number | null }>).map((r) => [r.id, r.cents ?? 0]));
   const paid = new Map<string, PricePaid[]>();
-  // Long enough to hold two payments of a bill that comes once a year.
-  const rows = db.prepare(`SELECT bill_id AS id, paid_on AS paidOn, amount_cents AS cents FROM payments
-    WHERE bill_id IS NOT NULL AND paid_on >= ? ORDER BY paid_on, rowid`).all(addDays(today, -800)) as Array<PricePaid & { id: string }>;
-  for (const { id, ...p } of rows) paid.set(id, [...(paid.get(id) ?? []), p]);
+  // Long enough to hold two payments of a bill that comes once a year. A bill paid in parts counts once, for all of it.
+  const rows = db.prepare(`SELECT bill_id AS id, due_date AS due, max(paid_on) AS paidOn, sum(amount_cents) AS cents FROM payments
+    WHERE bill_id IS NOT NULL AND paid_on >= ? GROUP BY bill_id, coalesce(due_date, id) ORDER BY max(paid_on), max(rowid)`)
+    .all(addDays(today, -800)) as Array<PricePaid & { id: string; due: string | null }>;
+  const unfinished = new Set(bills.filter((b) => b.partPaidCents > 0).map((b) => `${b.id} ${b.nextDue}`));
+  for (const { id, due, ...p } of rows) if (!unfinished.has(`${id} ${due}`)) paid.set(id, [...(paid.get(id) ?? []), p]);
   return bills.flatMap((b) => {
     const payments = paid.get(b.id);
     if (!payments || b.everyMonths === null || b.endDate !== null || b.notPaying) return [];
@@ -302,7 +304,9 @@ export function writeBill(db: Db, id: string | null, b: BillInput): string {
     db.prepare(`INSERT INTO bills (${columns.join(', ')}, start_date) VALUES (${columns.map((c) => `@${c}`).join(', ')}, @start)`)
       .run({ ...values, start: b.nextDue !== null && b.nextDue < todayFor(db) ? b.nextDue : todayFor(db) });
   } else {
+    // A part payment belongs to the due date it was made for.
     db.prepare(`UPDATE bills SET ${columns.map((c) => `${c} = @${c}`).join(', ')},
+      part_paid_cents = CASE WHEN next_due IS @next_due THEN part_paid_cents ELSE 0 END,
       start_date = min(start_date, coalesce(@next_due, start_date)) WHERE id = @id`).run(values);
   }
   const fund = db.prepare('SELECT id FROM funds WHERE bill_id = ?').get(billId) as { id: string } | undefined;

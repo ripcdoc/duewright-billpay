@@ -13,7 +13,8 @@ const NAMES: Record<SourceKind, string> = { unexpected: 'Money set aside for une
 function protectedMoney(state: AppState) {
   const { session, settings, today } = state;
   if (session?.items) {
-    const items = session.items.filter((i) => i.status === 'pending' || i.status === 'skipped').map((i) => i.reservedCents);
+    const items = session.items.map((i) => (i.status === 'pending' || i.status === 'skipped' ? i.reservedCents
+      : i.status === 'part' ? Math.max(0, i.reservedCents - i.fromCheckingCents) : 0));
     return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)), livingCents: session.livingCents };
   }
   // Until the next bill day arrives, its bills wait for that deposit. Only older ones need covering now.

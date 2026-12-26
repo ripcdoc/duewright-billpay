@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { activeDue, amountDue, formatMoney, isUnusual, parseMoney, usualRoom } from '../../money/index.ts';
+import { activeDue, formatMoney, isUnusual, owedFor, parseMoney, usualRoom } from '../../money/index.ts';
 import type { AppState } from '../../server/store.ts';
 import { backTo, newPaymentId } from '../nav.ts';
-import { asText, Field, Form, MoneyField, Notice, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { asText, Field, Form, MoneyField, Notice, partPaid, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 export type Payable = {
   key: string; label: string; suggestedCents: number; fromSavingsCents: number; dues: string[];
@@ -11,10 +11,10 @@ export type Payable = {
 };
 
 /** Pay at the biller, come back, say whether it worked, then record what was really paid. */
-export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: string; onPaid: (state: AppState, cents: number, covered: number) => void }) {
+export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: string; onPaid: (state: AppState, cents: number, covered: number, inParts: boolean) => void }) {
   const { state } = useApp();
   const { busy, error, setError, save } = useSave();
-  const [stage, setStage] = useState<'pay' | 'ask' | 'record' | 'unusual'>('pay');
+  const [stage, setStage] = useState<'pay' | 'ask' | 'record' | 'rest' | 'unusual'>('pay');
   const [id] = useState(newPaymentId);
   const [amount, setAmount] = useState(item.sure ? asText(item.suggestedCents) : '');
   const [paidOn, setPaidOn] = useState(state.today);
@@ -30,13 +30,30 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   const heldIn = state.accounts.find((a) => a.id === held?.accountId)?.name;
   const rest = item.suggestedCents - item.fromSavingsCents;
   // A debt with no due date, or a card, has no usual amount.
-  const usualFor = (dues: number) => (bill?.nextDue ? amountDue(bill) * dues : 0);
+  const usualFor = (dues: number) => (bill?.nextDue ? owedFor(bill, dues) : 0);
   const usual = usualFor(Math.max(1, item.dues.length));
-  const record = (cents: number, why: string | null) => {
+  const record = (cents: number, why: string | null, restOwed = false) => {
     const duesCovered = Number(covers);
-    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why },
-      (s) => onPaid(s, cents, duesCovered));
+    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why, ...(restOwed && { restOwed }) },
+      (s) => onPaid(s, cents, duesCovered, restOwed || (bill?.partPaidCents ?? 0) > 0));
   };
+
+  if (stage === 'rest') {
+    const cents = parseMoney(amount)!;
+    const expected = usualFor(Number(covers));
+    const restCents = expected - cents;
+    return (
+      <>
+        <h3>Is the rest still owed?</h3>
+        <Notice><strong>You entered {formatMoney(cents)}. {bill?.partPaidCents ? `${item.label} has ${formatMoney(expected)} left to pay` : `${item.label} is usually ${formatMoney(expected)}`}.</strong> That is {formatMoney(restCents)} less.</Notice>
+        <Problem text={error} />
+        <button className="primary" disabled={busy} onClick={() => record(cents, null, true)}>Yes, {formatMoney(restCents)} is still owed</button>
+        <p className="hint">It stays on your list with the same due date until you pay it.</p>
+        <button disabled={busy} onClick={() => (isUnusual(expected, cents) ? setStage('unusual') : record(cents, null))}>No, {formatMoney(cents)} was the whole bill</button>
+        <button disabled={busy} onClick={() => { setError(null); setStage('record'); }}>Let me check the amount</button>
+      </>
+    );
+  }
 
   if (stage === 'unusual') {
     const cents = parseMoney(amount)!;
@@ -61,7 +78,13 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
       <Form busy={busy} error={error} action="Save this payment" goBack={() => setStage('pay')} onSubmit={() => {
         const cents = parseMoney(amount);
         if (cents === null || cents < 0) return setError('Enter what you really paid, like 45.00. If nothing was due, enter 0.');
-        if (isUnusual(usualFor(Number(covers)), cents)) {
+        const expected = usualFor(Number(covers));
+        // An estimate that comes in a little low is an ordinary bill, so it is not worth a question.
+        if (cents > 0 && cents < expected && (!bill?.amountIsEstimate || isUnusual(expected, cents))) {
+          setError(null);
+          return setStage('rest');
+        }
+        if (isUnusual(expected, cents)) {
           setError(null);
           return setStage('unusual');
         }
@@ -93,6 +116,7 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   return (
     <>
       {item.dues.length > 0 && <p>{item.dues.length > 1 ? `${item.dues.length} are due: ` : 'Due '}{item.dues.map(showDate).join(', ')}</p>}
+      {bill && partPaid(bill) && <p><strong>{partPaid(bill)}.</strong> The rest is still owed.</p>}
       {bill?.notes && <p className="notes">{bill.notes}</p>}
       {item.fromSavingsCents > 0 && (
         <Notice><strong>Pay {formatMoney(item.fromSavingsCents)} of this from its savings{heldIn && ` in ${heldIn}`}.</strong>
@@ -100,7 +124,7 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
       )}
       {bill?.paidFrom === 'other' && <p>This one is paid from somewhere else, not from checking.</p>}
       {bill?.autopay && <Notice><strong>This is on autopay.</strong> Check that the payment went through, then record it.</Notice>}
-      {usual > 0 && <p>Usually {formatMoney(usual)}. If they ask for more than {formatMoney(usual + usualRoom(usual))}, find out why before you pay.</p>}
+      {usual > 0 && !bill?.partPaidCents && <p>Usually {formatMoney(usual)}. If they ask for more than {formatMoney(usual + usualRoom(usual))}, find out why before you pay.</p>}
       {from.website && <a className="button primary" href={from.website} target="_blank" rel="noreferrer" onClick={() => setStage('ask')}>{bill?.autopay ? 'Check on their website' : 'Pay on their website'}</a>}
       {from.phone && <a className={`button${from.website ? '' : ' primary'}`} href={`tel:${from.phone.replace(/[^+\d]/g, '')}`} onClick={() => setStage('ask')}>Call {from.phone}</a>}
       <button className={from.website || from.phone ? '' : 'primary'} onClick={() => setStage('record')}>I've paid it</button>
@@ -136,7 +160,7 @@ export function PayScreen({ kind, id }: { kind: string; id: string }) {
   const card = kind === 'card' ? state.cards.find((c) => c.id === id) : undefined;
   const [first] = useState(() => {
     const due = bill && activeDue(bill);
-    const cents = bill ? (bill.nextDue ? amountDue(bill) : 0) : card?.minimumCents ?? 0;
+    const cents = bill ? (bill.nextDue ? owedFor(bill) : 0) : card?.minimumCents ?? 0;
     const saved = state.funds.find((f) => f.billId === id)?.balanceCents ?? 0;
     return { key: `${kind}:${id}`, label: bill?.name ?? card?.name ?? '', suggestedCents: cents, fromSavingsCents: Math.min(saved, cents), dues: due ? [due] : [], sure: !!bill?.nextDue && !bill.amountIsEstimate };
   });
@@ -146,7 +170,7 @@ export function PayScreen({ kind, id }: { kind: string; id: string }) {
     <Screen title={`Pay ${first.label}`} back={back}>
       {done?.ask ? <UpdateExpected billId={id} cents={done.cents} onDone={() => setDone({ ...done, ask: false })} />
         : done ? <><p className="good"><strong>✓ Recorded.</strong></p><a className="button primary" href="#/">Done</a></>
-          : <PayItem item={first} payerId={state.me.id} onPaid={(s, cents, covered) => setDone({ cents, ask: asksToUpdate(s, first.key, cents, covered) })} />}
+          : <PayItem item={first} payerId={state.me.id} onPaid={(s, cents, covered, inParts) => setDone({ cents, ask: !inParts && asksToUpdate(s, first.key, cents, covered) })} />}
     </Screen>
   );
 }

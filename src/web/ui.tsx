@@ -1,5 +1,7 @@
 import { createContext, useContext, useId, useState } from 'react';
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
+import { amountDue, formatMoney } from '../money/index.ts';
+import type { Bill } from '../money/index.ts';
 import type { AppState } from '../server/store.ts';
 import { api, ApiError } from './api.ts';
 import { branding } from './branding.ts';
@@ -49,6 +51,8 @@ const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'num
 export const showDate = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
 export const showMonth = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 
+/** For a bill paid in part: "$200.00 of $900.00 paid". */
+export const partPaid = (b: Bill) => b.partPaidCents > 0 && `${formatMoney(b.partPaidCents)} of ${formatMoney(amountDue(b))} paid`;
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Cents as plain editable text, such as "1234.50". */

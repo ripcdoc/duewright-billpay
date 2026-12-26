@@ -277,3 +277,107 @@ describe('sample data', () => {
     await empty.close();
   });
 });
+
+describe('bills that are still owed', () => {
+  const pause = (name: string, until: string, state: AppState) =>
+    s.ok('POST', '/api/not-paying', { billIds: [find(state, name).id], cardIds: [], choice: { mode: 'paused', until } });
+  it('keeps a bill whose pause has ended, or ends before it is due', async () => {
+    await s.ok('POST', '/api/bills', billInput({ name: 'Ended', expectedCents: 4_000, ...due(today) }));
+    let state = await s.ok('POST', '/api/bills', billInput({ name: 'Ends soon', expectedCents: 3_000, ...due(addDays(today, 3)) }));
+    await pause('Ended', addDays(today, -5), state);
+    state = await pause('Ends soon', addDays(today, 1), state);
+    await ready();
+    state = await s.ok('POST', '/api/session/plan', agree());
+    expect(['Ended', 'Ends soon'].map((n) => item(state, n).status)).toEqual(['pending', 'pending']);
+    expect(item(state, 'Blue').suggestedCents).toBe(2_500 + state.session!.leftCents);
+    expect((await s.send('POST', '/api/session/finish', { skipRest: false })).json().message).toMatch(/Ended/);
+  });
+  it('still drops a bill or card that is paused during the session', async () => {
+    await ready();
+    let state = await s.ok('POST', '/api/session/plan', agree());
+    state = await s.ok('POST', '/api/not-paying', { billIds: [find(state, 'Power').id], cardIds: [state.cards[0]!.id], choice: { mode: 'paused', until: addDays(today, 70) } });
+    expect(['Power', 'Blue'].map((n) => item(state, n).status)).toEqual(['notPaying', 'notPaying']);
+  });
+  it('gives a card whose pause has ended its extra money again', async () => {
+    let state = await s.ok('GET', '/api/state');
+    await s.ok('POST', '/api/not-paying', { billIds: [], cardIds: [state.cards[0]!.id], choice: { mode: 'paused', until: addDays(today, -5) } });
+    await ready();
+    state = await s.ok('POST', '/api/session/plan', agree());
+    expect(item(state, 'Blue')).toMatchObject({ status: 'pending', suggestedCents: 2_500 + state.session!.leftCents });
+  });
+
+  /** $100 in checking: Power $80 is covered, Rent has $20 of $90, and Blue's $25 minimum has nothing. */
+  const shortMonth = async () => {
+    await s.ok('POST', '/api/bills', billInput({ name: 'Rent', priority: 'required', expectedCents: 9_000, ...due(today) }));
+    await ready(10_000);
+    return s.ok('POST', '/api/session/plan', agree({ acceptShort: true }));
+  };
+  it('offers a card its minimum but nothing extra while a skipped bill is still owed', async () => {
+    let state = await shortMonth();
+    // Power turns out to cost $20, which frees $60.
+    state = await s.ok('POST', '/api/pay', payFor(item(state, 'Power').key, 2_000));
+    state = await s.ok('POST', '/api/session/skip', { key: item(state, 'Rent').key, reason: 'No money' });
+    expect(state.session).toMatchObject({ leftCents: 6_000, heldBackCents: 7_000 });
+    expect(item(state, 'Blue').suggestedCents).toBe(2_500);
+    state = await s.ok('POST', '/api/session/undo', { key: item(state, 'Rent').key });
+    state = await s.ok('POST', '/api/not-paying', { billIds: [find(state, 'Rent').id], cardIds: [], choice: { mode: 'none' } });
+    expect(state.session!.heldBackCents).toBe(0);
+    expect(item(state, 'Blue').suggestedCents).toBe(8_000);
+  });
+  it('keeps the rest of a part payment owed on the same date', async () => {
+    let state = await shortMonth();
+    const rent = item(state, 'Rent').key;
+    state = await s.ok('POST', '/api/pay', payFor(rent, 3_000, { restOwed: true }));
+    expect(find(state, 'Rent')).toMatchObject({ nextDue: today, partPaidCents: 3_000 });
+    expect(item(state, 'Rent')).toMatchObject({ status: 'part', paidCents: 3_000 });
+    expect(state.reminders).toContainEqual(expect.objectContaining({ label: 'Rent', kind: 'due' }));
+    // The rest can be paid in the same session, in as many parts as it takes.
+    state = await s.ok('POST', '/api/pay', payFor(rent, 1_000, { restOwed: true }));
+    expect(find(state, 'Rent').partPaidCents).toBe(4_000);
+    state = await s.ok('POST', '/api/pay', payFor(rent, 5_000));
+    expect(find(state, 'Rent')).toMatchObject({ nextDue: addMonths(month, 1) + find(state, 'Rent').nextDue!.slice(7), partPaidCents: 0 });
+    expect(item(state, 'Rent')).toMatchObject({ status: 'paid', paidCents: 9_000 });
+    // Taking it back undoes every part.
+    state = await s.ok('POST', '/api/session/undo', { key: rent });
+    expect(find(state, 'Rent')).toMatchObject({ nextDue: today, partPaidCents: 0 });
+    expect(item(state, 'Rent').status).toBe('pending');
+    expect(s.db.prepare('SELECT count(*) AS n FROM payments').get()).toEqual({ n: 0 });
+  });
+  it('asks for the rest at the next session, on top of the new month', async () => {
+    let state = await shortMonth();
+    state = await s.ok('POST', '/api/pay', payFor(item(state, 'Rent').key, 3_000, { restOwed: true }));
+    expect(state.session!.heldBackCents).toBeGreaterThan(0);
+    await s.ok('POST', '/api/session/finish', { skipRest: true });
+    await s.ok('POST', '/api/session', { month: addMonths(month, 1), payerId: me });
+    await s.ok('PUT', '/api/session/step', { step: 'plan', checkingCents: 100_000 });
+    state = await s.ok('POST', '/api/session/plan', agree());
+    expect(item(state, 'Rent')).toMatchObject({ plannedCents: 15_000, dues: [today, expect.any(String)] });
+  });
+  it('takes a part payment from its savings first, and puts it back when undone', async () => {
+    const start = await s.ok('GET', '/api/state');
+    const key = `bill:${find(start, 'Insurance').id}`;
+    let state = await s.ok('POST', '/api/pay', payFor(key, 15_000, { restOwed: true }));
+    expect(find(state, 'Insurance').partPaidCents).toBe(15_000);
+    expect(state.funds.find((f) => f.kind === 'bill')!.balanceCents).toBe(0);
+    // Saving ahead now only aims for the $450 that is left.
+    await ready();
+    state = await s.ok('POST', '/api/session/plan', agree());
+    expect(state.session!.transfers[0]!.totalCents).toBe(9_000);
+  });
+  it('forgets a part payment when the bill gets a new due date', async () => {
+    let state = await s.ok('GET', '/api/state');
+    const { id } = find(state, 'Power');
+    await s.ok('POST', '/api/pay', payFor(`bill:${id}`, 3_000, { restOwed: true }));
+    state = await s.ok('POST', `/api/bills/${id}/already-paid`, { upTo: today });
+    expect(find(state, 'Power').partPaidCents).toBe(0);
+  });
+  it('counts a bill paid in parts once when it looks at prices', async () => {
+    const key = `bill:${find(await s.ok('GET', '/api/state'), 'Power').id}`;
+    let state!: AppState;
+    for (let i = 0; i < 3; i++) {
+      await s.ok('POST', '/api/pay', payFor(key, 3_000, { restOwed: true }));
+      state = await s.ok('POST', '/api/pay', payFor(key, 5_000));
+    }
+    expect(state.prices.find((p) => `bill:${p.billId}` === key)).toMatchObject({ rise: null, recentCents: 8_000 });
+  });
+});

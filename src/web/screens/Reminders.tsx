@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { addDays, dayOf, formatMoney, parseMoney } from '../../money/index.ts';
+import { addDays, dayOf, formatMoney, owedFor, parseMoney } from '../../money/index.ts';
 import type { Reminder } from '../../money/index.ts';
 import { backTo } from '../nav.ts';
 import { asText, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
@@ -137,7 +137,8 @@ export function MoveSavings({ from, to }: { from: string; to: string }) {
   const [a, b] = [state.funds.find((f) => f.id === from), state.funds.find((f) => f.id === to)];
   if (!a || !b) return <Screen title="Not found" back="/savings"><p>It may have been removed.</p></Screen>;
   const account = (id: string) => state.accounts.find((x) => x.id === id)?.name;
-  const missing = Math.max(0, (state.bills.find((x) => x.id === b.billId)?.expectedCents ?? 0) - b.balanceCents);
+  const goal = state.bills.find((x) => x.id === b.billId);
+  const missing = Math.max(0, (goal ? owedFor(goal) : 0) - b.balanceCents);
   return (
     <Screen title={`From ${a.label} to ${b.label}`} back={backTo('/savings')}>
       <p>{a.label} has {formatMoney(a.balanceCents)}.{missing > 0 && ` ${b.label} still needs ${formatMoney(missing)}.`}</p>

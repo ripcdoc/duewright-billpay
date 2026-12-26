@@ -4,7 +4,7 @@ import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
 
 type ReportItem = {
-  key: string; label: string; kind: 'bill' | 'card'; status: 'paid' | 'skipped' | 'notPaying';
+  key: string; label: string; kind: 'bill' | 'card'; status: 'paid' | 'part' | 'skipped' | 'notPaying';
   /** The whole amount expected. For a card, its minimum. */
   plannedCents: Cents;
   reason: string | null;

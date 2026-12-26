@@ -43,6 +43,15 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 4. The year report and the monthly comparison go by the date paid. Savings and card balances in the year report are today's.
 5. Card limits are information only. They never change a plan.
 
+## Assumed, please confirm (part payments)
+
+1. An estimated bill that comes in within 15% or $10 of the estimate counts as the whole bill, so nothing is asked. A fixed amount always asks.
+2. A part payment belongs to the due date it was made for. It is forgotten when that date is changed or marked already paid.
+3. Money saved for a bill is used first for a part payment, as for a whole one.
+4. "Take this back" in a session takes back every part paid in that session.
+5. A bill paid in parts counts once when the app looks for price increases.
+6. Bills still to do in a session count as unpaid too, not only the skipped ones, so an extra card payment is never offered ahead of them.
+
 ## Subscriptions
 
 The owner found it wrong that every regular bill counted as a subscription. A bill is a subscription only when someone marks it as one. Assumed, please confirm: nothing is marked to begin with, and the app does not guess.
@@ -108,6 +117,8 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 - Holiday and unexpected-expense money is held apart from checking, so the checking balance entered does not include it.
 - When someone chooses to save less, the suggestion is to cut the bill due furthest away first.
 - For a bill with an early-payment discount, use the discount deadline and amount. Later amounts go in the notes.
+- When less than a bill's amount is recorded, the app asks whether the rest is still owed (2026-12-26). If it is, the rest keeps its due date and importance. The next month's bill is added separately.
+- Every unpaid bill in a session, flexible ones too, comes before extra card payments (2026-12-26). Card minimums are still offered.
 - A card's statement balance is paid in full from leftover money only, after bills, savings and living money (2026-12-26). It comes before other extra card payments.
 
 **App and hosting**

@@ -330,4 +330,12 @@ ALTER TABLE bills ADD COLUMN is_subscription INTEGER NOT NULL DEFAULT 0 CHECK (i
 ALTER TABLE accounts ADD COLUMN closed_on TEXT;
 `,
   },
+  {
+    version: 11,
+    name: 'part payments',
+    sql: `
+-- Already paid toward next_due, when the rest of that bill is still owed.
+ALTER TABLE bills ADD COLUMN part_paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (part_paid_cents >= 0);
+`,
+  },
 ];

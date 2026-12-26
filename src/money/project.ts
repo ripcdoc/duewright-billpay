@@ -2,7 +2,7 @@ import { addMonths, dateInMonth, daysBetween, monthOf } from './dates.ts';
 import type { ISODate, Month } from './dates.ts';
 import type { Bill, Fund } from './model.ts';
 import { contributionsFor } from './savings.ts';
-import { activeDue, amountDue, dueAfter, isDueInSession } from './schedule.ts';
+import { activeDue, owedFor, dueAfter, isDueInSession } from './schedule.ts';
 
 /**
  * The session to do next: the one whose bill day is nearest, so a session a few days late still
@@ -29,10 +29,10 @@ export function projectTo(bills: Bill[], funds: Fund[], from: Month, to: Month, 
     }
     bills = bills.map((bill) => {
       while (isDueInSession(bill, month, billDay)) {
-        const paid = amountDue(bill);
+        const paid = owedFor(bill);
         funds = funds.map((f) => f.billId === bill.id
           ? { ...f, balanceCents: Math.max(0, f.balanceCents - paid), contributedThrough: month } : f);
-        bill = { ...bill, nextDue: dueAfter(bill, activeDue(bill)!) };
+        bill = { ...bill, nextDue: dueAfter(bill, activeDue(bill)!), partPaidCents: 0 };
       }
       return bill;
     });

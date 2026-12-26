@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { activeDue, addDays, formatMoney, isPausedOn } from '../../money/index.ts';
+import { activeDue, addDays, formatMoney, isPausedOn, owedFor } from '../../money/index.ts';
 import { branding } from '../branding.ts';
 import { comeBackTo } from '../nav.ts';
 import { Field, Form, Notice, Problem, Row, Screen, showDate, useApp, useSave } from '../ui.tsx';
@@ -12,6 +12,7 @@ export function Setup() {
   const nothingYet = state.accounts.length + state.bills.length + state.cards.length === 0;
   const mark = (done: boolean, text: string) => (done ? `✓ ${text}` : text);
   const canSignIn = state.people.filter((p) => p.canSignIn).length;
+  const livingCents = state.plans.find((p) => p.id === 'normal')?.settings.livingCents ?? 0;
   return (
     <Screen title={nothingYet ? 'Welcome' : 'Set up'}>
       {nothingYet && (
@@ -26,6 +27,7 @@ export function Setup() {
         <Row href={state.accounts.length ? '/savings' : '/accounts/new'} title="Savings and accounts" detail={mark(state.accounts.length > 0, state.accounts.length ? `${state.accounts.length} added` : 'Where money for big bills is held')} />
         <Row href="/bills/new" title="Bills and debts" detail={mark(state.bills.length > 0, state.bills.length ? `${state.bills.length} added. Add another` : 'Add them one at a time')} />
         <Row href="/cards/new" title="Credit cards" detail={mark(state.cards.length > 0, state.cards.length ? `${state.cards.length} added. Add another` : 'Balance, minimum and APR')} />
+        <Row href="/plans/normal" title="Living money" detail={mark(livingCents > 0, livingCents > 0 ? `${formatMoney(livingCents)} kept back each month` : 'Kept back for groceries, gas and everyday spending')} />
         <Row href="/reminder-days" title="Reminders" detail="How early to remind you" />
         <Row href="/import-bills" title="Add bills from a spreadsheet" detail="All at once, instead of one at a time" />
         {!settings.legacyImported && <Row href="/import" title="Import from the old app" detail="Instead of typing bills in" />}
@@ -79,7 +81,7 @@ export function CatchUp() {
       {late.map(({ b, next }) => (
         <section key={b.id} className="card">
           <h2>{b.name}</h2>
-          <p>Due {showDate(next)}, about {formatMoney(b.expectedCents)}</p>
+          <p>Due {showDate(next)}, about {formatMoney(owedFor(b))}</p>
           <button className="primary" disabled={busy} onClick={() => paid(b.id, state.today)}>It's paid up to today</button>
           <button disabled={busy} onClick={() => setOwed((o) => [...o, b.id])}>It's still owed</button>
         </section>

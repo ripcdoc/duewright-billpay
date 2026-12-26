@@ -456,7 +456,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     { schema: { body: { anyOf: [exactly({ billId: words() }), exactly({ cardId: words() })] } } }, (req) => change(req, (p) => {
       if ('billId' in req.body) {
         const bill = need(readBills(db), req.body.billId, 'bill');
-        db.prepare('UPDATE bills SET next_due = ? WHERE id = ?').run(resumePaying(bill, todayFor(db)).nextDue, bill.id);
+        const after = resumePaying(bill, todayFor(db));
+        db.prepare('UPDATE bills SET next_due = ?, part_paid_cents = ? WHERE id = ?').run(after.nextDue, after.partPaidCents, bill.id);
         endChoice('bill_id', bill.id, p);
         audit(db, p, 'paying_again', `Switched "${bill.name}" back on`);
       } else {
@@ -471,7 +472,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Params: { id: string }; Body: { upTo: string } }>('/api/bills/:id/already-paid', body({ upTo: { type: 'string' } }), (req) => change(req, (p) => {
     const bill = need(readBills(db), req.params.id, 'bill');
     const after = orUserError(() => markPaidOutside(bill, req.body.upTo));
-    db.prepare('UPDATE bills SET next_due = ? WHERE id = ?').run(after.nextDue, bill.id);
+    db.prepare('UPDATE bills SET next_due = ?, part_paid_cents = ? WHERE id = ?').run(after.nextDue, after.partPaidCents, bill.id);
     audit(db, p, 'paid_outside', `Marked "${bill.name}" as already paid up to ${req.body.upTo}`);
   }));
   app.put<{ Params: { id: string }; Body: { expectedCents: number } }>('/api/bills/:id/expected', body({ expectedCents: money }), (req) => change(req, (p) => {
@@ -517,7 +518,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: { skipRest: boolean } }>('/api/session/finish', body({ skipRest: flag }), (req) => change(req, (p) => finishSession(db, p, req.body.skipRest)));
   app.post('/api/session/cancel', (req) => change(req, (p) => cancelSession(db, p)));
 
-  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)) }, ['note']), (req) =>
+  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)), restOwed: flag }, ['note', 'restOwed']), (req) =>
     change(req, (p) => pay(db, p, req.body)));
   app.post<{ Body: OneOffInput }>('/api/one-offs', body({ ...paymentFields, label: words(), source: oneOf('unexpected', 'checking', 'living', 'emergency') }), (req) =>
     change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));

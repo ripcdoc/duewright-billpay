@@ -28,6 +28,8 @@ export type Bill = {
   /** The day the biller uses, 1 to 31. Kept apart from nextDue so a 31st survives February. */
   dueDay: number;
   expectedCents: Cents;
+  /** Already paid toward `nextDue`, when the rest of that bill is still owed. */
+  partPaidCents: Cents;
   paidFrom: PaidFrom;
   saveAhead: boolean;
   startDate: ISODate;

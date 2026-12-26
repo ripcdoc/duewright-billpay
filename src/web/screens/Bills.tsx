@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { activeDue, dayOf, daysInMonth, formatMoney, parseMoney } from '../../money/index.ts';
+import { activeDue, dayOf, daysInMonth, formatMoney, owedFor, parseMoney } from '../../money/index.ts';
 import type { NotPaying } from '../../money/index.ts';
 import type { AppState, BillInput, BillRecord, Consequence } from '../../server/store.ts';
 import { downloadCsv } from '../csv.ts';
 import { Icon } from '../icons.tsx';
 import { backTo, takeDraft } from '../nav.ts';
-import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
+import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, partPaid, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { PayCard } from './Cards.tsx';
 import { PriceRise } from './Regular.tsx';
 
@@ -53,9 +53,9 @@ export function Bills() {
               <div className={title === FIRST ? 'group first' : 'group'}><Icon name={title === FIRST ? 'shield' : 'list'} size={1.625} /><h2>{title}</h2></div>
               {bills.map((b) => (
                 <Row key={b.id} href={`/bills/${b.id}`} title={b.name}
-                  detail={b.notPaying ? describeChoice(b.notPaying) : [often(b), b.nextDue && `next ${showDate(b.nextDue)}`].filter(Boolean).join(' · ')}
+                  detail={b.notPaying ? describeChoice(b.notPaying) : [often(b), b.nextDue && `next ${showDate(b.nextDue)}`, partPaid(b)].filter(Boolean).join(' · ')}
                   chips={!b.notPaying && (b.autopay || b.saveAhead) && <>{b.autopay && <Chip icon="repeat">autopay</Chip>}{b.saveAhead && <Chip icon="savings">saving ahead</Chip>}</>}
-                  amount={formatMoney(b.nextDue ? b.expectedCents : b.balanceCents ?? b.expectedCents)} />
+                  amount={formatMoney(b.nextDue ? (b.partPaidCents ? owedFor(b) : b.expectedCents) : b.balanceCents ?? b.expectedCents)} />
               ))}
             </section>
           ))}
@@ -150,6 +150,7 @@ export function BillForm({ id }: { id: string | null }) {
     <Screen title={old?.name ?? 'Add a bill or debt'} back={backTo('/bills')}>
       {old && !old.endDate && (old.balanceCents !== null || activeDue(old)) && <a className="button primary" href={`#/pay/bill/${old.id}`}>Pay or record a payment</a>}
       {old?.endDate && <Notice>This bill ended on {showDate(old.endDate)}. <a href={`#/bill-history/bill/${old.id}`}>See what was paid</a></Notice>}
+      {old && !old.endDate && partPaid(old) && <Notice><strong>{partPaid(old)}.</strong> The other {formatMoney(owedFor(old))} is still owed.</Notice>}
       {old?.notPaying && (
         <Notice>
           <p>{describeChoice(old.notPaying)}</p>
