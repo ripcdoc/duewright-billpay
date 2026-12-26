@@ -560,7 +560,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     const note = checkNote(req.body);
     const [kind, id] = [req.body.key.slice(0, 4), req.body.key.slice(5)];
     const item = kind === 'bill' ? need(readBills(db), id, 'bill') : need(readCards(db), id, 'card');
-    db.prepare(`INSERT INTO bill_notes (id, ${kind}_id, note, noted_on, noted_by) VALUES (?, ?, ?, ?, ?)`).run(randomUUID(), id, note, req.body.notedOn, p.id);
+    db.prepare('INSERT INTO bill_notes (id, bill_id, card_id, note, noted_on, noted_by) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(randomUUID(), kind === 'bill' ? id : null, kind === 'card' ? id : null, note, req.body.notedOn, p.id);
     audit(db, p, 'note', `Added a note to "${item.name}"`);
   }));
   // The old words go to the History, so nothing that was written down is lost.
