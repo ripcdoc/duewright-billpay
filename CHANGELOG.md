@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Next release
+
+- At most 20 passwords are checked a minute, whatever names are tried. The limit of 5 wrong tries for each name stays.
+
 ## 0.12.1
 
 The first public release. Nothing changes in how the app works, and the database does not change.

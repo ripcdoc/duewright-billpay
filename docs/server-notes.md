@@ -203,6 +203,7 @@ Off by default. To turn them on, set the server and topic in `.env`, then run `d
 | It works on the server but not on the phone | `tailscale serve status`, and the access rules in the admin console |
 | The container restarts again and again | `docker compose logs --tail 50` |
 | "Too many wrong tries" at sign-in | Wait 15 minutes |
+| "Too many sign-in tries at once" | Wait a minute. If nobody was signing in, check in the Tailscale admin console who can reach this machine. |
 | Last good backup is more than a day old | `docker compose logs --tail 200`, then `df -h` for a full disk |
 | Someone forgot their password | Run `docker exec duewright node dist/server/server/reset-password.js "Their name"` in the container. It prints a new password once and signs that person out everywhere. They sign in with it, then choose their own under Settings. It works while the app is running and changes nothing else. |
 
