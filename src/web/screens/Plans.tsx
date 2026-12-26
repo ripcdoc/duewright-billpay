@@ -205,7 +205,7 @@ export function MonthScreen() {
           <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])}
             onValue={(id) => { setPlanId(id); setTexts(toTexts(planFor(id).settings)); setIsSaved(false); }} />
           <MoneyField label="Money in checking on bill day" hint="Your best guess, after earlier payments have cleared. It is only used for this preview and is not saved." value={money} onValue={setMoney} />
-          <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${planId}`}>set it for every month</a>.</LivingNote>
+          <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
           <details open={startsAtZero}>
             <summary>Change amounts for this month only</summary>
             <PlanFields texts={texts} onChange={(t) => { setTexts(t); setIsSaved(false); }} />
