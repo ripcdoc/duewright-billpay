@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Next release
+## 0.14.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.13.0, restore that copy or a snapshot.
 
