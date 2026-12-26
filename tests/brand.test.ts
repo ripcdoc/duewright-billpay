@@ -22,11 +22,11 @@ it('has a manifest a browser can install, with icons of the stated size', () => 
   }
 });
 
-it('stores only the offline screen and its fonts on the device', () => {
+it('stores only the offline screen, its colors and its fonts on the device', () => {
   const worker = read('public/sw.js');
   const files = [...worker.matchAll(/'(\/[^']+)'/g)].map((m) => m[1]!);
   expect(files.sort()).toEqual([
-    '/fonts/fraunces-latin-300-normal.woff2', '/fonts/fraunces-latin-700-normal.woff2', '/offline.html',
+    '/fonts/fraunces-latin-300-normal.woff2', '/fonts/fraunces-latin-700-normal.woff2', '/offline.html', '/theme.js',
   ]);
   expect(files.every(inPublic)).toBe(true);
   expect(worker).not.toMatch(/cache\.put|cache\.add\(/);

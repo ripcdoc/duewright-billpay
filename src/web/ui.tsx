@@ -140,6 +140,14 @@ export const Problem = ({ text }: { text: string | null }) =>
 
 export const Notice = ({ children }: { children: ReactNode }) => <div className="notice">{children}</div>;
 
+/** For the sign-in and About screens. The logo is never recolored, so dark screens show the white one, which has no tagline. */
+export const BigLogo = () => (
+  <>
+    <img className="logo on-light" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />
+    <img className="logo on-dark" src={branding.logo.onDark} width="743" height="104" alt={branding.fullName} />
+  </>
+);
+
 /** For a screen with nothing on it yet. Never for overdue bills, shortfalls or errors. */
 export const EmptyState = ({ children }: { children: ReactNode }) => (
   <div className="empty">

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { AppState } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
-import { Field, Form } from '../ui.tsx';
+import { BigLogo, Field, Form } from '../ui.tsx';
 
 export function SignIn({ isSetup, onDone }: { isSetup: boolean; onDone: (state: AppState) => void }) {
   const [name, setName] = useState('');
@@ -27,7 +27,7 @@ export function SignIn({ isSetup, onDone }: { isSetup: boolean; onDone: (state: 
   if (code !== null) {
     return (
       <div className="stack">
-        <img className="logo" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />
+        <BigLogo />
         <h1>Enter your code</h1>
         <Form onSubmit={() => void submit()} busy={busy} error={error} action="Sign in" goBack={() => { setCode(null); setPassword(''); setError(null); }}>
           <Field label="Code" hint="The six digits in your authenticator app, or one of your backup codes." value={code} onValue={setCode} autoComplete="one-time-code" autoFocus />
@@ -42,7 +42,7 @@ export function SignIn({ isSetup, onDone }: { isSetup: boolean; onDone: (state: 
   }
   return (
     <div className="stack">
-      <img className="logo" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />
+      <BigLogo />
       <h1>{isSetup ? 'Welcome. Who are you?' : 'Sign in'}</h1>
       {isSetup && <p>Make the first account. You can add the other person next, in Settings.</p>}
       <Form onSubmit={() => void submit()} busy={busy} error={error} action={isSetup ? 'Create my account' : 'Sign in'}>

@@ -8,6 +8,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
     <meta name="theme-color" content="#4A2E4F">
+    <script src="/theme.js"></script>
     <title>Can't reach your server - Duewright Billpay</title>
     <style>
       @font-face { font-family: Fraunces; font-weight: 300; src: url('/fonts/fraunces-latin-300-normal.woff2') format('woff2'); }
@@ -21,6 +22,11 @@
       button { width: 100%; min-height: 3.5rem; margin-top: 1rem; border: 0; border-radius: .75rem;
         background: #4A2E4F; color: #F9F5F0; font: 600 1.125rem system-ui, sans-serif; cursor: pointer; }
       button:focus-visible { outline: 3px solid #4A2E4F; outline-offset: 3px; }
+      /* The dark colors from src/web/styles.css, which this page cannot load. */
+      [data-theme=dark] { color-scheme: dark; }
+      [data-theme=dark] body { background: #1a121c; color: #F9F5F0; }
+      [data-theme=dark] button { background: #dcc8e1; color: #2b1a2f; }
+      [data-theme=dark] button:focus-visible { outline-color: #F9F5F0; }
     </style>
   </head>
   <body>

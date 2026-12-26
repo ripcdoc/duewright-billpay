@@ -672,7 +672,7 @@ it('14: can be installed, stores no household data, and says when the server is 
     cached: (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat().sort(),
     local: Object.keys(localStorage), session: Object.keys(sessionStorage),
   }));
-  expect(stored).toEqual({ cached: ['/fonts/fraunces-latin-300-normal.woff2', '/fonts/fraunces-latin-700-normal.woff2', '/offline.html'], local: [], session: [] });
+  expect(stored).toEqual({ cached: ['/fonts/fraunces-latin-300-normal.woff2', '/fonts/fraunces-latin-700-normal.woff2', '/offline.html', '/theme.js'], local: [], session: [] });
   await stopServer();
   await page.reload();
   await heading("Can't reach your server");
@@ -770,6 +770,39 @@ it('runs a session for one of two paydays and shows what is kept for later ones'
   await open('/');
   await page.getByText('$400.00 in checking is kept for later paydays.').waitFor();
   await fits();
+});
+
+it('follows the device into the dark, unless this device is told otherwise, and always prints light', async () => {
+  const back = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const [light, dark] = ['rgb(249, 245, 240)', 'rgb(26, 18, 28)'];
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await open('/');
+  await heading('Welcome. Who are you?');
+  expect(await back()).toBe(dark);
+  await page.getByRole('img', { name: 'Duewright Billpay', exact: true }).waitFor();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  expect(await back()).toBe(light);
+  await page.getByRole('img', { name: /You pay what's due/ }).waitFor();
+
+  await createAccount();
+  await open('/settings');
+  await page.getByLabel('Colors on this device').selectOption('Always dark');
+  expect(await back()).toBe(dark);
+  await fits();
+  await page.reload();
+  await heading('Settings');
+  expect(await back()).toBe(dark);
+  expect(await page.getByLabel('Colors on this device').inputValue()).toBe('dark');
+  await page.emulateMedia({ media: 'print' });
+  expect(await back()).toBe('rgb(255, 255, 255)');
+  expect(await page.evaluate(() => getComputedStyle(document.body).color)).toBe('rgb(74, 46, 79)');
+
+  await page.emulateMedia({ media: 'screen', colorScheme: 'dark' });
+  await page.getByLabel('Colors on this device').selectOption('Always light');
+  expect(await back()).toBe(light);
+  await page.getByLabel('Colors on this device').selectOption('Same as this device');
+  expect(await back()).toBe(dark);
 });
 
 it('keeps the rest of a card minimum back, asks where moved money is, and corrects a payment', async () => {

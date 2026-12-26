@@ -139,6 +139,13 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 - The menu is hidden while a session is open, so nobody leaves it by accident. The logo still goes home, and the session waits.
 - The design's "Back" link inside a session is left out. It went to the home screen, while people expect the previous question. "Stop or go back" already does both.
 
+## Assumed, please confirm (dark mode)
+
+1. It follows the device until someone chooses "Always light" or "Always dark" in Settings.
+2. The choice is kept on that device, not in the household's records. Signing out does not change it.
+3. Dark screens show the white logo, because the logo is never recolored. It has no tagline.
+4. Paper is always light.
+
 ## Assumed, please confirm (monthly report)
 
 - The report shows savings and card balances as they were when the session was finished. Later changes do not alter it.

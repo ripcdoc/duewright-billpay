@@ -8,6 +8,7 @@ The database is upgraded the first time this version starts. The app copies it f
 
 New:
 
+- **Dark mode.** Duewright now uses dark colors when your phone or computer does. To always have it light or dark on one device, go to Settings, Light or dark. Printed pages stay light.
 - **Dated notes on every bill and card,** such as "called, they waived the fee". Open the bill, or see them while paying. The three newest are on the page for someone who takes over. The notes box on a bill stays as it was.
 - **Transfer history,** under Savings: money moved between accounts and bills paid from savings, by account, to compare with your bank. It starts with this version. Earlier transfers are in the History.
 - **Filling the emergency fund again.** After emergency money is used, Duewright suggests an amount to put back each month until it is full. Nothing changes unless you accept it, and you can change it in any session.
