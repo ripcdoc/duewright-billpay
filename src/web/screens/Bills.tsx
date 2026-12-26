@@ -1,0 +1,280 @@
+import { useState } from 'react';
+import { activeDue, dayOf, daysInMonth, formatMoney, parseMoney } from '../../money/index.ts';
+import type { NotPaying } from '../../money/index.ts';
+import type { AppState, BillInput, BillRecord, Consequence } from '../../server/store.ts';
+import { Icon } from '../icons.tsx';
+import { backTo, takeDraft } from '../nav.ts';
+import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
+import { PayCard } from './Cards.tsx';
+
+const FREQUENCIES: Array<[string, string]> = [
+  ['1', 'Every month'], ['2', 'Every 2 months'], ['3', 'Every 3 months'], ['6', 'Every 6 months'], ['12', 'Once a year'],
+  ['custom', 'Every so many months'], ['once', 'One time only'], ['debt', 'A debt with no due date'],
+];
+const often = (b: BillRecord) => b.everyMonths === null
+  ? (b.nextDue ? 'One time' : 'No due date')
+  : FREQUENCIES.find(([v]) => v === String(b.everyMonths))?.[1] ?? `Every ${b.everyMonths} months`;
+
+export const describeChoice = (c: NotPaying) =>
+  `${c.mode === 'none' ? 'Not paying' : c.mode === 'part' ? `Paying ${formatMoney(c.partCents ?? 0)} of it` : `Paused until ${showDate(c.until!)}`}`
+  + ` · ${c.decidedBy}, ${showDate(c.decidedOn)}${c.reason ? ` · ${c.reason}` : ''}`;
+
+const FIRST = 'Must be paid first';
+
+export function Bills() {
+  const { state } = useApp();
+  const current = state.bills.filter((b) => b.endDate === null);
+  const quiet = current.filter((b) => b.notPaying && b.notPaying.mode !== 'part');
+  const paying = current.filter((b) => !quiet.includes(b));
+  const finished = paying.filter((b) => b.everyMonths === null && b.nextDue === null && b.balanceCents === null);
+  const active = paying.filter((b) => !finished.includes(b));
+  const quietCards = state.cards.filter((c) => c.endDate === null && c.notPaying && c.notPaying.mode !== 'part');
+  const cards = state.cards.filter((c) => c.endDate === null && !quietCards.includes(c));
+  const retired = state.bills.filter((b) => b.endDate !== null);
+  const groups: Array<[string, BillRecord[]]> = [
+    [FIRST, active.filter((b) => b.priority === 'survival')], ['Required', active.filter((b) => b.priority === 'required')],
+    ['Flexible', active.filter((b) => b.priority === 'flexible')],
+  ];
+  return (
+    <Screen title="Bills and debts" wide action={<a className="button primary compact" href="#/bills/new"><Icon name="plus" />Add a bill or debt</a>}>
+      {state.bills.length === 0 && <EmptyState>No bills here yet. Start with the ones that keep the lights on.</EmptyState>}
+      <div className="page-grid">
+        <div className="stack">
+          {groups.filter(([, bills]) => bills.length).map(([title, bills]) => (
+            <section key={title} className="rows">
+              <div className={title === FIRST ? 'group first' : 'group'}><Icon name={title === FIRST ? 'shield' : 'list'} size={1.625} /><h2>{title}</h2></div>
+              {bills.map((b) => (
+                <Row key={b.id} href={`/bills/${b.id}`} title={b.name}
+                  detail={b.notPaying ? describeChoice(b.notPaying) : [often(b), b.nextDue && `next ${showDate(b.nextDue)}`].filter(Boolean).join(' · ')}
+                  chips={!b.notPaying && (b.autopay || b.saveAhead) && <>{b.autopay && <Chip icon="repeat">autopay</Chip>}{b.saveAhead && <Chip icon="savings">saving ahead</Chip>}</>}
+                  amount={formatMoney(b.nextDue ? b.expectedCents : b.balanceCents ?? b.expectedCents)} />
+              ))}
+            </section>
+          ))}
+        </div>
+        <div className="stack">
+          {cards.length > 0 && (
+            <section>
+              <h2>Credit cards</h2>
+              {cards.map((c) => <PayCard key={c.id} card={c} />)}
+            </section>
+          )}
+          {active.length > 0 && <a className="quiet" href="#/not-paying">Mark some as Not paying</a>}
+          {quiet.length + quietCards.length > 0 && (
+            <section>
+              <h2>Not paying</h2>
+              <div className="rows">
+                {quiet.map((b) => <Row key={b.id} href={`/bills/${b.id}`} title={b.name} detail={describeChoice(b.notPaying!)} {...(b.balanceCents !== null && { amount: formatMoney(b.balanceCents) })} />)}
+                {quietCards.map((c) => <Row key={c.id} href={`/cards/${c.id}`} title={c.name} detail={describeChoice(c.notPaying!)} amount={formatMoney(c.balanceCents)} />)}
+              </div>
+            </section>
+          )}
+          {finished.length + retired.length > 0 && (
+            <details>
+              <summary>Finished and retired ({finished.length + retired.length})</summary>
+              <div className="rows">
+                {finished.map((b) => <Row key={b.id} href={`/bills/${b.id}`} title={b.name} detail="Paid, one time" />)}
+                {retired.map((b) => <Row key={b.id} href={`/bills/${b.id}`} title={b.name} detail={`Ended ${showDate(b.endDate!)}`} />)}
+              </div>
+            </details>
+          )}
+        </div>
+      </div>
+    </Screen>
+  );
+}
+
+const defaultHeldIn = (state: AppState) => (state.accounts.find((a) => a.type === 'savings') ?? state.accounts.find((a) => a.type === 'vault'))?.id ?? '';
+
+export function BillForm({ id }: { id: string | null }) {
+  const { state } = useApp();
+  const old = state.bills.find((b) => b.id === id);
+  const { busy, error, setError, save } = useSave();
+  const [draft] = useState(() => (id === null ? takeDraft() : null));
+  const known = old?.everyMonths != null && FREQUENCIES.some(([v]) => v === String(old.everyMonths));
+  const [f, setF] = useState(() => ({
+    name: old?.name ?? draft?.name ?? '', category: old?.category ?? '', website: old?.website ?? '', phone: old?.phone ?? '', notes: old?.notes ?? '',
+    autopay: old?.autopay ?? false, priority: old?.priority ?? 'required',
+    often: !old ? '1' : old.everyMonths === null ? (old.balanceCents !== null && !old.nextDue ? 'debt' : 'once') : known ? String(old.everyMonths) : 'custom',
+    every: String(old?.everyMonths ?? 4), nextDue: old?.nextDue ?? '', dueDay: old?.dueDay ?? 0,
+    expected: asText(old?.expectedCents ?? draft?.cents ?? null), estimate: old?.amountIsEstimate ?? true, balance: asText(old?.balanceCents ?? null),
+    paidFrom: old?.paidFrom ?? 'checking', saveAhead: old?.saveAhead ?? false,
+    heldIn: state.funds.find((x) => x.billId === id)?.accountId ?? defaultHeldIn(state),
+    leadDays: old ? old.leadDays.join(', ') : null as string | null, consequence: old?.consequence ?? '',
+  }));
+  const set = <K extends keyof typeof f>(key: K) => (value: (typeof f)[K]) => setF((x) => ({ ...x, [key]: value }));
+  if (id !== null && !old) return <Screen title="Bill not found" back="/bills"><p>It may have been removed.</p></Screen>;
+
+  const isDebt = f.often === 'debt';
+  const canSave = !['1', 'debt'].includes(f.often);
+  const leadText = f.leadDays ?? state.settings.leadDays[f.often === '1' ? 'monthly' : 'other'].join(', ');
+  const lastDay = f.nextDue ? daysInMonth(Number(f.nextDue.slice(0, 4)), Number(f.nextDue.slice(5, 7))) : 31;
+  const isMonthEnd = f.nextDue !== '' && dayOf(f.nextDue) === lastDay && lastDay < 31 && !['once', 'debt'].includes(f.often);
+  const dueDay = isMonthEnd && f.dueDay >= lastDay ? f.dueDay : f.nextDue ? dayOf(f.nextDue) : 1;
+  const holders = state.accounts.filter((a) => a.type !== 'checking');
+
+  function submit() {
+    const expectedCents = f.expected.trim() === '' && isDebt ? 0 : parseMoney(f.expected);
+    const balanceCents = f.balance.trim() === '' ? null : parseMoney(f.balance);
+    if (!f.name.trim()) return setError('Enter who the bill is from.');
+    if (expectedCents === null || expectedCents < 0) return setError('Enter the expected amount, like 45.00.');
+    if (isDebt && (balanceCents === null || balanceCents < 0)) return setError('Enter the balance of this debt, like 450.00.');
+    if (balanceCents === null && f.balance.trim()) return setError('The total owed is not a clear amount. Type it like 450.00.');
+    if (!isDebt && !f.nextDue) return setError('Enter the next due date.');
+    const everyMonths = f.often === 'once' || isDebt ? null : Number(f.often === 'custom' ? f.every : f.often);
+    if (everyMonths !== null && !(Number.isInteger(everyMonths) && everyMonths >= 1)) return setError('Enter how many months apart this bill comes.');
+    const leadDays = leadText.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (leadDays.some((d) => !Number.isInteger(d) || d < 0)) return setError('Enter reminder days as numbers, like 60, 30, 7.');
+    const site = f.website.trim();
+    const saveAhead = canSave && f.saveAhead;
+    const input: BillInput = {
+      name: f.name, category: f.category.trim() || null, website: site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : null,
+      phone: f.phone.trim() || null, notes: f.notes.trim() || null, autopay: f.autopay, priority: f.priority, everyMonths,
+      nextDue: isDebt ? null : f.nextDue, dueDay, expectedCents, amountIsEstimate: f.estimate, balanceCents,
+      paidFrom: f.paidFrom, saveAhead, heldIn: saveAhead ? f.heldIn || null : null, leadDays: [...new Set(leadDays)],
+      consequence: (f.consequence || null) as Consequence | null,
+    };
+    void save(id ? 'PUT' : 'POST', id ? `/api/bills/${id}` : '/api/bills', input, backTo('/bills'));
+  }
+
+  return (
+    <Screen title={old?.name ?? 'Add a bill or debt'} back={backTo('/bills')}>
+      {old && !old.endDate && (old.balanceCents !== null || activeDue(old)) && <a className="button primary" href={`#/pay/bill/${old.id}`}>Pay or record a payment</a>}
+      {old?.endDate && <Notice>This bill ended on {showDate(old.endDate)}. Its history is kept.</Notice>}
+      {old?.notPaying && (
+        <Notice>
+          <p>{describeChoice(old.notPaying)}</p>
+          <button disabled={busy} onClick={() => void save('POST', '/api/resume', { billId: old.id })}>Switch it back on</button>
+        </Notice>
+      )}
+      <Form onSubmit={submit} busy={busy} error={error} action={old ? 'Save changes' : 'Save this bill'}>
+        <Field label="Who is it from?" value={f.name} onValue={set('name')} />
+        <Select label="How often does it come?" value={f.often} onValue={set('often')} options={FREQUENCIES} />
+        {f.often === 'custom' && <Field label="How many months apart?" inputMode="numeric" value={f.every} onValue={set('every')} />}
+        {isDebt
+          ? <MoneyField label="Balance owed" value={f.balance} onValue={set('balance')} />
+          : <>
+            <Field label="Next due date" type="date" hint="If paying early costs less, use the discount date and amount. Put the later amounts in the notes."
+              value={f.nextDue} onValue={set('nextDue')} />
+            {isMonthEnd && (
+              <Select label="In longer months, which day is it due?" value={String(Math.max(dueDay, lastDay))} onValue={(v) => set('dueDay')(Number(v))}
+                options={Array.from({ length: 32 - lastDay }, (_, i) => [String(lastDay + i), i + lastDay === 31 ? 'The last day of the month' : `The ${lastDay + i}th`])} />
+            )}
+            <MoneyField label="Expected amount" value={f.expected} onValue={set('expected')} />
+            {old?.balanceCents != null && <MoneyField label="Total still owed" value={f.balance} onValue={set('balance')} />}
+            <Check label="This is an estimate" hint="You always check the real amount before paying." checked={f.estimate} onValue={set('estimate')} />
+          </>}
+        <Select label="How important is it?" hint="Heat, water and power should be paid first." value={f.priority} onValue={(v) => set('priority')(v as typeof f.priority)} options={[
+          ['survival', 'Must be paid first'], ['required', 'Required'], ['flexible', 'Flexible']]} />
+        {canSave && (holders.length > 0
+          ? <>
+            <Check label="Save for it a little each month" checked={f.saveAhead} onValue={set('saveAhead')} />
+            {f.saveAhead && <Select label="Where are the savings held?" value={f.heldIn} onValue={set('heldIn')} options={holders.map((a) => [a.id, a.name])} />}
+          </>
+          : <Notice>To save ahead for this bill, first <a href="#/accounts/new">add a savings account</a>.</Notice>)}
+        <details open={Boolean(old)}>
+          <summary>More details (optional)</summary>
+          <Field label="Biller website" type="url" inputMode="url" hint="The page where you pay. Never put a login or password here." value={f.website} onValue={set('website')} />
+          <Field label="Biller phone" type="tel" value={f.phone} onValue={set('phone')} />
+          <Check label="It is on autopay" checked={f.autopay} onValue={set('autopay')} />
+          <Select label="Paid from" value={f.paidFrom} onValue={(v) => set('paidFrom')(v as typeof f.paidFrom)} options={[
+            ['checking', 'Checking'], ['savings', 'Big-bill savings'], ['other', 'Somewhere else (not budgeted)']]} />
+          {!isDebt && <Field label="Remind this many days before" value={leadText} onValue={set('leadDays')} />}
+          <Select label="If it is not paid, what could happen?" value={f.consequence} onValue={set('consequence')} options={[
+            ['', 'Nothing serious'], ['shutoff', 'A utility could be shut off'], ['taxClaim', 'A tax claim on the home']]} />
+          <Field label="Category" value={f.category} onValue={set('category')} />
+          <TextArea label="Notes" value={f.notes} onValue={set('notes')} />
+        </details>
+      </Form>
+      {old && old.balanceCents !== null && (
+        <section>
+          <h2>Letters and offers</h2>
+          <ul>{state.debtItems.filter((d) => d.billId === old.id).map((d) => <li key={d.id}>{d.done && '✓ '}{d.title}, {showDate(d.deadline)}{d.notes && `. ${d.notes}`}</li>)}</ul>
+          <a className="button" href={`#/debt-item/${old.id}`}>Add something new</a>
+        </section>
+      )}
+      {old && old.endDate === null && (
+        <div className="stack">
+          {!old.notPaying && <a className="button" href={`#/not-paying/${old.id}`}>Mark as Not paying</a>}
+          <a className="button" href={`#/bills/${old.id}/retire`}>Retire this bill</a>
+        </div>
+      )}
+    </Screen>
+  );
+}
+
+export function RetireBill({ id }: { id: string }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const [endDate, setEndDate] = useState(state.today);
+  const bill = state.bills.find((b) => b.id === id);
+  const fund = state.funds.find((f) => f.billId === id);
+  const others = state.funds.filter((f) => f.id !== fund?.id && !state.bills.some((b) => b.id === f.billId && b.endDate));
+  const [target, setTarget] = useState(others.find((f) => f.kind === 'emergency')?.id ?? others[0]?.id ?? '');
+  if (!bill) return <Screen title="Bill not found" back="/bills"><p>It may have been removed.</p></Screen>;
+  const saved = fund?.balanceCents ?? 0;
+  const goesTo = others.find((f) => f.id === target);
+  return (
+    <Screen title={`Retire ${bill.name}?`} back={`/bills/${id}`}>
+      <p>Use this when a bill has ended for good. Its history is kept, and it stops appearing after its last day.</p>
+      <p>If you still owe it but have decided not to pay, use <a href={`#/not-paying/${id}`}>Not paying</a> instead.</p>
+      <Form busy={busy} error={error} action="Retire this bill" onSubmit={() => {
+        if (saved > 0 && !target) return setError('Add another savings item first, so the saved money has somewhere to go.');
+        void save('POST', `/api/bills/${id}/retire`, { endDate, moveSavingsTo: saved > 0 ? target : null }, '/bills');
+      }}>
+        <Field label="Last day of this bill" type="date" value={endDate} onValue={setEndDate} />
+        {saved > 0 && <Select label={`${formatMoney(saved)} is saved for it. Where should that go?`} value={target} onValue={setTarget} options={others.map((f) => [f.id, f.label])} />}
+        {saved > 0 && goesTo && goesTo.accountId !== fund?.accountId && (
+          <Notice>That is held in a different account. You will also need to move {formatMoney(saved)} yourself.</Notice>
+        )}
+      </Form>
+    </Screen>
+  );
+}
+
+const CONSEQUENCES: Record<Consequence, string> = {
+  shutoff: 'This service could be shut off if it is not paid.',
+  taxClaim: 'Unpaid property tax can lead to a claim on the home.',
+};
+
+export function NotPayingForm({ preselected }: { preselected: string | null }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const [chosen, setChosen] = useState<string[]>(preselected ? [preselected] : []);
+  const [mode, setMode] = useState<NotPaying['mode']>('none');
+  const [part, setPart] = useState('');
+  const [until, setUntil] = useState('');
+  const [reason, setReason] = useState('');
+  const [review, setReview] = useState('');
+  const bills = state.bills.filter((b) => b.endDate === null && !b.notPaying && (b.nextDue !== null || b.balanceCents !== null));
+  const cards = state.cards.filter((c) => c.endDate === null && !c.notPaying);
+  const warnings = [...new Set(bills.filter((b) => chosen.includes(b.id) && b.consequence).map((b) => `${b.name}: ${CONSEQUENCES[b.consequence!]}`))];
+  const toggle = (id: string) => (on: boolean) => setChosen((c) => (on ? [...c, id] : c.filter((x) => x !== id)));
+  return (
+    <Screen title="Not paying" back={backTo('/bills')}>
+      <p>These leave your totals, reminders and overdue list, and stay in a quiet list. You can switch them back on at any time.</p>
+      <Form busy={busy} error={error} action="Save this choice" onSubmit={() => {
+        const partCents = parseMoney(part);
+        if (!chosen.length) return setError('Choose at least one bill or card.');
+        if (mode === 'part' && (partCents === null || partCents < 0)) return setError('Enter the amount you will pay, like 25.00.');
+        if (mode === 'paused' && !until) return setError('Enter the date the pause ends.');
+        void save('POST', '/api/not-paying', {
+          billIds: chosen.filter((id) => bills.some((b) => b.id === id)), cardIds: chosen.filter((id) => cards.some((c) => c.id === id)),
+          choice: { mode, ...(mode === 'part' && { partCents }), ...(mode === 'paused' && { until }), ...(reason.trim() && { reason: reason.trim() }), ...(review && { reviewDate: review }) },
+        }, backTo('/bills'));
+      }}>
+        <fieldset>
+          <legend>Which ones?</legend>
+          {[...bills, ...cards].map((x) => <Check key={x.id} label={x.name} checked={chosen.includes(x.id)} onValue={toggle(x.id)} />)}
+        </fieldset>
+        <Select label="What have you decided?" value={mode} onValue={(v) => setMode(v as NotPaying['mode'])} options={[
+          ['none', 'Not paying it at all'], ['part', 'Paying only part'], ['paused', 'Paused until a date']]} />
+        {mode === 'part' && <MoneyField label="How much will you pay each time?" value={part} onValue={setPart} />}
+        {mode === 'paused' && <Field label="Paused until" type="date" value={until} onValue={setUntil} />}
+        <Field label="Reason (optional)" value={reason} onValue={setReason} />
+        <Field label="Review date (optional)" type="date" value={review} onValue={setReview} />
+        {warnings.length > 0 && <Notice>{warnings.map((w) => <p key={w}>{w}</p>)}</Notice>}
+      </Form>
+    </Screen>
+  );
+}

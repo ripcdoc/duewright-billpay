@@ -1,0 +1,27 @@
+# Settings come from a file named .env beside this one. Copy .env.example to start.
+services:
+  duewright:
+    image: ${DUEWRIGHT_IMAGE:?Set DUEWRIGHT_IMAGE in .env}:${DUEWRIGHT_VERSION:?Set DUEWRIGHT_VERSION in .env}
+    container_name: duewright
+    restart: unless-stopped
+    # Only this machine can reach the port. Never change 127.0.0.1 to a public address.
+    ports:
+      - "127.0.0.1:${DUEWRIGHT_PUBLISHED_PORT:-8080}:8080"
+    volumes:
+      - ${DUEWRIGHT_DATA:-./data}:/data
+    environment:
+      DUEWRIGHT_NTFY_SERVER: ${DUEWRIGHT_NTFY_SERVER:-}
+      DUEWRIGHT_NTFY_TOPIC: ${DUEWRIGHT_NTFY_TOPIC:-}
+      DUEWRIGHT_NTFY_TOKEN: ${DUEWRIGHT_NTFY_TOKEN:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"

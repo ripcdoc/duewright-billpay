@@ -1,0 +1,130 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import Database from 'better-sqlite3';
+import { todayIn } from '../money/index.ts';
+import { openDatabase, versionOf } from './db.ts';
+import type { Db } from './db.ts';
+import { UserError } from './errors.ts';
+import { migrations } from './migrations.ts';
+
+const KEEP_NIGHTLY = 30;
+/** Sign-in state belongs to this server, not to the household's records. */
+const NOT_EXPORTED = ['login_sessions', 'login_failures'];
+
+/** Writes a full copy of the database, checks it, and only then gives it its final name. */
+export function createBackup(db: Db, folder: string, name: string): string {
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, `${name}.db`);
+  const partial = `${file}.partial`;
+  rmSync(partial, { force: true });
+  db.prepare('VACUUM INTO ?').run(partial);
+  const copy = new Database(partial, { readonly: true });
+  const result = copy.pragma('integrity_check', { simple: true });
+  copy.close();
+  if (result !== 'ok') {
+    rmSync(partial, { force: true });
+    throw new Error(`Backup failed its check: ${String(result)}`);
+  }
+  renameSync(partial, file);
+  return file;
+}
+
+export const stamp = (now = new Date()) => now.toISOString().replace(/[:.]/g, '-');
+
+/** Makes today's nightly backup if there is none yet, and removes nightly copies past the newest 30. */
+export function nightlyBackup(db: Db, folder: string, timeZone: string, now = new Date()): string | null {
+  const name = `nightly-${todayIn(now, timeZone)}`;
+  if (existsSync(join(folder, `${name}.db`))) return null;
+  const file = createBackup(db, folder, name);
+  const nightly = readdirSync(folder).filter((f) => /^nightly-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+  for (const old of nightly.slice(0, -KEEP_NIGHTLY)) rmSync(join(folder, old));
+  return file;
+}
+
+/** When the newest checked backup was made, or null. */
+export function lastBackup(folder: string): string | null {
+  if (!existsSync(folder)) return null;
+  const times = readdirSync(folder).filter((f) => f.endsWith('.db')).map((f) => statSync(join(folder, f)).mtimeMs);
+  return times.length ? new Date(Math.max(...times)).toISOString() : null;
+}
+
+type Row = Record<string, string | number | null>;
+export type Export = {
+  format: 'duewright-backup';
+  schemaVersion: number;
+  exportedAt: string;
+  tables: Record<string, Row[]>;
+};
+
+const tablesOf = (db: Db): string[] =>
+  (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid").all() as Array<{ name: string }>)
+    .map((t) => t.name)
+    .filter((name) => !NOT_EXPORTED.includes(name));
+
+/** Every household table, found by asking the database, so a new table cannot be forgotten. */
+export function exportData(db: Db, now = new Date()): Export {
+  return db.transaction(() => ({
+    format: 'duewright-backup' as const,
+    schemaVersion: versionOf(db),
+    exportedAt: now.toISOString(),
+    tables: Object.fromEntries(tablesOf(db).map((t) => [t, db.prepare(`SELECT * FROM "${t}" ORDER BY rowid`).all() as Row[]])),
+  }))();
+}
+
+function fill(db: Db, tables: Record<string, Row[]>): void {
+  const names = tablesOf(db);
+  const missing = names.filter((n) => !Array.isArray(tables[n]));
+  const unknown = Object.keys(tables).filter((n) => !names.includes(n));
+  if (missing.length || unknown.length) throw new UserError('That file is not a complete Duewright backup');
+  db.transaction(() => {
+    db.pragma('defer_foreign_keys = ON');
+    for (const name of names) db.prepare(`DELETE FROM "${name}"`).run();
+    for (const name of names) {
+      const columns = (db.pragma(`table_info("${name}")`) as Array<{ name: string }>).map((c) => c.name);
+      const insert = db.prepare(`INSERT INTO "${name}" (${columns.map((c) => `"${c}"`).join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+      for (const row of tables[name]!) {
+        if (row === null || typeof row !== 'object' || Object.keys(row).length !== columns.length || !columns.every((c) => c in row)) {
+          throw new UserError('That file is not a complete Duewright backup');
+        }
+        insert.run(columns.map((c) => row[c]!));
+      }
+    }
+  })();
+}
+
+/**
+ * Replaces everything with an exported file. The file is first loaded into a scratch database
+ * and upgraded there, so a bad file never touches the real one. The current data is backed up first.
+ */
+export function restoreData(db: Db, data: Export, folder: string): void {
+  if (data?.format !== 'duewright-backup' || typeof data.tables !== 'object' || data.tables === null) {
+    throw new UserError('That file is not a Duewright backup');
+  }
+  const newest = versionOf(db);
+  if (!Number.isInteger(data.schemaVersion) || data.schemaVersion < 1 || data.schemaVersion > newest) {
+    throw new UserError('That backup is from a newer version of Duewright. Update first, then restore it.');
+  }
+  mkdirSync(folder, { recursive: true });
+  const scratch = mkdtempSync(join(folder, 'restore-'));
+  try {
+    const file = join(scratch, 'check.db');
+    const then = openDatabase(file, migrations.filter((m) => m.version <= data.schemaVersion));
+    try {
+      fill(then, data.tables);
+    } catch (error) {
+      throw error instanceof UserError ? error : new UserError('That backup is damaged. Nothing was changed.');
+    } finally {
+      then.close();
+    }
+    const upgraded = openDatabase(file);
+    const { tables } = exportData(upgraded);
+    upgraded.close();
+    createBackup(db, folder, `before-restore-${stamp()}`);
+    db.transaction(() => {
+      db.prepare('DELETE FROM login_sessions').run();
+      fill(db, tables);
+    })();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,265 @@
+/**
+ * Database changes, oldest first. Never edit one that has been released: add another.
+ * STRICT tables make SQLite refuse money that is not a whole number of cents.
+ */
+export const migrations: ReadonlyArray<{ version: number; name: string; sql: string }> = [
+  {
+    version: 1,
+    name: 'initial',
+    sql: `
+CREATE TABLE people (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  password_hash TEXT,
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+
+CREATE TABLE accounts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('checking', 'vault', 'savings')),
+  last_four TEXT CHECK (last_four IS NULL OR last_four GLOB '[0-9][0-9][0-9][0-9]'),
+  able_features INTEGER NOT NULL DEFAULT 0 CHECK (able_features IN (0, 1)),
+  balance_cents INTEGER NOT NULL DEFAULT 0,
+  balance_on TEXT
+) STRICT;
+
+CREATE TABLE cards (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  last_four TEXT CHECK (last_four IS NULL OR last_four GLOB '[0-9][0-9][0-9][0-9]'),
+  website TEXT,
+  phone TEXT,
+  balance_cents INTEGER NOT NULL DEFAULT 0,
+  minimum_cents INTEGER NOT NULL DEFAULT 0 CHECK (minimum_cents >= 0),
+  apr_basis_points INTEGER CHECK (apr_basis_points IS NULL OR apr_basis_points >= 0),
+  due_day INTEGER CHECK (due_day IS NULL OR due_day BETWEEN 1 AND 31),
+  end_date TEXT
+) STRICT;
+
+-- A debt with no due date is a one-time bill whose next_due is null and balance_cents is set.
+CREATE TABLE bills (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT,
+  website TEXT,
+  phone TEXT,
+  notes TEXT,
+  autopay INTEGER NOT NULL DEFAULT 0 CHECK (autopay IN (0, 1)),
+  priority TEXT NOT NULL CHECK (priority IN ('survival', 'required', 'flexible')),
+  every_months INTEGER CHECK (every_months IS NULL OR every_months >= 1),
+  next_due TEXT,
+  due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+  expected_cents INTEGER NOT NULL CHECK (expected_cents >= 0),
+  amount_is_estimate INTEGER NOT NULL DEFAULT 1 CHECK (amount_is_estimate IN (0, 1)),
+  balance_cents INTEGER CHECK (balance_cents IS NULL OR balance_cents >= 0),
+  paid_from TEXT NOT NULL CHECK (paid_from IN ('checking', 'savings', 'other')),
+  save_ahead INTEGER NOT NULL DEFAULT 0 CHECK (save_ahead IN (0, 1)),
+  lead_days TEXT NOT NULL DEFAULT '[60,30,7]' CHECK (json_valid(lead_days)),
+  -- Shown once if someone chooses not to pay, such as a utility shutoff.
+  consequence TEXT,
+  start_date TEXT NOT NULL,
+  end_date TEXT
+) STRICT;
+
+-- One row per decision, so the history of who decided what is kept. The current one has no ended_on.
+CREATE TABLE not_paying (
+  id TEXT PRIMARY KEY,
+  bill_id TEXT REFERENCES bills(id),
+  card_id TEXT REFERENCES cards(id),
+  mode TEXT NOT NULL CHECK (mode IN ('none', 'part', 'paused')),
+  part_cents INTEGER CHECK (part_cents IS NULL OR part_cents >= 0),
+  until TEXT,
+  reason TEXT,
+  review_date TEXT,
+  decided_by TEXT NOT NULL REFERENCES people(id),
+  decided_on TEXT NOT NULL,
+  ended_by TEXT REFERENCES people(id),
+  ended_on TEXT,
+  CHECK ((bill_id IS NULL) <> (card_id IS NULL)),
+  CHECK (mode <> 'part' OR part_cents IS NOT NULL),
+  CHECK (mode <> 'paused' OR until IS NOT NULL)
+) STRICT;
+CREATE UNIQUE INDEX one_current_choice_per_bill ON not_paying(bill_id) WHERE ended_on IS NULL AND bill_id IS NOT NULL;
+CREATE UNIQUE INDEX one_current_choice_per_card ON not_paying(card_id) WHERE ended_on IS NULL AND card_id IS NOT NULL;
+
+CREATE TABLE debt_items (
+  id TEXT PRIMARY KEY,
+  bill_id TEXT NOT NULL REFERENCES bills(id),
+  title TEXT NOT NULL,
+  deadline TEXT NOT NULL,
+  notes TEXT,
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))
+) STRICT;
+
+CREATE TABLE funds (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('bill', 'emergency', 'unexpected', 'holiday')),
+  bill_id TEXT UNIQUE REFERENCES bills(id),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+  target_cents INTEGER CHECK (target_cents IS NULL OR target_cents >= 0),
+  contributed_through TEXT,
+  CHECK ((kind = 'bill') = (bill_id IS NOT NULL))
+) STRICT;
+
+CREATE TABLE plans (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  living_cents INTEGER NOT NULL DEFAULT 0 CHECK (living_cents >= 0),
+  holiday_cents INTEGER NOT NULL DEFAULT 0 CHECK (holiday_cents >= 0),
+  unexpected_cents INTEGER NOT NULL DEFAULT 0 CHECK (unexpected_cents >= 0),
+  emergency_cents INTEGER NOT NULL DEFAULT 0 CHECK (emergency_cents >= 0),
+  extra_card_mode TEXT NOT NULL DEFAULT 'fixed' CHECK (extra_card_mode IN ('fixed', 'rest')),
+  extra_card_cents INTEGER NOT NULL DEFAULT 0 CHECK (extra_card_cents >= 0)
+) STRICT;
+-- Amounts are entered on screen. Only Normal pays whatever is left to cards.
+INSERT INTO plans (id, name, extra_card_mode) VALUES
+  ('normal', 'Normal', 'rest'), ('december', 'December', 'fixed'), ('tight', 'Tight Month', 'fixed');
+
+CREATE TABLE month_plans (
+  month TEXT PRIMARY KEY,
+  plan_id TEXT NOT NULL REFERENCES plans(id),
+  overrides TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(overrides))
+) STRICT;
+
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY,
+  month TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL CHECK (status IN ('active', 'completed')),
+  started_by TEXT NOT NULL REFERENCES people(id),
+  started_at TEXT NOT NULL,
+  completed_at TEXT,
+  progress TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(progress))
+) STRICT;
+CREATE UNIQUE INDEX one_active_session ON sessions(status) WHERE status = 'active';
+
+CREATE TABLE payments (
+  id TEXT PRIMARY KEY,
+  bill_id TEXT REFERENCES bills(id),
+  card_id TEXT REFERENCES cards(id),
+  session_id TEXT REFERENCES sessions(id),
+  label TEXT NOT NULL,
+  due_date TEXT,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+  from_fund_cents INTEGER NOT NULL DEFAULT 0 CHECK (from_fund_cents BETWEEN 0 AND amount_cents),
+  fund_id TEXT REFERENCES funds(id),
+  source TEXT NOT NULL CHECK (source IN ('checking', 'living', 'unexpected', 'emergency', 'savings', 'other')),
+  paid_on TEXT NOT NULL,
+  paid_by TEXT NOT NULL REFERENCES people(id),
+  confirmation TEXT,
+  cleared INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0, 1)),
+  note TEXT
+) STRICT;
+CREATE INDEX payments_by_bill ON payments(bill_id, paid_on);
+
+CREATE TABLE skips (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id),
+  bill_id TEXT REFERENCES bills(id),
+  card_id TEXT REFERENCES cards(id),
+  reason TEXT NOT NULL,
+  skipped_by TEXT NOT NULL REFERENCES people(id)
+) STRICT;
+
+-- Every change to a portion, so its balance can always be explained.
+CREATE TABLE fund_movements (
+  id TEXT PRIMARY KEY,
+  fund_id TEXT NOT NULL REFERENCES funds(id),
+  amount_cents INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  session_id TEXT REFERENCES sessions(id),
+  payment_id TEXT REFERENCES payments(id),
+  moved_on TEXT NOT NULL,
+  moved_by TEXT NOT NULL REFERENCES people(id)
+) STRICT;
+
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY,
+  at TEXT NOT NULL,
+  person_id TEXT REFERENCES people(id),
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL
+) STRICT;
+`,
+  },
+  {
+    version: 2,
+    name: 'sign-in',
+    sql: `
+CREATE TABLE login_sessions (
+  token_hash TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE login_failures (name TEXT NOT NULL, at INTEGER NOT NULL) STRICT;
+CREATE INDEX login_failures_by_name ON login_failures(name, at);
+`,
+  },
+  {
+    version: 3,
+    name: 'reminders',
+    sql: `
+-- Yearly or one-time jobs that are not bills, such as an application to send in.
+CREATE TABLE tasks (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  notes TEXT,
+  next_due TEXT,
+  due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+  every_months INTEGER CHECK (every_months IS NULL OR every_months >= 1),
+  lead_days INTEGER NOT NULL DEFAULT 14 CHECK (lead_days >= 0),
+  end_date TEXT
+) STRICT;
+
+-- The twice-a-year savings account checkup, and its limited number of investment changes per year.
+CREATE TABLE account_events (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  kind TEXT NOT NULL CHECK (kind IN ('checkup', 'exchange')),
+  done_on TEXT NOT NULL,
+  done_by TEXT NOT NULL REFERENCES people(id)
+) STRICT;
+
+CREATE TABLE snoozes (
+  kind TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  until TEXT NOT NULL,
+  PRIMARY KEY (kind, ref_id, date)
+) STRICT;
+`,
+  },
+  {
+    version: 4,
+    name: 'phone reminders',
+    sql: `
+-- Each phone reminder goes out once. -1 means it has no lead time.
+CREATE TABLE pushes_sent (
+  kind TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  lead_days INTEGER NOT NULL,
+  sent_at TEXT NOT NULL,
+  PRIMARY KEY (kind, ref_id, date, lead_days)
+) STRICT;
+`,
+  },
+  {
+    version: 5,
+    name: 'card due dates',
+    sql: `
+ALTER TABLE cards ADD COLUMN next_due TEXT;
+-- Cards that already have a due day start with the first one from today on, never overdue.
+UPDATE cards SET next_due = strftime('%Y-%m-', 'now') || printf('%02d', min(due_day, CAST(strftime('%d', 'now', 'start of month', '+1 month', '-1 day') AS INTEGER)))
+  WHERE due_day IS NOT NULL;
+UPDATE cards SET next_due = strftime('%Y-%m-', 'now', 'start of month', '+1 month')
+    || printf('%02d', min(due_day, CAST(strftime('%d', 'now', 'start of month', '+2 months', '-1 day') AS INTEGER)))
+  WHERE next_due < date('now');
+`,
+  },
+];

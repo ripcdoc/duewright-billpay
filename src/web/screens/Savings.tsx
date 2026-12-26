@@ -1,0 +1,180 @@
+import { useState } from 'react';
+import { contributionFor, formatMoney, parseMoney, reconcile } from '../../money/index.ts';
+import type { FundKind } from '../../money/index.ts';
+import type { Account, AccountType } from '../../server/store.ts';
+import { backTo, go } from '../nav.ts';
+import { asText, Check, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+
+const TYPES: Record<AccountType, string> = { savings: 'Big-bill savings', vault: 'Vault or other savings', checking: 'Checking' };
+
+const ORDER: AccountType[] = ['savings', 'vault', 'checking'];
+
+function AccountCard({ account: a }: { account: Account }) {
+  const { state } = useApp();
+  const { busy, error, save } = useSave();
+  const funds = state.funds.filter((f) => f.accountId === a.id);
+  const r = reconcile(state.funds, a.id, a.balanceCents);
+  return (
+    <section className="card">
+      <h2>{a.name}{a.lastFour && ` ··${a.lastFour}`}</h2>
+      <p className="figure">{formatMoney(a.balanceCents)}</p>
+      <p className="hint">{TYPES[a.type]} · {a.balanceOn ? `entered ${showDate(a.balanceOn)}` : 'balance not entered yet'}</p>
+      {funds.length > 0 && !r.matches && (
+        <Notice><strong>{formatMoney(Math.abs(r.differenceCents))} {r.differenceCents > 0 ? 'has no label yet.' : 'more is labelled than the account holds.'}</strong> <a href={`#/accounts/${a.id}/balance`}>Fix it</a></Notice>
+      )}
+      {funds.filter((f) => f.balanceCents > 0 || !state.bills.some((b) => b.id === f.billId && b.endDate)).map((f) => {
+        const bill = state.bills.find((b) => b.id === f.billId);
+        const c = bill && contributionFor(bill, f, state.nextSession, state.settings.billDay);
+        const goal = bill ? bill.expectedCents : f.targetCents;
+        return <Goal key={f.id} href={bill ? `/bills/${bill.id}` : `/funds/${f.id}`} title={f.label} amount={formatMoney(f.balanceCents)}
+          bar={goal !== null && goal > 0 && { part: f.balanceCents, whole: goal }} detail={[
+          goal !== null && `${goal > 0 && f.balanceCents >= goal ? '✓ ' : ''}goal ${formatMoney(goal)}`, bill?.nextDue && `due ${showDate(bill.nextDue)}`, c && `${formatMoney(c.amountCents)} next session`,
+        ].filter(Boolean).join(' · ')} />;
+      })}
+      {state.checkups.filter((c) => c.accountId === a.id).map((c) => (
+        <details key={a.id}>
+          <summary>Checkup and investment changes</summary>
+          <p>{c.lastDone ? `Last checkup ${showDate(c.lastDone)}.` : 'No checkup recorded yet.'} It is due each February and August.</p>
+          <p>Investment changes this year: <strong>{c.exchangesThisYear} of 2</strong></p>
+          {c.exchangesThisYear >= 2 && <Notice>Both changes for this year are used.</Notice>}
+          <Problem text={error} />
+          <button disabled={busy} onClick={() => void save('POST', `/api/accounts/${a.id}/events`, { kind: 'checkup' })}>Record a checkup today</button>
+          <button disabled={busy} onClick={() => void save('POST', `/api/accounts/${a.id}/events`, { kind: 'exchange' })}>Record an investment change today</button>
+        </details>
+      ))}
+      <div>
+        <a className="button" href={`#/accounts/${a.id}/balance`}>Enter the real balance</a>
+        <a className="quiet" href={`#/accounts/${a.id}`}>Edit this account</a>
+      </div>
+    </section>
+  );
+}
+
+export function Savings() {
+  const { state } = useApp();
+  const accounts = [...state.accounts].sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type));
+  const half = Math.ceil(accounts.length / 2);
+  return (
+    <Screen title="Savings and accounts" wide>
+      {accounts.length === 0 && <EmptyState>Add the account that holds money for big bills. Then you can save ahead for them.</EmptyState>}
+      <div className="page-grid">
+        {accounts.length > 0 && <div className="stack">{accounts.slice(0, half).map((a) => <AccountCard key={a.id} account={a} />)}</div>}
+        <div className="stack">
+          {accounts.slice(half).map((a) => <AccountCard key={a.id} account={a} />)}
+          <div className="buttons">
+            <a className="button" href="#/accounts/new">Add an account</a>
+            {state.accounts.some((a) => a.type !== 'checking') && state.funds.filter((f) => f.kind !== 'bill').length < 3 && (
+              <a className="button" href="#/funds/new">Add emergency, unexpected or holiday money</a>
+            )}
+          </div>
+        </div>
+      </div>
+    </Screen>
+  );
+}
+
+export function AccountForm({ id }: { id: string | null }) {
+  const { state } = useApp();
+  const old = state.accounts.find((a) => a.id === id);
+  const { busy, error, setError, save } = useSave();
+  const [name, setName] = useState(old?.name ?? '');
+  const [type, setType] = useState<AccountType>(old?.type ?? 'savings');
+  const [lastFour, setLastFour] = useState(old?.lastFour ?? '');
+  const [able, setAble] = useState(old?.ableFeatures ?? false);
+  return (
+    <Screen title={old ? `Edit ${old.name}` : 'Add an account'} back={backTo('/savings')}>
+      <Form busy={busy} error={error} action="Save this account" onSubmit={() => {
+        if (!name.trim()) return setError('Enter a name for this account.');
+        if (lastFour && !/^\d{4}$/.test(lastFour)) return setError('Enter only the last four digits.');
+        void save(id ? 'PUT' : 'POST', id ? `/api/accounts/${id}` : '/api/accounts',
+          { name, type, lastFour: lastFour || null, ableFeatures: type === 'savings' && able }, backTo('/savings'));
+      }}>
+        <Field label="Account name" value={name} onValue={setName} />
+        <Select label="What is it for?" value={type} onValue={(v) => setType(v as AccountType)} options={[
+          ['savings', 'Saving for big bills'], ['vault', 'A vault or other savings, such as holiday money'], ['checking', 'Checking, where bills are paid from']]} />
+        <Field label="Last four digits (optional)" hint="Never enter the full account number." inputMode="numeric" maxLength={4} value={lastFour} onValue={setLastFour} />
+        {type === 'savings' && <Check label="This is an ABLE account" hint="Turns on the February and August checkup, and counts the two investment changes allowed each year." checked={able} onValue={setAble} />}
+      </Form>
+    </Screen>
+  );
+}
+
+const KINDS: Array<[Exclude<FundKind, 'bill'>, string]> = [['emergency', 'Emergency fund'], ['unexpected', 'Unexpected expenses'], ['holiday', 'Holidays and gifts']];
+
+export function FundForm({ id }: { id: string | null }) {
+  const { state } = useApp();
+  const old = state.funds.find((f) => f.id === id);
+  const { busy, error, setError, save } = useSave();
+  const free = KINDS.filter(([k]) => !state.funds.some((f) => f.kind === k));
+  const [kind, setKind] = useState<FundKind>(old?.kind ?? free[0]?.[0] ?? 'emergency');
+  const [label, setLabel] = useState(old?.label ?? '');
+  const [target, setTarget] = useState(asText(old?.targetCents ?? null));
+  const [chosen, setChosen] = useState(old?.accountId ?? '');
+  const holders = state.accounts.filter((a) => a.type === 'vault' || (a.type === 'savings' && kind !== 'holiday'));
+  const usual = holders.find((a) => a.type === (kind === 'emergency' ? 'savings' : 'vault')) ?? holders[0];
+  const accountId = holders.some((a) => a.id === chosen) ? chosen : usual?.id ?? '';
+  return (
+    <Screen title={old ? `Edit ${old.label}` : 'Add set-aside money'} back="/savings">
+      <Form busy={busy} error={error} action="Save" onSubmit={() => {
+        const targetCents = target.trim() === '' ? null : parseMoney(target);
+        if (target.trim() !== '' && (targetCents === null || targetCents < 0)) return setError('Enter the goal like 1000.00, or leave it empty.');
+        if (!accountId) return setError('Add a vault account first. Holiday and gift money is kept apart from big-bill savings.');
+        const body = { label: label.trim() || KINDS.find(([k]) => k === kind)![1], accountId, targetCents };
+        void save(old ? 'PUT' : 'POST', old ? `/api/funds/${old.id}` : '/api/funds', old ? body : { kind, ...body }, '/savings');
+      }}>
+        {!old && <Select label="What is it?" value={kind} onValue={(v) => setKind(v as FundKind)} options={free} />}
+        <Field label="Name (optional)" placeholder={KINDS.find(([k]) => k === kind)?.[1]} value={label} onValue={setLabel} />
+        {holders.length > 0
+          ? <Select label="Where is it held?" value={accountId} onValue={setChosen} options={holders.map((a) => [a.id, a.name])} />
+          : <Notice>You need a vault account for this. <a href="#/accounts/new">Add one</a>.</Notice>}
+        {old && accountId !== old.accountId && old.balanceCents > 0 && <Notice>You will also need to move {formatMoney(old.balanceCents)} yourself.</Notice>}
+        <MoneyField label="Goal (optional)" value={target} onValue={setTarget} />
+      </Form>
+    </Screen>
+  );
+}
+
+export function BalanceForm({ id }: { id: string }) {
+  const { state } = useApp();
+  const account = state.accounts.find((a) => a.id === id);
+  if (!account) return <Screen title="Account not found" back="/savings"><p>It may have been removed.</p></Screen>;
+  return <Screen title={`Balance of ${account.name}`} back="/savings"><BalanceEditor account={account} action="Save" onSaved={() => go('/savings')} /></Screen>;
+}
+
+/** Enter the real balance, and say what every part of it is for. */
+export function BalanceEditor({ account, action, onSaved }: { account: Account; action: string; onSaved: () => void }) {
+  const { state } = useApp();
+  const { id } = account;
+  const { busy, error, setError, save } = useSave();
+  const funds = state.funds.filter((f) => f.accountId === id && (f.balanceCents > 0 || !state.bills.some((b) => b.id === f.billId && b.endDate)));
+  const [real, setReal] = useState(asText(account.balanceOn ? account.balanceCents : null));
+  const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(funds.map((f) => [f.id, asText(f.balanceCents)])));
+  const realCents = parseMoney(real);
+  const after = funds.map((f) => ({ ...f, typed: texts[f.id]!.trim() === '' ? 0 : parseMoney(texts[f.id]!) }));
+  const allClear = after.every((f) => f.typed !== null && f.typed >= 0);
+  const left = realCents !== null && allClear ? realCents - after.reduce((n, f) => n + f.typed!, 0) : null;
+  return (
+      <Form busy={busy} error={error} action={action} onSubmit={() => {
+        if (realCents === null) return setError('Enter the balance the account shows, like 1200.00.');
+        if (!allClear) return setError('One of the amounts is not clear. Type it like 45.00.');
+        if (funds.length && left !== 0) return setError('The parts must add up to the real balance first.');
+        void save('PUT', `/api/accounts/${id}/balance`, {
+          realCents, changes: Object.fromEntries(after.filter((f) => f.typed !== f.balanceCents).map((f) => [f.id, f.typed! - f.balanceCents])),
+        }, onSaved);
+      }}>
+        <MoneyField label="What does the account show right now?" value={real} onValue={setReal} />
+        {funds.length > 0 && (
+          <fieldset>
+            <legend>What is it for?</legend>
+            {funds.map((f) => <MoneyField key={f.id} label={f.label} value={texts[f.id]!} onValue={(v) => setTexts((t) => ({ ...t, [f.id]: v }))} />)}
+          </fieldset>
+        )}
+        {funds.length > 0 && left !== null && (
+          <p role="status" className={left === 0 ? 'good' : 'notice'}>
+            {left === 0 ? '✓ The parts add up to the real balance.'
+              : left > 0 ? `${formatMoney(left)} still needs a place. Add it to one of the parts.` : `The parts are ${formatMoney(-left)} more than the account holds. Lower one of them.`}
+          </p>
+        )}
+      </Form>
+  );
+}

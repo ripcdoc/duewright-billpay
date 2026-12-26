@@ -1,0 +1,650 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import fastifyStatic from '@fastify/static';
+import Fastify from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { isBillList, readLegacy } from '../import/legacy.ts';
+import {
+  assertDate, assertMonth, assignDifference, cardDuePaid, dateInMonth, effectivePlan, formatMoney, markPaidOutside, monthOf, reconcile, resumePaying,
+  retireBill, setNotPaying, sum, taskDone,
+} from '../money/index.ts';
+import type { CardOrder, NotPaying, PlanSettings } from '../money/index.ts';
+import { endLogin, hashPassword, personFor, signIn, startLogin } from './auth.ts';
+import type { Person } from './auth.ts';
+import { createBackup, exportData, lastBackup, restoreData, stamp } from './backup.ts';
+import type { Export } from './backup.ts';
+import type { Db } from './db.ts';
+import { orUserError, UserError } from './errors.ts';
+import { commitImport } from './import.ts';
+import type { ImportChoice } from './import.ts';
+import { practiceRooms } from './practice.ts';
+import { readReport } from './report.ts';
+import { addSampleData, removeSampleData } from './sample.ts';
+import {
+  addFromEmergency, agreePlan, cancelSession, finishSession, oneOff, pay, saveStep, setCleared, skip, startSession, transfer, undo,
+} from './session.ts';
+import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
+import {
+  audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readState, readTasks, refreshCardDue, saveFundBalances, setSetting, todayFor, writeBill,
+} from './store.ts';
+import type { AccountType, BillInput, CardRecord } from './store.ts';
+
+export type AppOptions = {
+  backupFolder: string; version: string; webFolder?: string;
+  /** Set for the throwaway copy used when practicing. */
+  practice?: boolean;
+};
+
+const COOKIE = 'duewright';
+const BIG_FILE = 25 * 1024 * 1024;
+/** Open screens report in every 45 seconds, so two missed reports mean it was closed. */
+const STILL_OPEN_MS = 100_000;
+
+// Building blocks for request checks.
+const words = (max = 200) => ({ type: 'string', minLength: 1, maxLength: max, pattern: '\\S' });
+const orNull = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
+const money = { type: 'integer', minimum: 0, maximum: 100_000_000_00 };
+const oneOf = (...values: string[]) => ({ type: 'string', enum: values });
+const flag = { type: 'boolean' };
+const dueDay = { type: 'integer', minimum: 1, maximum: 31 };
+const lastFour = orNull({ type: 'string', pattern: '^[0-9]{4}$' });
+const exactly = (properties: Record<string, object>, optional: string[] = []) => ({
+  type: 'object', additionalProperties: false, properties, required: Object.keys(properties).filter((k) => !optional.includes(k)),
+});
+const body = (properties: Record<string, object>, optional: string[] = []) => ({ schema: { body: exactly(properties, optional) } });
+
+const planFields = {
+  livingCents: money, holidayCents: money, unexpectedCents: money, emergencyCents: money,
+  extraCard: { anyOf: [exactly({ mode: oneOf('rest') }), exactly({ mode: oneOf('fixed'), cents: money })] },
+};
+const billBody = body({
+  name: words(), category: orNull(words()), website: orNull({ type: 'string', maxLength: 500, pattern: '^https?://\\S+$' }), phone: orNull(words(50)),
+  notes: orNull(words(5000)), autopay: flag, priority: oneOf('survival', 'required', 'flexible'),
+  everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }), nextDue: orNull({ type: 'string' }), dueDay, expectedCents: money,
+  amountIsEstimate: flag, balanceCents: orNull(money), paidFrom: oneOf('checking', 'savings', 'other'), saveAhead: flag, heldIn: orNull(words()),
+  leadDays: { type: 'array', maxItems: 10, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 365 } },
+  consequence: orNull(oneOf('shutoff', 'taxClaim')),
+});
+const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag });
+const cardBody = body({
+  name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
+  aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay),
+});
+const nameAndPassword = body({ name: words(60), password: { type: 'string', minLength: 1, maxLength: 200 } });
+
+type Named = { name: string; password: string };
+type AccountInput = { name: string; type: AccountType; lastFour: string | null; ableFeatures: boolean };
+type CardInput = {
+  name: string; lastFour: string | null; website: string | null; phone: string | null;
+  balanceCents: number; minimumCents: number; aprBasisPoints: number | null; dueDay: number | null;
+};
+
+const SECURITY_HEADERS = {
+  'content-security-policy':
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+};
+
+export function buildApp(db: Db, options: AppOptions): FastifyInstance {
+  const app = Fastify({ ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
+  const changed = (who: Person) => readState(db, who, { version: options.version, lastBackup: lastBackup(options.backupFolder), practice: options.practice ?? false });
+  const tokenOf = (req: FastifyRequest) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
+  const who = new WeakMap<FastifyRequest, Person>();
+  const me = (req: FastifyRequest) => who.get(req)!;
+
+  function setCookie(req: FastifyRequest, reply: FastifyReply, value: string, maxAge: number) {
+    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    reply.header('set-cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
+  }
+
+  app.addHook('onRequest', async (req, reply) => {
+    reply.headers(SECURITY_HEADERS);
+    if (!req.url.startsWith('/api/')) return;
+    reply.header('cache-control', 'no-store');
+    // Other sites cannot add this header, so they cannot make a signed-in browser change anything.
+    if (req.method !== 'GET' && req.headers['x-duewright'] !== '1') throw new UserError('Request refused', 403);
+    if (['/api/status', '/api/setup', '/api/login'].includes(req.url)) return;
+    const token = tokenOf(req);
+    const person = token && personFor(db, token);
+    if (!person) throw new UserError('Please sign in', 401);
+    who.set(req, person);
+  });
+
+  // ---- Practice
+  const practice = practiceRooms(db, (copy) => buildApp(copy, { backupFolder: options.backupFolder, version: options.version, practice: true }));
+  if (!options.practice) {
+    app.addHook('preHandler', async (req, reply) => {
+      if (!req.headers['x-duewright-practice'] || !req.url.startsWith('/api/') || req.url.startsWith('/api/practice')) return;
+      const room = who.has(req) && practice.get(me(req).id);
+      if (!room) throw new UserError('Practice has ended. Your real records are unchanged.', 410);
+      if (!practice.allows(req.url)) throw new UserError('This is not available while practicing');
+      const { cookie = '' } = req.headers;
+      const res = await room.inject({
+        method: req.method as 'GET', url: req.url, headers: { cookie, 'x-duewright': '1' }, ...(req.body !== undefined && { payload: req.body as object }),
+      });
+      return reply.code(res.statusCode).type('application/json').send(res.payload);
+    });
+    app.post('/api/practice/start', async (req) => {
+      practice.start(me(req).id);
+      return JSON.parse((await practice.get(me(req).id)!.inject({ url: '/api/state', headers: { cookie: req.headers.cookie ?? '' } })).payload);
+    });
+    app.post('/api/practice/stop', (req) => {
+      practice.stop(me(req).id);
+      return changed(me(req));
+    });
+  }
+
+  app.setErrorHandler((error: Error & { validation?: unknown; statusCode?: number }, _req, reply) => {
+    if (error instanceof UserError) return reply.code(error.status).send({ message: error.message });
+    if (error.validation) return reply.code(400).send({ message: `Please check this entry: ${error.message}` });
+    if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: error.message });
+    // The stack only. Request contents could hold household figures.
+    console.error(error.stack);
+    return reply.code(500).send({ message: 'Something went wrong on the server. Nothing was changed.' });
+  });
+
+  app.get('/healthz', () => {
+    db.prepare('SELECT count(*) FROM settings').get();
+    return { status: 'ok' };
+  });
+
+  // ---- Signing in
+  const isEmpty = () => (db.prepare('SELECT count(*) AS n FROM people WHERE password_hash IS NOT NULL').get() as { n: number }).n === 0;
+  app.get('/api/status', () => ({ needsSetup: isEmpty() }));
+
+  const logIn = (req: FastifyRequest, reply: FastifyReply, person: Person) => {
+    const { token, maxAgeSeconds } = startLogin(db, person.id);
+    setCookie(req, reply, token, maxAgeSeconds);
+    return changed(person);
+  };
+  /** Adds a person, or lets someone known only from old records sign in. */
+  const addPerson = (name: string, hash: string): Person => db.transaction(() => {
+    const found = db.prepare('SELECT id, name, password_hash FROM people WHERE lower(name) = lower(?)').get(name) as
+      | (Person & { password_hash: string | null }) | undefined;
+    if (found?.password_hash) throw new UserError('Someone with that name already has an account');
+    const person = found ? { id: found.id, name: found.name } : { id: randomUUID(), name };
+    db.prepare(`INSERT INTO people (id, name, password_hash, created_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash`).run(person.id, person.name, hash, new Date().toISOString());
+    return person;
+  })();
+
+  app.post<{ Body: Named }>('/api/setup', nameAndPassword, async (req, reply) => {
+    if (!isEmpty()) throw new UserError('Duewright is already set up. Please sign in.', 409);
+    const hash = await hashPassword(req.body.password);
+    if (!isEmpty()) throw new UserError('Duewright is already set up. Please sign in.', 409);
+    const person = addPerson(req.body.name.trim(), hash);
+    audit(db, person, 'account', `${person.name} set up Duewright`);
+    return logIn(req, reply, person);
+  });
+  app.post<{ Body: Named }>('/api/login', nameAndPassword, async (req, reply) =>
+    logIn(req, reply, await signIn(db, req.body.name, req.body.password)));
+  app.post('/api/logout', (req, reply) => {
+    endLogin(db, tokenOf(req)!);
+    setCookie(req, reply, '', 0);
+    return { ok: true };
+  });
+  app.post<{ Body: Named }>('/api/people', nameAndPassword, async (req) => {
+    const person = addPerson(req.body.name.trim(), await hashPassword(req.body.password));
+    audit(db, me(req), 'account', `Added an account for ${person.name}`);
+    return changed(me(req));
+  });
+  app.post<{ Body: { current: string; next: string } }>('/api/password',
+    body({ current: { type: 'string', maxLength: 200 }, next: { type: 'string', maxLength: 200 } }), async (req, reply) => {
+      await signIn(db, me(req).name, req.body.current);
+      const hash = await hashPassword(req.body.next);
+      db.prepare('UPDATE people SET password_hash = ? WHERE id = ?').run(hash, me(req).id);
+      db.prepare('DELETE FROM login_sessions WHERE person_id = ?').run(me(req).id);
+      audit(db, me(req), 'account', 'Changed their password');
+      return logIn(req, reply, me(req));
+    });
+
+  // ---- Reading
+  app.get('/api/state', (req) => changed(me(req)));
+  app.get('/api/audit', () => db.prepare(`SELECT a.id, a.at, p.name AS who, a.action, a.detail FROM audit_log a
+    LEFT JOIN people p ON p.id = a.person_id ORDER BY a.at DESC, a.id DESC LIMIT 500`).all());
+
+  /** Runs one change as a unit, then returns the new state. */
+  const change = <T>(req: FastifyRequest<any>, work: (person: Person) => T) => {
+    const person = me(req);
+    db.transaction(() => work(person))();
+    return changed(person);
+  };
+  const need = <T extends { id: string }>(items: T[], id: string, what: string): T => {
+    const item = items.find((i) => i.id === id);
+    if (!item) throw new UserError(`That ${what} was not found`, 404);
+    return item;
+  };
+
+  // ---- Settings, accounts and cards
+  app.put<{ Body: { billDay: number; timeZone: string } }>('/api/settings', body({ billDay: dueDay, timeZone: words(60) }), (req) =>
+    change(req, (p) => {
+      const { billDay, timeZone } = req.body;
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone });
+      } catch {
+        throw new UserError('That time zone was not recognized');
+      }
+      setSetting(db, 'billDay', String(billDay));
+      setSetting(db, 'timeZone', timeZone);
+      audit(db, p, 'settings', `Set bill day to ${billDay} and time zone to ${timeZone}`);
+    }));
+
+  app.post<{ Body: AccountInput }>('/api/accounts', accountBody, (req) => change(req, (p) => {
+    const a = req.body;
+    db.prepare('INSERT INTO accounts (id, name, type, last_four, able_features) VALUES (?, ?, ?, ?, ?)')
+      .run(randomUUID(), a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures));
+    audit(db, p, 'account_added', `Added the account "${a.name.trim()}"`);
+  }));
+  app.put<{ Params: { id: string }; Body: AccountInput }>('/api/accounts/:id', accountBody, (req) => change(req, (p) => {
+    const a = req.body;
+    const old = need(readAccounts(db), req.params.id, 'account');
+    if (a.type === 'savings' && readFunds(db).some((f) => f.kind === 'holiday' && f.accountId === old.id)) {
+      throw new UserError('Holiday money is held in this account, so it cannot become the big-bill savings account');
+    }
+    db.prepare('UPDATE accounts SET name = ?, type = ?, last_four = ?, able_features = ? WHERE id = ?')
+      .run(a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures), old.id);
+    audit(db, p, 'account_edited', `Edited the account "${a.name.trim()}"`);
+  }));
+
+  app.post<{ Body: CardInput }>('/api/cards', cardBody, (req) => change(req, (p) => {
+    saveCard(randomUUID(), req.body);
+    audit(db, p, 'card_added', `Added the card "${req.body.name.trim()}"`);
+  }));
+  app.put<{ Params: { id: string }; Body: CardInput }>('/api/cards/:id', cardBody, (req) => change(req, (p) => {
+    const old = need(readCards(db), req.params.id, 'card');
+    saveCard(old.id, req.body, old);
+    audit(db, p, 'card_edited', `Edited the card "${req.body.name.trim()}"`);
+  }));
+  function saveCard(id: string, c: CardInput, old?: CardRecord) {
+    const values = [c.name.trim(), c.lastFour, c.website, c.phone, c.balanceCents, c.minimumCents, c.aprBasisPoints, c.dueDay, id];
+    db.prepare(!old
+      ? `INSERT INTO cards (name, last_four, website, phone, balance_cents, minimum_cents, apr_basis_points, due_day, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      : `UPDATE cards SET name = ?, last_four = ?, website = ?, phone = ?, balance_cents = ?, minimum_cents = ?, apr_basis_points = ?, due_day = ? WHERE id = ?`)
+      .run(...values);
+    refreshCardDue(db, id, old);
+  }
+  app.put<{ Body: { order: CardOrder } }>('/api/settings/card-order', body({ order: oneOf('apr', 'smallest') }), (req) => change(req, (p) => {
+    setSetting(db, 'cardOrder', req.body.order);
+    audit(db, p, 'settings', `Extra card money now goes to the ${req.body.order === 'apr' ? 'highest APR' : 'smallest balance'} first`);
+  }));
+  app.post('/api/cards/start-progress', (req) => change(req, (p) => {
+    const cents = sum(readCards(db).filter((c) => c.endDate === null).map((c) => c.balanceCents));
+    if (cents === 0) throw new UserError('Enter what is owed on your cards first');
+    setSetting(db, 'cardDebtStart', JSON.stringify({ date: todayFor(db), cents }));
+    audit(db, p, 'card_progress', `Began measuring card debt from ${formatMoney(cents)}`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/cards/:id/already-paid', (req) => change(req, (p) => {
+    const card = need(readCards(db), req.params.id, 'card');
+    if (card.nextDue === null) throw new UserError('Enter the day this card is due first');
+    db.prepare('UPDATE cards SET next_due = ? WHERE id = ?').run(cardDuePaid(card, todayFor(db)), card.id);
+    audit(db, p, 'paid_outside', `Marked "${card.name}" as already paid for ${card.nextDue}`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/cards/:id/retire', (req) => change(req, (p) => {
+    const card = need(readCards(db), req.params.id, 'card');
+    if (card.balanceCents > 0) throw new UserError('This card still has a balance. Set it to $0.00 first, or mark it Not paying.');
+    db.prepare('UPDATE cards SET end_date = ? WHERE id = ?').run(todayFor(db), card.id);
+    audit(db, p, 'card_retired', `Retired the card "${card.name}"`);
+  }));
+
+  // ---- Bills
+  function checkBill(b: BillInput): BillInput {
+    if (b.nextDue !== null) {
+      orUserError(() => assertDate(b.nextDue!));
+      if (dateInMonth(monthOf(b.nextDue), b.dueDay) !== b.nextDue) throw new UserError('The next due date and the usual due day do not match');
+    } else if (b.everyMonths !== null) throw new UserError('Enter the next due date');
+    else if (b.balanceCents === null) throw new UserError('Enter a due date, or the balance if this is a debt with no due date');
+    if (b.saveAhead) {
+      if (b.everyMonths === 1) throw new UserError('Saving ahead is for bills that do not come every month');
+      if (b.nextDue === null) throw new UserError('Saving ahead needs a due date');
+      if (b.heldIn === null || !readAccounts(db).some((a) => a.id === b.heldIn)) throw new UserError('Choose where the savings for this bill are held');
+    }
+    return { ...b, name: b.name.trim() };
+  }
+  app.post<{ Body: BillInput }>('/api/bills', billBody, (req) => change(req, (p) => {
+    const b = checkBill(req.body);
+    writeBill(db, null, b);
+    audit(db, p, 'bill_added', `Added "${b.name}", expected ${formatMoney(b.expectedCents)}`);
+  }));
+  app.put<{ Params: { id: string }; Body: BillInput }>('/api/bills/:id', billBody, (req) => change(req, (p) => {
+    const old = need(readBills(db), req.params.id, 'bill');
+    const b = checkBill(req.body);
+    writeBill(db, old.id, b);
+    const same = (key: keyof BillInput) => key === 'heldIn' || JSON.stringify(b[key]) === JSON.stringify(old[key as keyof typeof old]);
+    const labels: Partial<Record<keyof BillInput, string>> = {
+      expectedCents: `expected amount ${formatMoney(old.expectedCents)} to ${formatMoney(b.expectedCents)}`,
+      nextDue: `next due ${old.nextDue ?? 'none'} to ${b.nextDue ?? 'none'}`, name: `name from "${old.name}"`,
+      everyMonths: 'how often', dueDay: 'due day', saveAhead: 'save ahead', leadDays: 'reminders', paidFrom: 'paid from', amountIsEstimate: 'estimate or fixed',
+      balanceCents: 'balance', consequence: 'what happens if unpaid',
+    };
+    const edits = (Object.keys(b) as Array<keyof BillInput>).filter((k) => !same(k)).map((k) => labels[k] ?? k);
+    audit(db, p, 'bill_edited', `Edited "${b.name}": ${edits.join(', ') || 'where savings are held or no change'}`);
+  }));
+  app.post<{ Params: { id: string }; Body: { endDate: string; moveSavingsTo: string | null } }>('/api/bills/:id/retire',
+    body({ endDate: { type: 'string' }, moveSavingsTo: orNull(words()) }), (req) => change(req, (p) => {
+      const bills = readBills(db);
+      const funds = readFunds(db);
+      const bill = need(bills, req.params.id, 'bill');
+      const result = orUserError(() =>
+        retireBill({ bills, funds, sessions: [], payments: [] }, bill.id, req.body.endDate, req.body.moveSavingsTo ?? undefined));
+      db.prepare('UPDATE bills SET end_date = ? WHERE id = ?').run(req.body.endDate, bill.id);
+      saveFundBalances(db, funds, result.household.funds, `Retired "${bill.name}"`, p);
+      audit(db, p, 'bill_retired', `Retired "${bill.name}"${result.movedCents ? ` and moved ${formatMoney(result.movedCents)} of its savings` : ''}`);
+    }));
+
+  type ChoiceInput = { billIds: string[]; cardIds: string[]; choice: Omit<NotPaying, 'decidedBy' | 'decidedOn'> };
+  const ids = { type: 'array', items: words(), uniqueItems: true, maxItems: 200 };
+  const endChoice = (column: 'bill_id' | 'card_id', id: string, p: Person) =>
+    db.prepare(`UPDATE not_paying SET ended_by = ?, ended_on = ? WHERE ${column} = ? AND ended_on IS NULL`).run(p.id, todayFor(db), id);
+  app.post<{ Body: ChoiceInput }>('/api/not-paying', body({
+    billIds: ids, cardIds: ids,
+    choice: exactly({ mode: oneOf('none', 'part', 'paused'), partCents: money, until: { type: 'string' }, reason: words(1000), reviewDate: { type: 'string' } },
+      ['partCents', 'until', 'reason', 'reviewDate']),
+  }), (req) => change(req, (p) => {
+    const { billIds, cardIds, choice } = req.body;
+    if (billIds.length + cardIds.length === 0) throw new UserError('Choose at least one bill or card');
+    if (choice.reviewDate) orUserError(() => assertDate(choice.reviewDate!));
+    const full: NotPaying = { ...choice, decidedBy: p.name, decidedOn: todayFor(db) };
+    const items = [
+      ...billIds.map((id) => ['bill_id', need(readBills(db), id, 'bill')] as const),
+      ...cardIds.map((id) => ['card_id', need(readCards(db), id, 'card')] as const),
+    ];
+    for (const [column, item] of items) {
+      orUserError(() => setNotPaying(item as Parameters<typeof setNotPaying>[0], full));
+      endChoice(column, item.id, p);
+      db.prepare(`INSERT INTO not_paying (id, ${column}, mode, part_cents, until, reason, review_date, decided_by, decided_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(randomUUID(), item.id, choice.mode, choice.mode === 'part' ? choice.partCents : null, choice.mode === 'paused' ? choice.until : null,
+          choice.reason ?? null, choice.reviewDate ?? null, p.id, full.decidedOn);
+      audit(db, p, 'not_paying', `Marked "${item.name}" ${choice.mode === 'none' ? 'Not paying' : choice.mode === 'part' ? 'as paying only part' : `as paused until ${choice.until}`}`);
+    }
+  }));
+  app.post<{ Body: { billId: string } | { cardId: string } }>('/api/resume',
+    { schema: { body: { anyOf: [exactly({ billId: words() }), exactly({ cardId: words() })] } } }, (req) => change(req, (p) => {
+      if ('billId' in req.body) {
+        const bill = need(readBills(db), req.body.billId, 'bill');
+        db.prepare('UPDATE bills SET next_due = ? WHERE id = ?').run(resumePaying(bill, todayFor(db)).nextDue, bill.id);
+        endChoice('bill_id', bill.id, p);
+        audit(db, p, 'paying_again', `Switched "${bill.name}" back on`);
+      } else {
+        const card = need(readCards(db), req.body.cardId, 'card');
+        endChoice('card_id', card.id, p);
+        // Dates that passed meanwhile are not owed, as with bills.
+        if (card.nextDue !== null && card.nextDue < todayFor(db)) refreshCardDue(db, card.id);
+        audit(db, p, 'paying_again', `Switched "${card.name}" back on`);
+      }
+    }));
+
+  app.post<{ Params: { id: string }; Body: { upTo: string } }>('/api/bills/:id/already-paid', body({ upTo: { type: 'string' } }), (req) => change(req, (p) => {
+    const bill = need(readBills(db), req.params.id, 'bill');
+    const after = orUserError(() => markPaidOutside(bill, req.body.upTo));
+    db.prepare('UPDATE bills SET next_due = ? WHERE id = ?').run(after.nextDue, bill.id);
+    audit(db, p, 'paid_outside', `Marked "${bill.name}" as already paid up to ${req.body.upTo}`);
+  }));
+  app.put<{ Params: { id: string }; Body: { expectedCents: number } }>('/api/bills/:id/expected', body({ expectedCents: money }), (req) => change(req, (p) => {
+    const bill = need(readBills(db), req.params.id, 'bill');
+    db.prepare('UPDATE bills SET expected_cents = ? WHERE id = ?').run(req.body.expectedCents, bill.id);
+    audit(db, p, 'bill_edited', `Edited "${bill.name}": expected amount ${formatMoney(bill.expectedCents)} to ${formatMoney(req.body.expectedCents)}`);
+  }));
+  app.post<{ Body: { billId: string; title: string; deadline: string; notes: string | null } }>('/api/debt-items',
+    body({ billId: words(), title: words(), deadline: { type: 'string' }, notes: orNull(words(5000)) }), (req) => change(req, (p) => {
+      const { billId, title, deadline, notes } = req.body;
+      const bill = need(readBills(db), billId, 'debt');
+      orUserError(() => assertDate(deadline));
+      db.prepare('INSERT INTO debt_items (id, bill_id, title, deadline, notes) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), billId, title.trim(), deadline, notes);
+      audit(db, p, 'debt_item', `Added "${title.trim()}" to "${bill.name}", due ${deadline}`);
+    }));
+  app.post<{ Params: { id: string } }>('/api/debt-items/:id/done', (req) => change(req, (p) => {
+    const item = db.prepare('SELECT title FROM debt_items WHERE id = ?').get(req.params.id) as { title: string } | undefined;
+    if (!item) throw new UserError('That was not found', 404);
+    db.prepare('UPDATE debt_items SET done = 1 WHERE id = ?').run(req.params.id);
+    audit(db, p, 'debt_item', `Finished "${item.title}"`);
+  }));
+
+  // ---- The monthly session, one-offs and payments
+  const paymentFields = {
+    id: { type: 'string', pattern: '^[0-9a-f]{32}$' }, amountCents: money, paidOn: { type: 'string' }, payerId: words(), confirmation: orNull(words()),
+  };
+  const key = { type: 'string', pattern: '^(bill|card):[\\w-]+$' };
+  app.post<{ Body: { month: string; payerId: string } }>('/api/session', body({ month: { type: 'string' }, payerId: words() }), (req) =>
+    change(req, (p) => startSession(db, p, req.body.month, req.body.payerId)));
+  app.put<{ Body: ProgressInput }>('/api/session/step', body({
+    step: words(100), checkingCents: { type: 'integer', minimum: -100_000_000_00, maximum: 100_000_000_00 },
+    clearedIds: { type: 'array', items: words(), maxItems: 1000 }, card: exactly({ id: words(), balanceCents: money, minimumCents: money }),
+  }, ['checkingCents', 'clearedIds', 'card']), (req) => change(req, () => saveStep(db, req.body)));
+  app.post<{ Body: { cents: number } }>('/api/session/emergency', body({ cents: money }), (req) => change(req, (p) => addFromEmergency(db, p, req.body.cents)));
+  app.post<{ Body: AgreeInput }>('/api/session/plan', body({
+    planId: words(), overrides: exactly(planFields, Object.keys(planFields)), saveAhead: { type: 'object', additionalProperties: money }, acceptShort: flag,
+  }), (req) => change(req, (p) => agreePlan(db, p, req.body)));
+  app.post<{ Body: { key: string; reason: string } }>('/api/session/skip', body({ key, reason: words(500) }), (req) =>
+    change(req, (p) => skip(db, p, req.body.key, req.body.reason.trim())));
+  app.post<{ Body: { key: string } }>('/api/session/undo', body({ key }), (req) => change(req, (p) => undo(db, p, req.body.key)));
+  app.post<{ Body: { accountId: string; done: boolean } }>('/api/session/transfer', body({ accountId: words(), done: flag }), (req) =>
+    change(req, (p) => transfer(db, p, req.body.accountId, req.body.done)));
+  app.post<{ Body: { skipRest: boolean } }>('/api/session/finish', body({ skipRest: flag }), (req) => change(req, (p) => finishSession(db, p, req.body.skipRest)));
+  app.post('/api/session/cancel', (req) => change(req, (p) => cancelSession(db, p)));
+
+  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 } }), (req) =>
+    change(req, (p) => pay(db, p, req.body)));
+  app.post<{ Body: OneOffInput }>('/api/one-offs', body({ ...paymentFields, label: words(), source: oneOf('unexpected', 'checking', 'living', 'emergency') }), (req) =>
+    change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));
+  app.post<{ Body: { ids: string[]; cleared: boolean } }>('/api/payments/cleared', body({ ids: { type: 'array', items: words(), maxItems: 1000 }, cleared: flag }), (req) =>
+    change(req, () => setCleared(db, req.body.ids, req.body.cleared)));
+  app.get('/api/payments', () => db.prepare(`SELECT p.id, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
+    p.cleared, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
+
+  app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
+
+  // Who has the session open right now. Only a warning, so it is kept in memory.
+  const openedAt = new Map<string, { name: string; at: number }>();
+  app.post<{ Body: { open: boolean } }>('/api/session/open', body({ open: flag }), (req) => {
+    const p = me(req);
+    if (req.body.open) openedAt.set(p.id, { name: p.name, at: Date.now() });
+    else openedAt.delete(p.id);
+    return { others: [...openedAt].filter(([id, o]) => id !== p.id && Date.now() - o.at < STILL_OPEN_MS).map(([, o]) => o.name) };
+  });
+
+  // ---- Reminders and jobs
+  const leadList = { type: 'array', maxItems: 10, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 365 } };
+  app.put<{ Body: { monthly: number[]; other: number[] } }>('/api/settings/reminders', body({ monthly: leadList, other: leadList }), (req) => change(req, (p) => {
+    setSetting(db, 'leadDays', JSON.stringify(req.body));
+    audit(db, p, 'settings', 'Changed the usual reminder days for new bills');
+  }));
+  app.post<{ Body: { kind: string; refId: string; date: string; until: string } }>('/api/snooze',
+    body({ kind: words(20), refId: words(), date: { type: 'string' }, until: { type: 'string' } }), (req) => change(req, () => {
+      const { kind, refId, date, until } = req.body;
+      orUserError(() => { assertDate(date); assertDate(until); });
+      db.prepare(`INSERT INTO snoozes (kind, ref_id, date, until) VALUES (?, ?, ?, ?)
+        ON CONFLICT (kind, ref_id, date) DO UPDATE SET until = excluded.until`).run(kind, refId, date, until);
+    }));
+  type TaskInput = { name: string; notes: string | null; nextDue: string; dueDay: number; everyMonths: number | null; leadDays: number };
+  const taskBody = body({
+    name: words(), notes: orNull(words(5000)), nextDue: { type: 'string' }, dueDay, everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }),
+    leadDays: { type: 'integer', minimum: 0, maximum: 365 },
+  });
+  const saveTask = (id: string, t: TaskInput, p: Person) => {
+    orUserError(() => assertDate(t.nextDue));
+    if (dateInMonth(monthOf(t.nextDue), t.dueDay) !== t.nextDue) throw new UserError('The date and the usual day do not match');
+    db.prepare(`INSERT INTO tasks (id, name, notes, next_due, due_day, every_months, lead_days) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET name = excluded.name, notes = excluded.notes, next_due = excluded.next_due, due_day = excluded.due_day,
+      every_months = excluded.every_months, lead_days = excluded.lead_days`).run(id, t.name.trim(), t.notes, t.nextDue, t.dueDay, t.everyMonths, t.leadDays);
+    audit(db, p, 'task', `Saved the job "${t.name.trim()}"`);
+  };
+  app.post<{ Body: TaskInput }>('/api/tasks', taskBody, (req) => change(req, (p) => saveTask(randomUUID(), req.body, p)));
+  app.put<{ Params: { id: string }; Body: TaskInput }>('/api/tasks/:id', taskBody, (req) =>
+    change(req, (p) => saveTask(need(readTasks(db), req.params.id, 'job').id, req.body, p)));
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/done', (req) => change(req, (p) => {
+    const task = need(readTasks(db), req.params.id, 'job');
+    db.prepare('UPDATE tasks SET next_due = ? WHERE id = ?').run(taskDone(task, todayFor(db)), task.id);
+    audit(db, p, 'task', `Finished "${task.name}"`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/retire', (req) => change(req, (p) => {
+    const task = need(readTasks(db), req.params.id, 'job');
+    db.prepare('UPDATE tasks SET end_date = ? WHERE id = ?').run(todayFor(db), task.id);
+    audit(db, p, 'task', `Stopped reminding about "${task.name}"`);
+  }));
+  app.post<{ Params: { id: string }; Body: { kind: 'checkup' | 'exchange' } }>('/api/accounts/:id/events', body({ kind: oneOf('checkup', 'exchange') }), (req) =>
+    change(req, (p) => {
+      const account = need(readAccounts(db), req.params.id, 'account');
+      if (!account.ableFeatures) throw new UserError('The checkup is switched off for this account');
+      db.prepare('INSERT INTO account_events (id, account_id, kind, done_on, done_by) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), account.id, req.body.kind, todayFor(db), p.id);
+      audit(db, p, 'account_event', req.body.kind === 'checkup' ? `Did the checkup of "${account.name}"` : `Recorded an investment change in "${account.name}"`);
+    }));
+
+  // ---- First-run setup and sample data
+  app.post('/api/setup-done', (req) => change(req, () => setSetting(db, 'setupDone', todayFor(db))));
+  app.post('/api/sample', (req) => change(req, (p) => {
+    addSampleData(db, p);
+    audit(db, p, 'sample', 'Added sample data');
+  }));
+  app.post('/api/sample/remove', (req) => {
+    if (getSetting(db, 'sampleData')) createBackup(db, options.backupFolder, `before-sample-removal-${stamp()}`);
+    return change(req, (p) => {
+      removeSampleData(db);
+      audit(db, p, 'sample', 'Removed the sample data');
+    });
+  });
+
+  // ---- Plans
+  const savePlan = (id: string, name: string, input: PlanSettings, isNew: boolean) => {
+    const s = orUserError(() => effectivePlan(input));
+    const taken = db.prepare('SELECT 1 FROM plans WHERE lower(name) = lower(?) AND id <> ?').get(name, id);
+    if (taken) throw new UserError('Another plan already has that name');
+    db.prepare(isNew
+      ? `INSERT INTO plans (name, living_cents, holiday_cents, unexpected_cents, emergency_cents, extra_card_mode, extra_card_cents, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      : `UPDATE plans SET name = ?, living_cents = ?, holiday_cents = ?, unexpected_cents = ?, emergency_cents = ?, extra_card_mode = ?, extra_card_cents = ? WHERE id = ?`)
+      .run(name, s.livingCents, s.holidayCents, s.unexpectedCents, s.emergencyCents, s.extraCard.mode, s.extraCard.mode === 'fixed' ? s.extraCard.cents : 0, id);
+  };
+  const planBody = body({ name: words(60), settings: exactly(planFields) });
+  type PlanBody = { name: string; settings: PlanSettings };
+  app.post<{ Body: PlanBody }>('/api/plans', planBody, (req) => change(req, (p) => {
+    savePlan(randomUUID(), req.body.name.trim(), req.body.settings, true);
+    audit(db, p, 'plan_added', `Added the plan "${req.body.name.trim()}"`);
+  }));
+  app.put<{ Params: { id: string }; Body: PlanBody }>('/api/plans/:id', planBody, (req) => change(req, (p) => {
+    if (!db.prepare('SELECT 1 FROM plans WHERE id = ?').get(req.params.id)) throw new UserError('That plan was not found', 404);
+    savePlan(req.params.id, req.body.name.trim(), req.body.settings, false);
+    audit(db, p, 'plan_edited', `Edited the plan "${req.body.name.trim()}"`);
+  }));
+  app.put<{ Params: { month: string }; Body: { planId: string; overrides: Partial<PlanSettings> } }>('/api/months/:month',
+    body({ planId: words(), overrides: exactly(planFields, Object.keys(planFields)) }), (req) => change(req, (p) => {
+      orUserError(() => assertMonth(req.params.month));
+      const plan = db.prepare('SELECT name FROM plans WHERE id = ?').get(req.body.planId) as { name: string } | undefined;
+      if (!plan) throw new UserError('That plan was not found', 404);
+      db.prepare(`INSERT INTO month_plans (month, plan_id, overrides) VALUES (?, ?, ?)
+        ON CONFLICT (month) DO UPDATE SET plan_id = excluded.plan_id, overrides = excluded.overrides`)
+        .run(req.params.month, req.body.planId, JSON.stringify(req.body.overrides));
+      const count = Object.keys(req.body.overrides).length;
+      audit(db, p, 'month_plan', `Set ${req.params.month} to the plan "${plan.name}"${count ? `, with ${count} change${count > 1 ? 's' : ''} for that month` : ''}`);
+    }));
+
+  // ---- Savings
+  type FundInput = { label: string; accountId: string; targetCents: number | null };
+  const fundFields = { label: words(100), accountId: words(), targetCents: orNull(money) };
+  const checkFund = (kind: string, accountId: string) => {
+    const account = need(readAccounts(db), accountId, 'account');
+    if (kind === 'holiday' && account.type === 'savings') throw new UserError('Holiday and gift money cannot be held in the big-bill savings account. Choose a vault.');
+  };
+  app.post<{ Body: FundInput & { kind: 'emergency' | 'unexpected' | 'holiday' } }>('/api/funds',
+    body({ kind: oneOf('emergency', 'unexpected', 'holiday'), ...fundFields }), (req) => change(req, (p) => {
+      const f = req.body;
+      checkFund(f.kind, f.accountId);
+      if (readFunds(db).some((x) => x.kind === f.kind)) throw new UserError('You already have one of these');
+      db.prepare('INSERT INTO funds (id, label, kind, account_id, target_cents) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), f.label.trim(), f.kind, f.accountId, f.targetCents);
+      audit(db, p, 'savings_added', `Added the savings item "${f.label.trim()}"`);
+    }));
+  app.put<{ Params: { id: string }; Body: FundInput }>('/api/funds/:id', body(fundFields), (req) => change(req, (p) => {
+    const f = req.body;
+    checkFund(need(readFunds(db), req.params.id, 'savings item').kind, f.accountId);
+    db.prepare('UPDATE funds SET label = ?, account_id = ?, target_cents = ? WHERE id = ?').run(f.label.trim(), f.accountId, f.targetCents, req.params.id);
+    audit(db, p, 'savings_edited', `Edited the savings item "${f.label.trim()}"`);
+  }));
+  app.post<{ Body: { from: string; to: string; cents: number } }>('/api/funds/move', body({ from: words(), to: words(), cents: money }), (req) => change(req, (p) => {
+    const { from, to, cents } = req.body;
+    const funds = readFunds(db);
+    const [a, b] = [need(funds, from, 'savings item'), need(funds, to, 'savings item')];
+    if (a.id === b.id || cents === 0) throw new UserError('Choose two different savings items and an amount');
+    if (a.balanceCents < cents) throw new UserError(`"${a.label}" only has ${formatMoney(a.balanceCents)}`);
+    const after = funds.map((f) => ({ ...f, balanceCents: f.balanceCents + (f.id === b.id ? cents : f.id === a.id ? -cents : 0) }));
+    moveFundMoney(db, funds, after, `Moved from "${a.label}" to "${b.label}"`, p);
+    audit(db, p, 'savings_moved', `Moved ${formatMoney(cents)} from "${a.label}" to "${b.label}"`);
+  }));
+  app.put<{ Params: { id: string }; Body: { realCents: number; changes: Record<string, number> } }>('/api/accounts/:id/balance',
+    body({ realCents: { type: 'integer' }, changes: { type: 'object', additionalProperties: { type: 'integer' } } }), (req) => change(req, (p) => {
+      const account = need(readAccounts(db), req.params.id, 'account');
+      const { realCents, changes } = req.body;
+      const funds = readFunds(db);
+      if (funds.some((f) => f.accountId === account.id)) {
+        const after = orUserError(() => assignDifference(funds, account.id, realCents, changes));
+        saveFundBalances(db, funds, after, 'Matched to the real balance', p);
+        if (!reconcile(after, account.id, realCents).matches) throw new Error('Portions do not add up');
+      }
+      db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(realCents, todayFor(db), account.id);
+      audit(db, p, 'balance', `Entered ${formatMoney(realCents)} as the balance of "${account.name}"`);
+    }));
+
+  // ---- Backup, restore and import
+  app.post('/api/backup', (req) => {
+    createBackup(db, options.backupFolder, `manual-${stamp()}`);
+    return changed(me(req));
+  });
+  app.get('/api/export', (_req, reply) => {
+    reply.header('content-disposition', `attachment; filename="duewright-backup-${todayFor(db)}.json"`);
+    return exportData(db);
+  });
+  app.post<{ Body: Export }>('/api/restore', { bodyLimit: BIG_FILE }, (req, reply) => {
+    const by = me(req).name;
+    restoreData(db, req.body, options.backupFolder);
+    audit(db, null, 'restored', `${by} restored a backup made ${String(req.body.exportedAt).slice(0, 10)}`);
+    setCookie(req, reply, '', 0);
+    return { ok: true };
+  });
+
+  // Bills from a spreadsheet, already checked on screen. All of them are added, or none.
+  app.post<{ Body: { bills: BillInput[] } }>('/api/import/bills', {
+    bodyLimit: BIG_FILE, ...body({ bills: { type: 'array', minItems: 1, maxItems: 500, items: billBody.schema.body } }),
+  }, (req) => {
+    if (getSetting(db, 'sampleData')) throw new UserError('Remove the sample data first, so it does not mix with your records');
+    const names = new Set(readBills(db).filter((b) => b.endDate === null).map((b) => b.name.toLowerCase()));
+    const bills = req.body.bills.map(checkBill);
+    for (const { name } of bills) {
+      if (names.has(name.toLowerCase())) throw new UserError(`"${name}" is already here. Nothing was added.`, 409);
+      names.add(name.toLowerCase());
+    }
+    createBackup(db, options.backupFolder, `before-import-${stamp()}`);
+    return change(req, (p) => {
+      for (const b of bills) writeBill(db, null, b);
+      audit(db, p, 'imported', `Added ${bills.length} bill${bills.length > 1 ? 's' : ''} from a spreadsheet: ${bills.map((b) => b.name).join(', ')}`);
+    });
+  });
+
+  type ImportBody = { legacy: unknown; billList: unknown };
+  const propose = ({ legacy, billList }: ImportBody) => {
+    if (billList !== null && !isBillList(billList)) throw new UserError('That bill list file could not be read');
+    return orUserError(() => readLegacy(legacy, billList as never, todayFor(db)));
+  };
+  app.post<{ Body: ImportBody }>('/api/import/preview', { bodyLimit: BIG_FILE, ...body({ legacy: {}, billList: {} }) }, (req) => propose(req.body));
+  app.post<{ Body: ImportBody & { choices: Record<string, ImportChoice> } }>('/api/import/commit', {
+    bodyLimit: BIG_FILE,
+    ...body({
+      legacy: {}, billList: {},
+      choices: { type: 'object', additionalProperties: exactly({ include: flag, nextDue: { type: 'string' }, dueDay, expectedCents: money, priority: oneOf('survival', 'required', 'flexible') }) },
+    }),
+  }, (req) => {
+    if (getSetting(db, 'sampleData')) throw new UserError('Remove the sample data first, so it does not mix with your records');
+    const proposal = propose(req.body);
+    createBackup(db, options.backupFolder, `before-import-${stamp()}`);
+    commitImport(db, proposal, req.body.choices, me(req));
+    return changed(me(req));
+  });
+
+  if (options.webFolder) {
+    app.register(fastifyStatic, {
+      root: options.webFolder,
+      setHeaders: (reply, path) => {
+        // Files in assets/ have a new name whenever they change. Everything else is checked every time.
+        reply.header('cache-control', path.startsWith(join(options.webFolder!, 'assets')) ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+  }
+  return app;
+}

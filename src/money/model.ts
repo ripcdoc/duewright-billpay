@@ -1,0 +1,96 @@
+import type { Cents } from './cents.ts';
+import type { ISODate, Month } from './dates.ts';
+
+export type Priority = 'survival' | 'required' | 'flexible';
+export type PaidFrom = 'checking' | 'savings' | 'other';
+
+/** A person's decision not to pay, or to pay only part. Different from skipping a bill for one month. */
+export type NotPaying = {
+  mode: 'none' | 'part' | 'paused';
+  /** Only for 'part': what will be paid each time. */
+  partCents?: Cents;
+  /** Only for 'paused': the first day the bill counts again. */
+  until?: ISODate;
+  reason?: string;
+  reviewDate?: ISODate;
+  decidedBy: string;
+  decidedOn: ISODate;
+};
+
+export type Bill = {
+  id: string;
+  name: string;
+  priority: Priority;
+  /** 1 = monthly, 3 = quarterly, 12 = yearly, and so on. null = one time only. */
+  everyMonths: number | null;
+  /** null = nothing scheduled: a finished one-time bill, or a debt with no due date. */
+  nextDue: ISODate | null;
+  /** The day the biller uses, 1 to 31. Kept apart from nextDue so a 31st survives February. */
+  dueDay: number;
+  expectedCents: Cents;
+  paidFrom: PaidFrom;
+  saveAhead: boolean;
+  startDate: ISODate;
+  /** Set when a bill is retired. */
+  endDate: ISODate | null;
+  /** Days before the due date to remind. */
+  leadDays: number[];
+  notPaying: NotPaying | null;
+};
+
+export type Card = {
+  id: string;
+  name: string;
+  balanceCents: Cents;
+  minimumCents: Cents;
+  /** Hundredths of a percent: 1999 = 19.99%. null = unknown. */
+  aprBasisPoints: number | null;
+  /** The day of the month it is due. null = not entered. */
+  dueDay: number | null;
+  /** The due date still to pay. null until a due day is known. */
+  nextDue: ISODate | null;
+  notPaying: NotPaying | null;
+};
+
+export type FundKind = 'bill' | 'emergency' | 'unexpected' | 'holiday';
+
+/** A labelled portion of the money held in one account. */
+export type Fund = {
+  id: string;
+  label: string;
+  kind: FundKind;
+  billId: string | null;
+  /** "Held in": the account where this money sits. */
+  accountId: string;
+  balanceCents: Cents;
+  targetCents: Cents | null;
+  /** The last session month already added to. Stops a month being counted twice. */
+  contributedThrough: Month | null;
+};
+
+export type Payment = {
+  id: string;
+  billId: string | null;
+  sessionId: string | null;
+  label: string;
+  amountCents: Cents;
+  fromFundCents: Cents;
+  fundId: string | null;
+  paidOn: ISODate;
+  paidBy: string;
+  cleared: boolean;
+};
+
+export type Session = {
+  id: string;
+  month: Month;
+  status: 'active' | 'completed';
+  startedBy: string;
+};
+
+export type Household = {
+  bills: Bill[];
+  funds: Fund[];
+  sessions: Session[];
+  payments: Payment[];
+};

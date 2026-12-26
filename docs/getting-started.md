@@ -1,0 +1,73 @@
+# Getting started
+
+For the people who pay the bills. No computer knowledge needed. If Duewright is not running yet, start with the [install guide](install.md).
+
+Duewright helps you decide and remember. **It never moves money.** You pay at the biller's own site or by phone, then tell Duewright what you paid.
+
+<p>
+  <img src="screenshots/phone/02-welcome.png" alt="The welcome screen with its setup steps" width="220">
+  <img src="screenshots/phone/04-home.png" alt="The home screen with the button that starts a session" width="220">
+  <img src="screenshots/phone/14-session-plan-result.png" alt="A month's plan" width="220">
+</p>
+
+## Look around first
+
+On the welcome screen, choose **Look around with sample data**. Everything in it is invented. When you are done, press **Remove the sample data**. That button also removes anything you added while looking around.
+
+## Set it up
+
+Allow 30 to 60 minutes. You can stop at any time and come back through **More, Settings, Setup steps**.
+
+Have these ready:
+
+- each bill, with its amount and next due date
+- each credit card, with its balance, minimum payment, APR and due day
+- each bank account, with its balance
+
+| Step | What to do |
+|---|---|
+| **Bill day and time zone** | Enter the day of the month you usually pay bills, often the day your income arrives. |
+| **The other person** | Give a second person their own sign-in, if two of you share the bills. |
+| **Savings and accounts** | Add checking first, then the account that holds money for big bills. Never enter a full account number. |
+| **Bills and debts** | Add each one, starting with heat, water and power. For a bill that comes every few months or once a year, tick **Save for it a little each month**. |
+| **Credit cards** | Add each card. The APR is needed for the payoff plan. Never enter a full card number. |
+| **Reminders** | Choose how early to be reminded. |
+| **Add bills from a spreadsheet** | Quicker if you have many. Download the template, fill it in, and check it on screen before anything is saved. |
+
+Skip **Import from the old app**. It is for people who used an earlier program.
+
+Then open **More, Monthly plans** and choose **Normal**. Fill in what an ordinary month needs, such as **Living money to keep back** for groceries and gas.
+
+## Pay the bills once a month
+
+**The first time, practice.** Press the button that starts the session, then choose **Practice first**. It works like the real thing and changes nothing.
+
+For the real one, choose **Start for real**. Duewright then asks one thing at a time:
+
+1. **Balances.** Enter what your bank and card sites show right now.
+2. **New bills.** Add anything that arrived in the mail.
+3. **The plan.** See where the money goes. If it is not enough, the exact amount is shown, with ways to cover it. Press **Use this plan and start paying** when it looks right.
+4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid.
+5. **Saving.** Make one transfer at your bank for the big bills, then press **I've moved it**.
+6. **Finish the session.** You can then print a report or save it as a PDF.
+
+It saves after every step. Close it whenever you like, and choose **Carry on with** on the home screen later. Even on another device.
+
+## In between
+
+| When | Where |
+|---|---|
+| The car breaks down, or a bill cannot wait | **Something came up**, on the home screen |
+| You want to see how a month would work out | **More, Plan a month** |
+| You want to be rid of card debt | **Cards, Pay off my cards** |
+| Money is tight and you choose not to pay something | **Bills, Mark some as Not paying**. Nothing is forgotten, and you can switch it back. |
+| You need to know if something was paid | **More, Payments** |
+| You want to see who changed what | **More, History** |
+
+## Good to know
+
+- Amounts marked as estimates are only a guide. Pay what the biller's site says.
+- **Left over** in a plan is what remains after living money is set aside. The living money is still in your checking account.
+- The payoff dates and interest are estimates. Duewright is not financial advice.
+- Forgot your password? The person who runs the server can [reset it](server-notes.md#8-when-something-is-wrong).
+- "Can't reach your server" usually means Tailscale is off on your phone. Turn it on and try again.

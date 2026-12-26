@@ -1,0 +1,29 @@
+# Household data: never commit
+legacy/
+data/
+*BillPay.*
+*.db
+*.db-*
+*.sqlite*
+.env
+.env.*
+!.env.example
+# Both cases: Git on Linux is case-sensitive and the old app writes "..._Backup_..."
+*backup*.json
+*Backup*.json
+*.xlsx
+
+# Dependencies, builds and tests
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+playwright-report/
+test-results/
+*.log
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,1 +1,82 @@
-# duewright-billpay
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo/duewright-white.svg">
+    <img src="assets/brand/logo/duewright-full.svg" alt="Duewright Billpay" width="480">
+  </picture>
+</p>
+
+<p align="center"><strong>You pay what's due. It sees what's coming.</strong></p>
+
+Duewright is a bill-pay planner for a household, on a server you run yourself. Once a month it walks you through your bills one at a time. In between, it saves a little toward the big ones, so a yearly bill is not a surprise.
+
+<p align="center">
+  <img src="docs/screenshots/phone/04-home.png" alt="Home screen with a button to start the monthly session" width="240">
+  <img src="docs/screenshots/phone/14-session-plan-result.png" alt="The month's plan, listing each bill and what it gets" width="240">
+  <img src="docs/screenshots/phone/19-one-transfer.png" alt="One savings transfer, split between two big bills" width="240">
+</p>
+
+## What it does
+
+- **Guides the monthly session.** It asks for your balances, shows where the money goes, then takes you through each bill. It saves after every step, so you can stop and carry on later.
+- **Saves ahead.** Bills that come once or twice a year are split into monthly amounts, moved in one transfer.
+- **Plans the way out of card debt.** See when each card is done, what the interest costs, and what a little extra would change.
+- **Prints a report** of each finished month, or saves it as a PDF.
+- **Tells you exactly what is short.** Nothing is dropped quietly when money is tight.
+- **Handles surprises.** A one-off can wait for the next session or be paid now, and you see what each choice would leave.
+- **Lets two people share it,** each with their own sign-in, and a practice mode that changes nothing real.
+
+## What it does not do
+
+Duewright never moves money, never connects to a bank and never stores a biller's password. You pay at the biller's own site or by phone, then record it.
+
+## Install
+
+It is one container with one data folder.
+
+| Guide | For |
+|---|---|
+| [Install guide](docs/install.md) | Putting it on a server, starting from an empty machine |
+| [Getting started](docs/getting-started.md) | The people paying the bills |
+| [Server notes](docs/server-notes.md) | Backups, restoring, updates and problems |
+
+Want to look around first? A new install offers sample data that is removed in one step.
+
+## Before you rely on it
+
+This is an early version, first used for real in January 2027. Keep backups on other hardware, and test restoring one. Keep it off the public internet: the install guide uses Tailscale, so only the people you choose can reach it. It is a planning tool, not financial advice.
+
+Found a problem? Open an issue, with made-up amounts only.
+
+## Develop
+
+Needs Node 22.18 or newer. Run these in two terminals, then open the address Vite prints:
+
+```bash
+npm ci
+npm run dev:server
+```
+
+```bash
+npm run dev
+```
+
+| Check | Command |
+|---|---|
+| Types | `npm run typecheck` |
+| Money rules, server and backups | `npm test` |
+| The built app in Chrome (run `npm run build` first) | `npm run test:browser` |
+| Retake the screenshots | `npm run screenshots` |
+
+How money is assigned is written down in [docs/decisions.md](docs/decisions.md). What changed is in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+The code is free software under the [GNU Affero General Public License, version 3](LICENSE). You may use, change and share it. If you change it and let others use your version, over a network too, you must offer them its source under the same license. It comes with no warranty.
+
+The Duewright name, logo and Dewey Hoot are not included. See [their terms](assets/brand/LICENSE.md).
+
+Copyright © 2026 NoBull IT Solutions.
+
+---
+
+<sub>by NoBull IT Solutions</sub>

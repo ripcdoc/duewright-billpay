@@ -1,0 +1,52 @@
+# Changelog
+
+Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
+
+## 0.12.1
+
+The first public release. Nothing changes in how the app works, and the database does not change.
+
+- The code is licensed under the GNU AGPL, version 3. The About screen links to the source.
+- A guide for the people paying the bills, and an install guide that needs no registry sign-in.
+- The image is now `ghcr.io/ripcdoc/duewright-billpay`.
+
+## 0.12.0
+
+The database does not change, so going back to 0.11.0 means changing the version number only.
+
+- A report for each finished month, to print or save as a PDF. A month finished on an older version lists its payments only.
+- Any screen prints without the menu and buttons.
+
+## 0.11.0
+
+A new look. The database does not change, so going back to 0.10.0 means changing the version number only.
+
+- A menu on every screen: at the bottom on phones, at the side on computers. It stays out of the way during a session.
+- Home, Bills, Savings, Credit cards, Pay off my cards and Plan a month are easier to read, with two columns on computers.
+- Plan a month and the session show the answer first, then where the money goes, with a subtotal for each group.
+- Progress steps while paying, and goals on the home screen.
+- Works with very large text.
+
+## 0.10.0
+
+The database is upgraded the first time this version starts. The app copies it first. To go back to 0.9.0, restore that copy or a snapshot.
+
+- Pay off my cards: when each card is done, what the interest costs, and what paying more would change.
+- A household can choose smallest balance first for extra card money. Highest APR first stays the default.
+- Reminders before a card is due, and a card that was missed shows as overdue.
+- Bills from a spreadsheet, with a template and a check before anything is saved.
+- Progress bars for savings goals, and cards listed on the Bills and debts screen.
+- A server command for a forgotten password.
+
+## 0.9.0
+
+The first version meant for real use.
+
+- Bills, debts, cards, accounts and monthly plans, with every change recorded in the history.
+- Saving ahead for big bills, held as named portions of real accounts.
+- A guided monthly session, with practice mode, and one-off payments at any time.
+- Not paying, on purpose: no reminders or shortfalls for it, and its history is kept.
+- Reminders in the app, and optionally on a phone through ntfy.
+- Nightly backups, export, restore, and import from the old app.
+- Installs on phones and computers from the browser.
+- Stops within a few seconds, even while a browser is connected.

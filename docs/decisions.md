@@ -1,0 +1,77 @@
+# Decisions
+
+How Duewright handles money and why, and what is still waiting for the owner's answer.
+
+## Assumed, please confirm (milestone 3)
+
+1. If a bill has missed several due dates, each one counts as owed. The payment form asks how many the payment covers.
+2. When a bill is skipped, its money stays reserved for it. It is not sent to the cards instead.
+3. After emergency money is used, the plan step points out that the plan puts nothing back. It does not add a refill by itself.
+4. The session offered is for the nearest bill day, and never for a month that is already finished. Another month can be chosen at the start.
+5. Recording a card payment lowers that card's recorded balance. The real balance is still asked for at each session.
+6. Replaced on 2026-12-26: the owner asked for card due-date reminders. A card uses the usual reminder days for monthly bills. Recording at least the minimum, or marking it already paid, moves it to the next month. After several missed months it asks once, not once per month.
+7. Practice runs on a separate copy kept in the server's memory. It disappears when someone stops practising or the server restarts.
+
+## Assumed, please confirm (milestone 4)
+
+1. The first version for real use is 0.9.0. Version 1.0 follows the first real session.
+2. Phone reminders go out once a day from 9 a.m., as one message. A deadline on a debt names the debt, not what was typed about it.
+3. The backup copied to other hardware is pulled by that machine, so the server holds no key to it.
+
+## Assumed, please confirm (card payoff planner)
+
+1. Highest APR first stays the default. One choice covers the whole household, and it applies from the next plan agreed.
+2. The estimate keeps paying the same monthly total, so a finished card's money moves to the next one.
+3. The estimate uses today's minimums for the whole time, and assumes no new purchases or fees.
+4. Progress compares everything owed on cards now with the day someone pressed the button. New purchases count against it.
+
+## Interface refresh
+
+The owner chose the design, accepted a "Total" line under the due bills, and accepted reusing the session's introduction on the home screen.
+
+## Assumed, please confirm (interface refresh)
+
+- The fifth place in the menu is called "More".
+- Each group on "Plan a month" shows its subtotal and its share of the money coming in.
+- "Money in" and "Left over" are repeated in a summary above the groups.
+- The payoff timeline has the first and last month at its ends.
+- "Credit cards" says when the cards will be paid off, only when no card's APR is missing. It uses the extra amount in the Normal plan.
+- The menu is hidden while a session is open, so nobody leaves it by accident. The logo still goes home, and the session waits.
+- The design's "Back" link inside a session is left out. It went to the home screen, while people expect the previous question. "Stop or go back" already does both.
+
+## Assumed, please confirm (monthly report)
+
+- The report shows savings and card balances as they were when the session was finished. Later changes do not alter it.
+- Payments made outside the session are listed apart, by the calendar month they were paid in.
+- A session finished before 0.12.0 lists its payments only.
+- A practice report is marked as practice, on screen and on paper.
+
+## Decided by the owner, 2026-12-22
+
+- The old app's built-in bills are not in its export. They come in through a private import file that is never committed.
+
+**How money is assigned**
+
+- Flexible bills come after save-ahead and before living money.
+- Extra card payments go to the highest APR first, up to the full current balance. Card minimums are the real ones, entered each session.
+- A bill is paid at the last session on or before its due date. Every earlier session can save for it.
+- A household may choose smallest balance first for extra card payments (2026-12-26). Minimums are still covered first.
+- The overdraft cushion is never counted as available money.
+- The emergency fund has one target. Each plan sets its monthly amount.
+- Holiday and unexpected-expense money is held apart from checking, so the checking balance entered does not include it.
+- When someone chooses to save less, the suggestion is to cut the bill due furthest away first.
+- For a bill with an early-payment discount, use the discount deadline and amount. Later amounts go in the notes.
+
+**App and hosting**
+
+- Plans ship without amounts. Both accounts have equal rights. A payment is "not cleared" until someone ticks it.
+- Phone reminders are off until someone sets them up.
+
+## Rules the owner approved with milestone 1
+
+1. After a bill is paid, saving for its next due date starts at the **next** session. The old app did the same.
+2. If a bill costs less than was saved for it, the rest stays in that bill's savings and lowers later contributions.
+3. If a bill costs more than was saved, the rest comes from checking, at that bill's priority.
+4. Due dates that pass while a bill is paused or not being paid are not owed when it is switched back on. A one-time bill or debt keeps its date.
+5. A retired bill that was already due before its end date still shows until it is paid or marked Not paying.
+6. Monthly bills remind 7 days ahead.

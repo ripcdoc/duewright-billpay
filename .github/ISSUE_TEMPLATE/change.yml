@@ -1,0 +1,14 @@
+name: Change request
+description: Something new or different
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not include real amounts, balances, account details or unredacted screenshots.** Use made-up numbers."
+  - type: textarea
+    id: need
+    attributes: { label: What do you need to do? }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: How could it work? }

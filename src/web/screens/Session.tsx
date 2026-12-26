@@ -1,0 +1,460 @@
+import { useEffect, useState } from 'react';
+import {
+  activeDue, addDays, addMonths, allocate, contributionsFor, effectivePlan, formatMoney, monthOf, parseMoney,
+} from '../../money/index.ts';
+import type { SessionState } from '../../server/session.ts';
+import type { AppState, CardRecord } from '../../server/store.ts';
+import { api } from '../api.ts';
+import { comeBackTo, go, setPracticing } from '../nav.ts';
+import { asText, Check, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
+import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
+import { changesFrom, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
+import { BalanceEditor } from './Savings.tsx';
+
+const REPORT_EVERY_MS = 45_000;
+/** Tells the server this screen is open, and learns whether the other person has it open too. */
+function useOthers(isOpen: boolean): string[] {
+  const [others, setOthers] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const report = () => {
+      if (document.visibilityState === 'visible') void api<{ others: string[] }>('POST', '/api/session/open', { open: true }).then((r) => setOthers(r.others), () => {});
+    };
+    report();
+    const timer = setInterval(report, REPORT_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+      void api('POST', '/api/session/open', { open: false }).catch(() => {});
+    };
+  }, [isOpen]);
+  return others;
+}
+
+/** The questions before paying starts, one per screen. */
+const questionsFor = (state: AppState): string[] => [
+  'checking', ...(state.uncleared.length ? ['cleared'] : []),
+  ...state.cards.filter((c) => c.endDate === null && c.notPaying?.mode !== 'none').map((c) => `card:${c.id}`),
+  ...state.accounts.filter((a) => a.type !== 'checking').map((a) => `account:${a.id}`),
+  'new', 'plan',
+];
+
+export function Session() {
+  const { state } = useApp();
+  const { session } = state;
+  const others = useOthers(session !== null);
+  useEffect(() => comeBackTo('/session'), []);
+  if (!session) return <Start />;
+  const questions = questionsFor(state);
+  const at = questions.indexOf(session.step);
+  const paying = session.items !== null && ['pay', 'transfer', 'finish'].includes(session.step);
+  // A card or account removed meanwhile has no question any more, so carry on after the balances.
+  const step = paying ? session.step : at >= 0 ? session.step : 'new';
+  return (
+    <div className="stack">
+      <p className="hint">{showMonth(session.month)} bill session · {session.payer.name} is paying{paying ? '' : ` · question ${questions.indexOf(step) + 1} of ${questions.length}`}</p>
+      {others.length > 0 && (
+        <Notice><strong>{others.join(' and ')} {others.length > 1 ? 'have' : 'has'} this session open too.</strong> Agree who records the payments, so nothing is paid twice.</Notice>
+      )}
+      {paying
+        ? step === 'pay' ? <PayStep session={session} /> : step === 'transfer' ? <TransferStep session={session} /> : <FinishStep session={session} />
+        : <Question key={step} step={step} questions={questions} session={session} />}
+    </div>
+  );
+}
+
+function Start() {
+  const { state, setState } = useApp();
+  const { busy, error, run } = useSave();
+  const thisMonth = monthOf(state.today);
+  const months = [...new Set([state.nextSession, thisMonth, addMonths(thisMonth, 1)])].filter((m) => !state.completedMonths.includes(m)).sort();
+  const [month, setMonth] = useState(state.nextSession);
+  const [payerId, setPayerId] = useState(state.me.id);
+  const start = (practice: boolean) => run(async () => {
+    if (practice && !state.practice) {
+      await api('POST', '/api/practice/start', {});
+      setPracticing(true);
+    }
+    setState(await api('POST', '/api/session', { month, payerId }));
+  });
+  return (
+    <Screen title="Start a bill session" back="/">
+      <p>It asks one thing at a time and saves as you go. You can stop whenever you like and carry on later.</p>
+      <Select label="Which month is it for?" value={month} onValue={setMonth} options={months.map((m) => [m, showMonth(m)])} />
+      <Select label="Who is paying today?" value={payerId} onValue={setPayerId} options={state.people.map((p) => [p.id, p.name])} />
+      <Problem text={error} />
+      <button className="primary" disabled={busy} onClick={() => void start(false)}>{state.practice ? 'Start practicing' : 'Start for real'}</button>
+      {!state.practice && <button disabled={busy} onClick={() => void start(true)}>Practice first</button>}
+      {!state.practice && <p className="hint">Practice uses a copy. Nothing you do there changes your real records.</p>}
+    </Screen>
+  );
+}
+
+function Question({ step, questions, session }: { step: string; questions: string[]; session: SessionState }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const next = questions[questions.indexOf(step) + 1] ?? 'plan';
+  const previous = questions[questions.indexOf(step) - 1];
+  const goOn = (extra: object = {}) => save('PUT', '/api/session/step', { step: next, ...extra });
+  const [kind, id] = step.split(':');
+  const card = state.cards.find((c) => c.id === id);
+  const account = state.accounts.find((a) => a.id === id);
+  return (
+    <>
+      {kind === 'checking' && <CheckingQuestion session={session} busy={busy} error={error} fail={setError} onDone={(checkingCents) => void goOn({ checkingCents })} />}
+      {kind === 'cleared' && <ClearedQuestion busy={busy} error={error} onDone={(clearedIds) => void goOn({ clearedIds })} />}
+      {kind === 'card' && card && <CardQuestion card={card} busy={busy} error={error} fail={setError} onDone={(balanceCents, minimumCents) => void goOn({ card: { id: card.id, balanceCents, minimumCents } })} />}
+      {kind === 'account' && account && <><h1>{account.name}</h1><BalanceEditor account={account} action="Next" onSaved={() => void goOn()} /></>}
+      {kind === 'new' && (
+        <>
+          <h1>Any new or unexpected bills?</h1>
+          <p>Think about the mail, email and anything that broke. Add it now and it joins this month's list.</p>
+          <a className="button" href="#/bills/new">Add a bill</a>
+          <a className="button" href="#/catch-up">Something was already paid</a>
+          <a className="button" href="#/not-paying">We decided not to pay something</a>
+          <Problem text={error} />
+          <button className="primary" disabled={busy} onClick={() => void goOn()}>That's everything</button>
+        </>
+      )}
+      {kind === 'plan' && <PlanStep session={session} />}
+      <details>
+        <summary>Stop or go back</summary>
+        {previous && <button disabled={busy} onClick={() => void save('PUT', '/api/session/step', { step: previous })}>Back to the last question</button>}
+        <a className="button" href="#/">Stop here and carry on later</a>
+        {session.canChangePlan && <button disabled={busy} onClick={() => void save('POST', '/api/session/cancel', undefined, '/')}>Cancel this session</button>}
+      </details>
+    </>
+  );
+}
+
+type Ask = { busy: boolean; error: string | null };
+function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { session: SessionState; fail: (m: string) => void; onDone: (cents: number) => void }) {
+  const [text, setText] = useState(asText(session.checkingCents));
+  return (
+    <>
+      <h1>How much is in checking right now?</h1>
+      <Form busy={busy} error={error} action="Next" onSubmit={() => {
+        const cents = parseMoney(text);
+        if (cents === null) return fail('Enter the balance your bank shows, like 1200.00.');
+        onDone(cents);
+      }}>
+        <MoneyField label="Checking balance" value={text} onValue={setText} autoFocus
+          hint={`Use the balance the bank shows. Leave out any overdraft cushion.${session.addedCents ? ' If you already moved emergency money over, include it.' : ''}`} />
+      </Form>
+    </>
+  );
+}
+
+function ClearedQuestion({ busy, error, onDone }: Ask & { onDone: (ids: string[]) => void }) {
+  const { state } = useApp();
+  const [ticked, setTicked] = useState<string[]>([]);
+  const all = ticked.length === state.uncleared.length;
+  return (
+    <>
+      <h1>Which of these have left your account?</h1>
+      <p>Look at the bank's list. Anything you leave unticked is kept back, so it isn't spent twice.</p>
+      <button onClick={() => setTicked(all ? [] : state.uncleared.map((u) => u.id))}>{all ? 'Untick all' : 'All of them have'}</button>
+      {state.uncleared.map((u) => (
+        <Check key={u.id} label={`${u.label}, ${formatMoney(u.cents)}`} hint={`Paid ${showDate(u.paidOn)}`} checked={ticked.includes(u.id)}
+          onValue={(on) => setTicked((t) => (on ? [...t, u.id] : t.filter((x) => x !== u.id)))} />
+      ))}
+      <Problem text={error} />
+      <button className="primary" disabled={busy} onClick={() => onDone(ticked)}>Next</button>
+    </>
+  );
+}
+
+function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRecord; fail: (m: string) => void; onDone: (balance: number, minimum: number) => void }) {
+  const [balance, setBalance] = useState(asText(card.balanceCents));
+  const [minimum, setMinimum] = useState(asText(card.minimumCents));
+  return (
+    <>
+      <h1>{card.name}</h1>
+      {card.website && <p><a href={card.website} target="_blank" rel="noreferrer">Open the card's website</a> to see today's numbers.</p>}
+      <Form busy={busy} error={error} action="Next" onSubmit={() => {
+        const [b, m] = [parseMoney(balance), parseMoney(minimum)];
+        if (b === null || b < 0) return fail('Enter the balance, like 300.00.');
+        if (m === null || m < 0) return fail('Enter the minimum payment, like 25.00.');
+        onDone(b, m);
+      }}>
+        <MoneyField label="Current balance" value={balance} onValue={setBalance} />
+        <MoneyField label="Minimum payment due" value={minimum} onValue={setMinimum} />
+      </Form>
+    </>
+  );
+}
+
+function PlanStep({ session }: { session: SessionState }) {
+  const { state } = useApp();
+  const { billDay } = state.settings;
+  const { busy, error, setError, save } = useSave();
+  const chosen = state.monthPlans.find((m) => m.month === session.month);
+  const planById = (id: string | undefined) => state.plans.find((p) => p.id === id) ?? state.plans.find((p) => p.id === 'normal') ?? state.plans[0]!;
+  const [planId, setPlanId] = useState(planById(chosen?.planId).id);
+  const [texts, setTexts] = useState(() => toTexts(effectivePlan(planById(chosen?.planId).settings, chosen?.overrides)));
+  const [less, setLess] = useState<Record<string, string>>({});
+  const [accepted, setAccepted] = useState(false);
+  const [extra, setExtra] = useState('');
+  const plan = planById(planId);
+  const cards = state.cards.filter((c) => c.endDate === null);
+  const contributions = contributionsFor(state.bills, state.funds, session.month, billDay);
+  let problem: string | null = null;
+  const settings = toSettings(texts, (m) => { problem ??= m; });
+  const saveAhead: Record<string, number> = {};
+  for (const c of contributions) {
+    const text = less[c.billId];
+    if (text === undefined) continue;
+    const cents = parseMoney(text);
+    if (cents === null || cents < 0) problem ??= `The amount to save for ${c.label} is not clear. Type it like 45.00.`;
+    else if (cents < c.amountCents) saveAhead[c.billId] = cents;
+  }
+  const work = (s: typeof settings, saving: Record<string, number>) => s && allocate({
+    session: session.month, billDay, checkingCents: (session.checkingCents ?? 0) + session.addedCents, unclearedCents: state.unclearedCents,
+    bills: state.bills, funds: state.funds, cards, plan: s, cardOrder: state.settings.cardOrder, confirmedSaveAhead: saving,
+  });
+  const result = problem ? null : work(settings, saveAhead);
+  const normal = planById('normal');
+  const change = () => setAccepted(false);
+  const emergency = state.funds.find((f) => f.kind === 'emergency');
+  const needsYes = result !== null && (result.shortfallCents > 0 || result.savingLess.length > 0);
+  const close = contributions.filter((c) => c.aboveEvenPaceCents > 0);
+
+  return (
+    <>
+      <h1>Choose this month's plan</h1>
+      <p>Checking {formatMoney(session.checkingCents ?? 0)}{session.addedCents > 0 && ` + ${formatMoney(session.addedCents)} emergency money`}{state.unclearedCents > 0 && ` − ${formatMoney(state.unclearedCents)} not cleared yet`}</p>
+      <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(planById(id).settings)); change(); }} />
+      <details>
+        <summary>Change amounts for this month only</summary>
+        <PlanFields texts={texts} onChange={(t) => { setTexts(t); change(); }} />
+      </details>
+      {contributions.length > 0 && (
+        <details>
+          <summary>Save less for a big bill this month</summary>
+          {contributions.map((c) => (
+            <MoneyField key={c.billId} label={c.label} hint={`Needs ${formatMoney(c.amountCents)} to be ready by ${showDate(c.due)}.`}
+              value={less[c.billId] ?? asText(c.amountCents)} onValue={(v) => { setLess((l) => ({ ...l, [c.billId]: v })); change(); }} />
+          ))}
+        </details>
+      )}
+      {close.length > 0 && (
+        <details>
+          <summary>{close.length === 1 ? `${close[0]!.label} needs` : `${close.length} big bills need`} more than usual</summary>
+          {close.map((c) => (
+            <div key={c.billId}>
+              <p><strong>{c.label}</strong> is due {showDate(c.due)}, with {formatMoney(c.expectedCents - c.savedCents)} still to save. That is {formatMoney(c.amountCents)} this month.</p>
+              {emergency && emergency.balanceCents > 0 && <a className="button" href={`#/move/${emergency.id}/${c.fundId}`}>Use some emergency money for it</a>}
+              <a className="button" href={`#/bills/${c.billId}`}>Ask the biller about paying in parts</a>
+            </div>
+          ))}
+        </details>
+      )}
+      {state.emergencyUsedCents > 0 && settings?.emergencyCents === 0 && (
+        <Notice><strong>{formatMoney(state.emergencyUsedCents)} of emergency money was used and not put back.</strong> This plan adds nothing to the emergency fund. You can add an amount under "Change amounts for this month only".</Notice>
+      )}
+      {result && <MonthSummary month={session.month} plan={plan} result={result} />}
+      {result && result.shortfallCents > 0 && (
+        <section className="card">
+          <h2>Ways to cover {formatMoney(result.shortfallCents)}</h2>
+          {emergency && emergency.balanceCents > 0 && (
+            <>
+              <MoneyField label="Move from the emergency fund" hint={`It has ${formatMoney(emergency.balanceCents)}. You move the money to checking yourself.`} value={extra} onValue={setExtra} />
+              <button disabled={busy} onClick={() => {
+                const cents = parseMoney(extra);
+                if (!cents || cents < 0) return setError('Enter how much emergency money to use, like 50.00.');
+                void save('POST', '/api/session/emergency', { cents }, () => setExtra(''));
+              }}>Use this much</button>
+            </>
+          )}
+          <a className="button" href="#/not-paying">Mark something Not paying, or pay part</a>
+          <p className="hint">You can also save less for a big bill above, or carry on and skip an item when you reach it.</p>
+        </section>
+      )}
+      {result && <MonthResult result={result} baseline={work(normal.settings, {})!} normalName={normal.name} />}
+      {result && result.savingLess.length > 0 && (
+        <section className="notice">
+          <h2>Saving less now means more later</h2>
+          <ul>
+            {result.savingLess.map((s) => (
+              <li key={s.billId}>{state.bills.find((b) => b.id === s.billId)?.name}: {formatMoney(s.assignedCents)} instead of {formatMoney(s.neededCents)}.{' '}
+                {s.unsavedAtDueCents > 0 ? `It will be ${formatMoney(s.unsavedAtDueCents)} short when it is due.`
+                  : `Later months go from ${formatMoney(s.laterMonthlyBeforeCents)} to ${formatMoney(s.laterMonthlyAfterCents)}.`}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {needsYes && <Check label="I've seen what is short, and want to go on" checked={accepted} onValue={setAccepted} />}
+      <Problem text={error ?? problem} />
+      <button className="primary" disabled={busy || !result || (needsYes && !accepted)} onClick={() => settings && void save('POST', '/api/session/plan',
+        { planId, overrides: changesFrom(plan.settings, settings), saveAhead, acceptShort: accepted })}>Use this plan and start paying</button>
+    </>
+  );
+}
+
+const STATUS = { pending: 'To do', paid: '✓ Paid', skipped: 'Skipped', notPaying: 'Not paying' };
+
+function PayStep({ session }: { session: SessionState }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const [ask, setAsk] = useState<{ billId: string; cents: number } | null>(null);
+  const [reason, setReason] = useState('');
+  const items = session.items!;
+  const item = items.find((i) => i.status === 'pending');
+  const done = items.filter((i) => i.status !== 'pending').length;
+  const after = session.transfers.some((t) => t.status === 'pending') ? 'transfer' : 'finish';
+  const step = (name: string) => void save('PUT', '/api/session/step', { step: name });
+  const bill = item && state.bills.find((b) => `bill:${b.id}` === item.key);
+  return (
+    <>
+      {ask ? <UpdateExpected billId={ask.billId} cents={ask.cents} onDone={() => setAsk(null)} />
+        : item ? (
+          <div key={item.key} className="stack">
+            <div>
+              <p>{done + 1} of {items.length}</p>
+              <span className="steps" aria-hidden="true">{items.map((i) => <span key={i.key} className={i === item ? 'now' : i.status === 'pending' ? '' : 'done'} />)}</span>
+            </div>
+            <h1>{item.label}</h1>
+            <p className="figure">{formatMoney(item.suggestedCents)}</p>
+            <p className="hint">{item.kind === 'card'
+              ? `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}`
+              : bill?.amountIsEstimate ? 'Estimate. Pay the real amount.' : 'Fixed amount'}</p>
+            {item.shortCents > 0 && <p className="problem"><strong>{formatMoney(item.shortCents)} of this is not covered</strong> by this month's money.</p>}
+            {session.leftCents < 0 && <Notice>What is left to do needs {formatMoney(-session.leftCents)} more than there is. Real amounts were higher than planned.</Notice>}
+            <PayItem item={{ ...item, sure: item.kind === 'card' || !bill?.amountIsEstimate }} payerId={session.payer.id}
+              onPaid={(s, cents, covered) => { if (asksToUpdate(s, item.key, cents, covered)) setAsk({ billId: item.refId, cents }); }} />
+            <details>
+              <summary>Not paying it now</summary>
+              <Form busy={busy} error={error} action="Skip it this month" onSubmit={() => {
+                if (!reason.trim()) return setError('Enter a short reason, so you both know later.');
+                void save('POST', '/api/session/skip', { key: item.key, reason }, () => setReason(''));
+              }}>
+                <Field label="Why skip it?" hint="It stays owed, and its money is kept for it." value={reason} onValue={setReason} />
+              </Form>
+              <a className="button" href={`#/not-paying/${item.refId}`}>Decide not to pay it at all</a>
+            </details>
+          </div>
+        ) : (
+          <>
+            <h1>{items.length ? 'Every bill is dealt with' : 'No bills are due'}</h1>
+            <Problem text={error} />
+            <button className="primary" disabled={busy} onClick={() => step(after)}>Next</button>
+          </>
+        )}
+      <ItemList session={session} />
+      <details>
+        <summary>Stop or finish early</summary>
+        <a className="button" href="#/">Stop here and carry on later</a>
+        {session.canChangePlan && <button disabled={busy} onClick={() => step('plan')}>Change the plan</button>}
+        {item && <button disabled={busy} onClick={() => step('finish')}>Finish early</button>}
+      </details>
+    </>
+  );
+}
+
+function ItemList({ session }: { session: SessionState }) {
+  const { busy, error, save } = useSave();
+  if (!session.items!.length) return null;
+  return (
+    <details>
+      <summary>This month's list</summary>
+      <Problem text={error} />
+      <ul className="log">
+        {session.items!.map((i) => (
+          <li key={i.key}>
+            <strong>{i.label}</strong>: {STATUS[i.status]}{i.status === 'paid' && ` ${formatMoney(i.paidCents)}`}{i.reason && `. ${i.reason}`}
+            {(i.status === 'paid' || i.status === 'skipped') && <button disabled={busy} onClick={() => void save('POST', '/api/session/undo', { key: i.key }, () => void save('PUT', '/api/session/step', { step: 'pay' }))}>Take this back</button>}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function TransferStep({ session }: { session: SessionState }) {
+  const { busy, error, save } = useSave();
+  const t = session.transfers.find((x) => x.status === 'pending');
+  const record = (done: boolean) => void save('POST', '/api/session/transfer', { accountId: t!.accountId, done });
+  return (
+    <>
+      {t ? (
+        <>
+          <h1>Move {formatMoney(t.totalCents)} to {t.accountName}</h1>
+          <p>Make one transfer at your bank. It is for:</p>
+          <ul>{t.lines.map((l) => <li key={l.fundId}>{l.label}: {formatMoney(l.cents)}</li>)}</ul>
+          {session.leftCents < 0 && <Notice>The bills cost more than planned, so {formatMoney(-session.leftCents)} of this is not covered.</Notice>}
+          <Problem text={error} />
+          <button className="primary" disabled={busy} onClick={() => record(true)}>I've moved it</button>
+          <details>
+            <summary>Not this month</summary>
+            <p>Later months will ask for more, so the big bills are still covered.</p>
+            <button disabled={busy} onClick={() => record(false)}>Leave it this month</button>
+          </details>
+        </>
+      ) : (
+        <>
+          <h1>Savings are dealt with</h1>
+          <Problem text={error} />
+          <button className="primary" disabled={busy} onClick={() => void save('PUT', '/api/session/step', { step: 'finish' })}>Next</button>
+        </>
+      )}
+      <a className="button" href="#/">Stop here and carry on later</a>
+    </>
+  );
+}
+
+const BIG_BILL_DAYS = 90;
+function FinishStep({ session }: { session: SessionState }) {
+  const { state } = useApp();
+  const { busy, error, save } = useSave();
+  const [sure, setSure] = useState(false);
+  const items = session.items!;
+  const by = (status: string) => items.filter((i) => i.status === status);
+  const open = [...by('pending').map((i) => i.label), ...session.transfers.filter((t) => t.status === 'pending').map((t) => `Move ${formatMoney(t.totalCents)} to ${t.accountName}`)];
+  const big = state.bills.flatMap((b) => {
+    const due = activeDue(b);
+    return b.everyMonths !== 1 && due && due <= addDays(state.today, BIG_BILL_DAYS) ? [{ b, due, saved: state.funds.find((f) => f.billId === b.id)?.balanceCents ?? 0 }] : [];
+  });
+  return (
+    <>
+      <h1>{showMonth(session.month)}, all together</h1>
+      <h2>Paid</h2>
+      {by('paid').length ? <ul>{by('paid').map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)}</li>)}</ul> : <p>Nothing.</p>}
+      {session.transfers.filter((t) => t.status === 'done').map((t) => <p key={t.accountId}>✓ {formatMoney(t.totalCents)} moved to {t.accountName}</p>)}
+      {by('skipped').length > 0 && <><h2>Skipped, still owed</h2><ul>{by('skipped').map((i) => <li key={i.key}>{i.label}: {i.reason}</li>)}</ul></>}
+      <h2>What is left</h2>
+      <p>Living money: <strong>{formatMoney(session.livingCents + Math.min(0, session.leftCents))}</strong></p>
+      {session.leftCents > 0 && <p>Not assigned: <strong>{formatMoney(session.leftCents)}</strong></p>}
+      {big.length > 0 && (
+        <><h2>Big bills in the next 90 days</h2>
+          <ul>{big.map(({ b, due, saved }) => <li key={b.id}>{b.name}, {showDate(due)}: {formatMoney(b.expectedCents)}{saved > 0 && `, ${formatMoney(saved)} saved`}</li>)}</ul></>
+      )}
+      {open.length > 0 && (
+        <section className="card">
+          <h2>Not done yet</h2>
+          <ul>{open.map((o) => <li key={o}>{o}</li>)}</ul>
+          <button disabled={busy} onClick={() => void save('PUT', '/api/session/step', { step: by('pending').length ? 'pay' : 'transfer' })}>Go back to these</button>
+          <Check label="Skip these this month" hint="Bills stay owed and will show as due." checked={sure} onValue={setSure} />
+        </section>
+      )}
+      <Problem text={error} />
+      <button className="primary" disabled={busy || (open.length > 0 && !sure)} onClick={() => void save('POST', '/api/session/finish', { skipRest: sure }, '/done')}>Finish the session</button>
+      <ItemList session={session} />
+    </>
+  );
+}
+
+export function Done() {
+  const { state } = useApp();
+  const last = state.completedMonths.at(-1);
+  return (
+    <Screen title={last ? `${showMonth(last)} is done` : 'Done'}>
+      <p className="good"><strong>✓ Everything is saved.</strong></p>
+      <p>The next session is for {showMonth(state.nextSession)}. If something comes up before then, use "Something came up" on the home screen.</p>
+      {state.practice && <p>This was practice. Press "Stop practicing" at the top to go back to your real records.</p>}
+      <div className="rows">
+        {last && <Row href={`/report/${last}`} title="Print this month's report" detail="On paper, or saved as a PDF" goes />}
+        {!state.practice && <Row href="/payments" title="See this month's payments" goes />}
+      </div>
+      <button className="primary" onClick={() => go('/')}>Done</button>
+    </Screen>
+  );
+}

@@ -1,0 +1,258 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { addDays, addMonths, monthOf, todayIn } from '../src/money/index.ts';
+import { exportData } from '../src/server/backup.ts';
+import type { AppState, BillInput } from '../src/server/store.ts';
+import { billInput, testServer } from './server.ts';
+
+let s: ReturnType<typeof testServer>;
+let me: string;
+const today = todayIn(new Date(), 'America/New_York');
+const month = monthOf(today);
+const billDay = Number(today.slice(8));
+let count = 0;
+const paymentId = () => (++count).toString(16).padStart(32, '0');
+
+const due = (date: string): Partial<BillInput> => ({ nextDue: date, dueDay: Number(date.slice(8)) });
+const find = (state: AppState, name: string) => state.bills.find((b) => b.name === name)!;
+const item = (state: AppState, label: string) => state.session!.items!.find((i) => i.label === label)!;
+const payFor = (key: string, amountCents: number, over: object = {}) =>
+  ({ id: paymentId(), key, amountCents, paidOn: today, payerId: me, confirmation: null, duesCovered: 1, ...over });
+const agree = (over: object = {}) => ({ planId: 'normal', overrides: {}, saveAhead: {}, acceptShort: false, ...over });
+
+/** Power is due today. Insurance is due in six months and has $100 of $600 saved, held in savings with $500 of emergency money. */
+beforeEach(async () => {
+  s = testServer();
+  me = (await s.setup()).json().me.id;
+  await s.ok('PUT', '/api/settings', { billDay, timeZone: 'America/New_York' });
+  const savings = (await s.ok('POST', '/api/accounts', { name: 'Savings', type: 'savings', lastFour: null, ableFeatures: true })).accounts[0]!.id;
+  await s.ok('POST', '/api/funds', { kind: 'emergency', label: 'Emergency', accountId: savings, targetCents: 100_000 });
+  await s.ok('POST', '/api/bills', billInput({ name: 'Power', expectedCents: 8_000, ...due(today) }));
+  const later = addDays(`${addMonths(month, 5)}-01`, Math.min(billDay, 28) - 1);
+  const state = await s.ok('POST', '/api/bills', billInput({
+    name: 'Insurance', priority: 'required', everyMonths: 6, expectedCents: 60_000, saveAhead: true, heldIn: savings, ...due(later) }));
+  const [emergency, portion] = ['emergency', 'bill'].map((k) => state.funds.find((f) => f.kind === k)!.id) as [string, string];
+  await s.ok('PUT', `/api/accounts/${savings}/balance`, { realCents: 60_000, changes: { [emergency]: 50_000, [portion]: 10_000 } });
+  await s.ok('POST', '/api/cards', { name: 'Blue', lastFour: null, website: null, phone: null, balanceCents: 30_000, minimumCents: 2_500, aprBasisPoints: 1_999, dueDay: null });
+  await s.ok('PUT', '/api/plans/normal', { name: 'Normal', settings: { livingCents: 20_000, holidayCents: 0, unexpectedCents: 0, emergencyCents: 0, extraCard: { mode: 'rest' } } });
+});
+afterEach(() => s.close());
+
+async function ready(checkingCents = 60_000) {
+  await s.ok('POST', '/api/session', { month, payerId: me });
+  await s.ok('PUT', '/api/session/step', { step: 'plan', checkingCents });
+}
+
+describe('a bill session', () => {
+  it('goes from start to finish, saving every step', async () => {
+    await ready();
+    let state = await s.ok('POST', '/api/session/plan', agree());
+    expect(state.session!.items!.map((i) => [i.label, i.status])).toEqual([['Power', 'pending'], ['Blue', 'pending']]);
+    const transfer = state.session!.transfers[0]!;
+    expect(transfer.totalCents).toBeGreaterThan(0);
+    state = await s.ok('POST', '/api/pay', payFor(item(state, 'Power').key, 9_000));
+    expect(find(state, 'Power').nextDue! > today).toBe(true);
+    // The real bill was $10 more, so the suggestion for the card drops by $10.
+    const left = 60_000 - 9_000 - transfer.totalCents - 20_000;
+    expect(item(state, 'Blue').suggestedCents).toBe(Math.min(30_000, left));
+    expect((await s.ok('GET', '/api/state')).session).toEqual(state.session);
+
+    expect((await s.send('POST', '/api/session/finish', { skipRest: false })).json().message).toMatch(/Blue, the savings transfer/);
+    state = await s.ok('POST', '/api/pay', payFor(item(state, 'Blue').key, 5_000));
+    expect(state.cards[0]!.balanceCents).toBe(25_000);
+    state = await s.ok('POST', '/api/session/transfer', { accountId: transfer.accountId, done: true });
+    expect(state.accounts[0]!.balanceCents).toBe(60_000 + transfer.totalCents);
+    expect(state.funds.reduce((n, f) => n + f.balanceCents, 0)).toBe(state.accounts[0]!.balanceCents);
+    state = await s.ok('POST', '/api/session/finish', { skipRest: false });
+    expect(state).toMatchObject({ session: null, completedMonths: [month], nextSession: addMonths(month, 1), unclearedCents: 14_000 });
+    expect((await s.send('POST', '/api/session', { month, payerId: me })).statusCode).toBe(409);
+  });
+  it('allows one session at a time and records a payment sent twice only once', async () => {
+    await ready();
+    expect((await s.send('POST', '/api/session', { month: addMonths(month, 1), payerId: me })).statusCode).toBe(409);
+    const state = await s.ok('POST', '/api/session/plan', agree());
+    const payment = payFor(item(state, 'Power').key, 8_000);
+    await s.ok('POST', '/api/pay', payment);
+    await s.ok('POST', '/api/pay', payment);
+    expect(s.db.prepare('SELECT count(*) AS n FROM payments').get()).toEqual({ n: 1 });
+    expect((await s.send('POST', '/api/pay', { ...payment, id: paymentId() })).statusCode).toBe(409);
+  });
+  it('needs a clear yes before saving less or going short, and reports the exact shortfall', async () => {
+    await ready(9_000);
+    expect((await s.send('POST', '/api/session/plan', agree())).statusCode).toBe(409);
+    const state = await s.ok('POST', '/api/session/plan', agree({ acceptShort: true }));
+    expect(item(state, 'Blue')).toMatchObject({ plannedCents: 2_500, reservedCents: 1_000, shortCents: 1_500 });
+    expect((await s.send('POST', '/api/session/step', { step: 'pay' })).statusCode).toBe(404);
+  });
+  it('takes a payment back exactly', async () => {
+    const paidFromSavings = await s.ok('PUT', `/api/bills/${find(await s.ok('GET', '/api/state'), 'Insurance').id}`, billInput({
+      name: 'Insurance', priority: 'required', everyMonths: 6, expectedCents: 12_000, saveAhead: true,
+      heldIn: (await s.ok('GET', '/api/state')).accounts[0]!.id, ...due(today) }));
+    await ready();
+    const start = await s.ok('POST', '/api/session/plan', agree());
+    const key = `bill:${find(paidFromSavings, 'Insurance').id}`;
+    const paid = await s.ok('POST', '/api/pay', payFor(key, 12_000));
+    expect(paid.funds.find((f) => f.kind === 'bill')!.balanceCents).toBe(0);
+    expect(paid.unclearedCents).toBe(2_000);
+    const undone = await s.ok('POST', '/api/session/undo', { key });
+    for (const part of ['bills', 'funds', 'accounts', 'cards', 'session', 'unclearedCents'] as const) expect(undone[part], part).toEqual(start[part]);
+  });
+  it('keeps a skipped bill owed, and keeps its money away from the cards', async () => {
+    await ready();
+    let state = await s.ok('POST', '/api/session/plan', agree());
+    const before = item(state, 'Blue').suggestedCents;
+    state = await s.ok('POST', '/api/session/skip', { key: item(state, 'Power').key, reason: 'Wrong amount' });
+    expect(item(state, 'Power')).toMatchObject({ status: 'skipped', reason: 'Wrong amount' });
+    expect(item(state, 'Blue').suggestedCents).toBe(before);
+    state = await s.ok('POST', '/api/session/finish', { skipRest: true });
+    expect(find(state, 'Power').nextDue).toBe(today);
+    // Paid a few days later, on its own, without opening the session again.
+    const sessions = s.db.prepare('SELECT * FROM sessions').all();
+    state = await s.ok('POST', '/api/pay', payFor(`bill:${find(state, 'Power').id}`, 8_000));
+    expect(find(state, 'Power').nextDue! > today).toBe(true);
+    expect(s.db.prepare('SELECT * FROM sessions').all()).toEqual(sessions);
+  });
+  it('moves emergency money in once, and remembers it needs putting back', async () => {
+    await ready(1_000);
+    const state = await s.ok('POST', '/api/session/emergency', { cents: 20_000 });
+    expect(state).toMatchObject({ emergencyUsedCents: 20_000, session: { addedCents: 20_000 } });
+    expect(state.accounts[0]!.balanceCents).toBe(40_000);
+    expect((await s.send('POST', '/api/session/cancel')).statusCode).toBe(400);
+  });
+  it('can be dropped before anything is paid', async () => {
+    await ready();
+    expect((await s.ok('POST', '/api/session/cancel')).session).toBeNull();
+    await s.ok('POST', '/api/session', { month, payerId: me });
+  });
+});
+
+describe('between sessions', () => {
+  const oneOff = (over: object = {}) => ({ id: paymentId(), label: 'Tow truck', amountCents: 6_000, source: 'checking', paidOn: today, payerId: me, confirmation: null, ...over });
+  it('records a one-off without touching an open session list, but counts the money', async () => {
+    await ready();
+    const before = await s.ok('POST', '/api/session/plan', agree());
+    const after = await s.ok('POST', '/api/one-offs', oneOff());
+    expect(after.session!.items!.map((i) => i.key)).toEqual(before.session!.items!.map((i) => i.key));
+    expect(after.session!.leftCents).toBe(before.session!.leftCents - 6_000);
+  });
+  it('takes emergency money for a one-off and refuses more than there is', async () => {
+    expect((await s.ok('POST', '/api/one-offs', oneOff({ source: 'emergency' }))).accounts[0]!.balanceCents).toBe(54_000);
+    expect((await s.send('POST', '/api/one-offs', oneOff({ source: 'emergency', amountCents: 90_000 }))).statusCode).toBe(400);
+    expect((await s.send('POST', '/api/one-offs', oneOff({ paidOn: addDays(today, 1) }))).json().message).toMatch(/future/);
+  });
+  it('catches a bill up without recording a payment', async () => {
+    const bill = find(await s.ok('POST', '/api/bills', billInput({ name: 'Old', ...due(`${addMonths(month, -3)}-05`) })), 'Old');
+    const state = await s.ok('POST', `/api/bills/${bill.id}/already-paid`, { upTo: today });
+    expect(find(state, 'Old').nextDue! > today).toBe(true);
+    expect(s.db.prepare('SELECT count(*) AS n FROM payments').get()).toEqual({ n: 0 });
+  });
+  it('snoozes one reminder, and drops it once the bill is paid', async () => {
+    let state = await s.ok('GET', '/api/state');
+    const r = state.reminders.find((x) => x.label === 'Power')!;
+    state = await s.ok('POST', '/api/snooze', { kind: r.kind, refId: r.refId, date: r.date, until: addDays(today, 3) });
+    expect(state.reminders.some((x) => x.label === 'Power')).toBe(false);
+  });
+});
+
+describe('the report for a finished month', () => {
+  const report = async (m = month) => (await s.send('GET', `/api/reports/${m}`)).json();
+  it('lists what was planned, paid, moved and skipped, and does not change afterwards', async () => {
+    await ready();
+    let state = await s.ok('POST', '/api/session/plan', agree());
+    expect((await s.send('GET', `/api/reports/${month}`)).statusCode).toBe(404);
+    const transfer = state.session!.transfers[0]!;
+    await s.ok('POST', '/api/pay', payFor(item(state, 'Power').key, 9_000, { confirmation: 'A-1' }));
+    await s.ok('POST', '/api/session/skip', { key: item(state, 'Blue').key, reason: 'Next week' });
+    state = await s.ok('POST', '/api/session/transfer', { accountId: transfer.accountId, done: true });
+    const { livingCents, leftCents } = state.session!;
+    await s.ok('POST', '/api/session/finish', { skipRest: false });
+    const first = await report();
+    expect(first.summary).toMatchObject({
+      finishedOn: today, payer: 'Alex', planName: 'Normal', moneyInCents: 60_000, livingCents, leftCents,
+      transfers: [{ accountName: 'Savings', totalCents: transfer.totalCents, done: true }],
+      cards: [{ name: 'Blue', balanceCents: 30_000 }],
+    });
+    expect(first.summary.items.map((i: { label: string; status: string; plannedCents: number; reason: string | null }) => [i.label, i.status, i.plannedCents, i.reason]))
+      .toEqual([['Power', 'paid', 8_000, null], ['Blue', 'skipped', 2_500, 'Next week']]);
+    expect(first.summary.goals).toEqual([
+      { label: 'Emergency', balanceCents: 50_000, goalCents: 100_000 }, { label: 'Insurance', balanceCents: 10_000 + transfer.totalCents, goalCents: 60_000 }]);
+    expect(first.payments).toEqual([{ key: item(state, 'Power').key, label: 'Power', amountCents: 9_000, fromFundCents: 0, source: 'checking', paidOn: today, paidBy: 'Alex', confirmation: 'A-1' }]);
+    // Paying the skipped card later, and something unexpected, are listed apart. The month itself stays as it was.
+    await s.ok('POST', '/api/pay', payFor(item(state, 'Blue').key, 4_000));
+    await s.ok('POST', '/api/one-offs', { id: paymentId(), label: 'Tow truck', amountCents: 6_000, source: 'emergency', paidOn: today, payerId: me, confirmation: null });
+    const later = await report();
+    expect(later.summary).toEqual(first.summary);
+    expect(later.payments).toEqual(first.payments);
+    expect(later.otherPayments.map((p: { label: string; amountCents: number }) => [p.label, p.amountCents])).toEqual([['Blue', 4_000], ['Tow truck', 6_000]]);
+  });
+  it('records a transfer and bills left undone when a session is finished early', async () => {
+    await ready();
+    await s.ok('POST', '/api/session/plan', agree());
+    await s.ok('POST', '/api/session/finish', { skipRest: true });
+    const { summary } = await report();
+    expect(summary.items.map((i: { status: string }) => i.status)).toEqual(['skipped', 'skipped']);
+    expect(summary.transfers).toMatchObject([{ done: false }]);
+  });
+  it('still lists the payments of a month finished before reports existed', async () => {
+    await ready();
+    const state = await s.ok('POST', '/api/session/plan', agree());
+    await s.ok('POST', '/api/pay', payFor(item(state, 'Power').key, 9_000));
+    await s.ok('POST', '/api/session/finish', { skipRest: true });
+    s.db.prepare("UPDATE sessions SET progress = json_remove(progress, '$.finished')").run();
+    expect(await report()).toMatchObject({ summary: null, payments: [{ label: 'Power', amountCents: 9_000 }] });
+  });
+  it('needs a sign-in', async () => {
+    s.signOut();
+    expect((await s.send('GET', `/api/reports/${month}`)).statusCode).toBe(401);
+  });
+});
+
+describe('practice', () => {
+  const practicing = { 'x-duewright-practice': '1' };
+  it('runs a whole session and changes nothing real', async () => {
+    const before = exportData(s.db).tables;
+    expect((await s.send('POST', '/api/practice/start')).json().practice).toBe(true);
+    const go = async (method: 'POST' | 'PUT', url: string, payload: object) => {
+      const res = await s.send(method, url, payload, practicing);
+      expect(res.statusCode, `${url} ${res.body}`).toBe(200);
+      return res.json() as AppState;
+    };
+    await go('POST', '/api/session', { month, payerId: me });
+    await go('PUT', '/api/session/step', { step: 'plan', checkingCents: 60_000 });
+    let state = await go('POST', '/api/session/plan', agree());
+    state = await go('POST', '/api/pay', payFor(item(state, 'Power').key, 8_000));
+    state = await go('POST', '/api/session/finish', { skipRest: true });
+    expect(state).toMatchObject({ practice: true, completedMonths: [month] });
+    expect((await s.send('GET', '/api/export', undefined, practicing)).statusCode).toBe(400);
+    expect((await s.ok('POST', '/api/practice/stop')).practice).toBe(false);
+    expect(exportData(s.db).tables).toEqual(before);
+    expect((await s.send('POST', '/api/one-offs', {}, practicing)).statusCode).not.toBe(200);
+    expect((await s.send('GET', '/api/state', undefined, practicing)).statusCode).toBe(410);
+  });
+});
+
+it('can start the session it offers, even when next month was finished early', async () => {
+  const me = (await s.ok('GET', '/api/state')).me.id;
+  const next = addMonths(monthOf(todayIn(new Date(), 'America/New_York')), 1);
+  s.db.prepare("INSERT INTO sessions (id, month, status, started_by, started_at, progress) VALUES ('early', ?, 'completed', ?, '2030-01-01', '{}')").run(next, me);
+  const { nextSession } = await s.ok('GET', '/api/state');
+  expect(nextSession).toBe(addMonths(next, 1));
+  expect((await s.send('POST', '/api/session', { month: addMonths(nextSession, 1), payerId: me })).statusCode).toBe(400);
+  expect((await s.ok('POST', '/api/session', { month: nextSession, payerId: me })).session?.month).toBe(nextSession);
+});
+
+describe('sample data', () => {
+  it('only goes into an empty app, and one step removes all of it', async () => {
+    expect((await s.send('POST', '/api/sample')).statusCode).toBe(400);
+    const empty = testServer();
+    await empty.setup();
+    const { audit_log: _, ...before } = exportData(empty.db).tables;
+    const state = await empty.ok('POST', '/api/sample');
+    expect(state.settings.sampleData).toBe(true);
+    expect(state.bills.every((b) => b.name.startsWith('Sample'))).toBe(true);
+    for (const a of state.accounts) expect(state.funds.filter((f) => f.accountId === a.id).reduce((n, f) => n + f.balanceCents, 0)).toBe(a.balanceCents);
+    await empty.ok('POST', '/api/sample/remove');
+    const { audit_log: __, ...after } = exportData(empty.db).tables;
+    expect(after).toEqual(before);
+    await empty.close();
+  });
+});

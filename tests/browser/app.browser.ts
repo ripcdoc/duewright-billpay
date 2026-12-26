@@ -1,0 +1,356 @@
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import type { Browser, Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+
+/** Uses the Chrome already on the machine, or the one named in CHROME_PATH. */
+const launch = () => chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+let port = 8200;
+let browser: Browser;
+let page: Page;
+let server: ChildProcess;
+let folder: string;
+let problems: string[];
+
+async function startServer() {
+  server = spawn(process.execPath, ['dist/server/server/main.js'], { env: { ...process.env, DUEWRIGHT_DATA_DIR: folder, DUEWRIGHT_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server.stderr!.on('data', (text) => problems.push(`Server: ${text}`));
+  await new Promise((ready) => server.stdout!.once('data', ready));
+}
+const stopServer = () => new Promise((done) => { server.once('exit', done); server.kill(); });
+
+beforeAll(async () => { browser = await launch(); });
+afterAll(() => browser.close());
+beforeEach(async () => {
+  port++;
+  folder = mkdtempSync(join(tmpdir(), 'duewright-browser-'));
+  problems = [];
+  await startServer();
+  page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  page.setDefaultTimeout(5_000);
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('request', (r) => { if (!r.url().startsWith(`http://127.0.0.1:${port}/`) && !/^(data|blob):/.test(r.url())) problems.push(`Outside request: ${r.url()}`); });
+});
+afterEach(async (test) => {
+  if (test.task.result?.state === 'fail') console.log(`On screen when it failed:\n${await page.locator('body').innerText()}`);
+  await page.close();
+  await stopServer();
+  rmSync(folder, { recursive: true });
+  expect(problems).toEqual([]);
+});
+
+const open = (path: string) => page.goto(`http://127.0.0.1:${port}/#${path}`);
+const heading = (text: string | RegExp) => page.getByRole('heading', { name: text }).first().waitFor();
+const press = (name: string | RegExp) => page.getByRole('button', { name }).first().click();
+const follow = (name: string | RegExp) => page.getByRole('link', { name }).first().click();
+const type = (label: string | RegExp, value: string) => page.getByLabel(label).first().fill(value);
+let shots = 0;
+/** Nothing may scroll sideways. Set SHOTS to a folder to keep a picture of each screen checked. */
+const fits = async () => {
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `s-${String(++shots).padStart(2, '0')}.png`), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), page.url()).toBeLessThanOrEqual(360);
+};
+const day = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+
+async function createAccount() {
+  await open('/');
+  await heading('Welcome. Who are you?');
+  await type('Your name', 'Alex');
+  await type('Password', 'correct horse');
+  await press('Create my account');
+  await page.getByText("I'm Dewey Hoot.").waitFor();
+}
+/** Answers the balance questions up to the plan. */
+async function answerBalances(checking: string) {
+  await heading('How much is in checking right now?');
+  await fits();
+  await type('Checking balance', checking);
+  await press('Next');
+  for (;;) {
+    const title = page.locator('h1');
+    await title.waitFor();
+    const text = await title.innerText();
+    if (text.startsWith('Any new')) break;
+    await fits();
+    // A new account has no balance yet, and the app must be told one.
+    const real = page.getByLabel('What does the account show right now?');
+    if (await real.count() && await real.inputValue() === '') await real.fill('0');
+    await press('Next');
+    await page.waitForFunction((t) => document.querySelector('h1')?.textContent !== t, text);
+  }
+  await press("That's everything");
+  await heading("Choose this month's plan");
+}
+
+it('13: an empty install is set up on screen and runs a session', async () => {
+  await createAccount();
+  expect(await page.getByRole('img', { name: /Dewey Hoot/ }).count()).toBe(1);
+  await fits();
+  await follow('Bill day and time zone');
+  await type('Day of the month', String(Number(day(0).slice(8))));
+  await press('Save');
+  await page.getByText('✓ Saved.').waitFor();
+  await follow('Back');
+  await follow('Savings and accounts');
+  await type('Account name', 'Rainy day savings');
+  await press('Save this account');
+  await heading('Set up');
+  await follow('Bills and debts');
+  await type('Who is it from?', 'Sample power');
+  await type('Next due date', day(1));
+  await type('Expected amount', '80');
+  await press('Save this bill');
+  await heading('Set up');
+  await follow('Bills and debts');
+  await type('Who is it from?', 'Sample insurance');
+  await page.getByLabel('How often does it come?').selectOption('12');
+  await type('Next due date', `${Number(day(0).slice(0, 4)) + 1}${day(-31).slice(4, 8)}15`);
+  await type('Expected amount', '600');
+  await page.getByLabel('Save for it a little each month').check();
+  await press('Save this bill');
+  await follow('Credit cards');
+  await type('Card name', 'Blue card');
+  await type('Current balance', '300');
+  await type('Minimum payment', '25');
+  await type('APR', '24.99');
+  await press('Save this card');
+  await press("That's enough for now");
+  await follow(/^Start the/);
+  await press('Start for real');
+  await answerBalances('1000');
+  await fits();
+  await press('Use this plan and start paying');
+
+  await heading('Sample power');
+  await fits();
+  await press("I've paid it");
+  await type('How much did you really pay?', '82.50');
+  await press('Save this payment');
+  await press('Yes, expect $82.50');
+  await heading('Blue card');
+  // A stop and restart in the middle loses nothing.
+  await stopServer();
+  await startServer();
+  await page.reload();
+  await heading('Blue card');
+  await press("I've paid it");
+  await press('Save this payment');
+  await heading('Every bill is dealt with');
+  await press('Next');
+  await heading(/^Move \$/);
+  await fits();
+  await press("I've moved it");
+  await press('Next');
+  await heading(/all together/);
+  await fits();
+  await press('Finish the session');
+  await heading(/is done$/);
+  await follow(/^Print this month's report/);
+  await heading(/ report$/);
+  await page.getByText(/^estimate \$/).first().waitFor();
+  await fits();
+  // The button opens the print window, and paper gets the report without the menu or buttons.
+  await page.evaluate(() => { window.print = () => { document.body.dataset.printed = 'yes'; }; });
+  await press('Print or save as PDF');
+  expect(await page.evaluate(() => document.body.dataset.printed)).toBe('yes');
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.getByRole('navigation').count()).toBe(0);
+  expect(await page.getByRole('button').count()).toBe(0);
+  expect(await page.getByRole('heading', { name: / report$/ }).isVisible()).toBe(true);
+  if (process.env['SHOTS']) await page.pdf({ path: `${process.env['SHOTS']}/report.pdf`, format: 'Letter' });
+  await page.emulateMedia({ media: null });
+  await open('/payments');
+  await follow('Report to print');
+  await heading(/ report$/);
+  await open('/bills');
+  await page.getByText('$82.50').waitFor();
+  // The card is listed here too, so nobody thinks it is missing.
+  await page.getByRole('link', { name: /^Blue card/ }).waitFor();
+});
+
+it('practices on sample data, handles a one-off, and leaves real records alone', async () => {
+  await createAccount();
+  await press('Look around with sample data');
+  await page.getByText('Sample data.').waitFor();
+  await fits();
+  await follow(/^Start the/);
+  await press('Practice first');
+  await page.getByText('Nothing here changes your real records.').waitFor();
+  await answerBalances('150');
+  await page.getByText(/^Short by/).first().waitFor();
+  expect(await page.getByRole('button', { name: 'Use this plan' }).isDisabled()).toBe(true);
+  expect(await page.locator('img[alt=""], img[alt*="Dewey"]').count()).toBe(0);
+  await fits();
+  await page.getByLabel("I've seen what is short").check();
+  await press('Use this plan and start paying');
+  await page.getByText('Stop or finish early').click();
+  await press('Finish early');
+  await page.getByLabel('Skip these this month').check();
+  await press('Finish the session');
+  await heading(/is done$/);
+  // A practice report can be printed too, and says what it is, even on paper.
+  await follow(/^Print this month's report/);
+  await heading(/ report$/);
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.getByText('These are not real records.').isVisible()).toBe(true);
+  await page.emulateMedia({ media: null });
+  await page.getByText('Session finished early').first().waitFor();
+  await fits();
+  await press('Stop practicing');
+  await page.getByRole('link', { name: /^Start the/ }).waitFor();
+
+  await follow('Something came up');
+  await type('What is it?', 'Sample tow truck');
+  await type('How much?', '60');
+  await press('Next');
+  await press('No, pay it now');
+  await page.getByLabel('Money set aside for unexpected expenses').check();
+  await page.getByText('$60.00 would be left.').waitFor();
+  await fits();
+  await press('Record it as paid');
+  await follow('Yes, make it a regular bill');
+  expect(await page.getByLabel('Who is it from?').inputValue()).toBe('Sample tow truck');
+  await open('/payments');
+  await page.getByText('Sample tow truck').waitFor();
+  await fits();
+  // Sample insurance has $250 of $600, rounded down so a bar is only full when the goal is met.
+  await open('/savings');
+  const insurance = page.getByRole('link', { name: /^Sample car insurance/ });
+  expect(await insurance.locator('.progress > span').getAttribute('style')).toBe('width: 41%;');
+  await open('/payoff');
+  await type('Extra to pay each month', '50');
+  await page.getByText(/^Paid off in/).waitFor();
+  await page.getByText(/less interest\.$/).waitFor();
+  await page.getByLabel(/^Smallest balance first/).check();
+  await press('Use smallest balance first from now on');
+  await press('Measure my progress from today');
+  await page.getByText(/^The same as on/).waitFor();
+  await fits();
+  await open('/cards');
+  await follow(/^Sample blue card/);
+  await page.getByText('Extra payments go to the smallest balance first.').waitFor();
+  for (const path of ['/reminders', '/catch-up', '/savings', '/tasks/new', '/reminder-days', '/settings', '/about', '/bills', '/cards', '/month', '/plans', '/history', '/more', '/payoff', '/']) {
+    await open(path);
+    await page.locator('h1').first().waitFor();
+    await fits();
+  }
+  await press('Remove the sample data');
+  await press('Yes, remove it all');
+  await heading('Welcome');
+  expect(readdirSync(join(folder, 'backups')).some((f) => f.startsWith('before-sample-removal'))).toBe(true);
+});
+
+it('has a menu everywhere except inside a session, and choosing from it leaves setup behind', async () => {
+  await createAccount();
+  await press('Look around with sample data');
+  await page.getByText('Sample data.').waitFor();
+  const menu = page.getByRole('navigation', { name: 'Main' });
+  const at = () => menu.locator('[aria-current]').innerText();
+  // From setup, a form leads back to setup, unless the person has gone somewhere else with the menu.
+  await open('/setup');
+  await follow('Bills and debts');
+  await heading('Add a bill or debt');
+  await menu.getByRole('link', { name: 'Cards' }).click();
+  await heading('Credit cards');
+  expect(await at()).toBe('Cards');
+  await follow('Add a card');
+  await follow('Back');
+  await heading('Credit cards');
+  await follow('Pay off my cards');
+  await heading('Pay off my cards');
+  expect(await at()).toBe('Cards');
+  await menu.getByRole('link', { name: 'More' }).click();
+  await fits();
+  await follow('Settings');
+  await heading('Settings');
+  expect(await at()).toBe('More');
+  expect(await page.getByRole('link', { name: 'Back', exact: true }).count()).toBe(0);
+  await menu.getByRole('link', { name: 'Home' }).click();
+  await follow(/^Start the/);
+  await press('Start for real');
+  await heading('How much is in checking right now?');
+  expect(await menu.count()).toBe(0);
+  // The top bar is still a way out, and the session waits.
+  await page.getByRole('link', { name: 'Duewright Billpay home' }).click();
+  await page.getByRole('link', { name: /^Carry on with/ }).waitFor();
+  expect(await menu.count()).toBe(1);
+
+  // Every goal is easy to tap, with or without a progress bar.
+  await open('/savings');
+  await page.locator('a.goal').first().waitFor();
+  const heights = await page.locator('a.goal').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(1);
+  expect(Math.min(...heights)).toBeGreaterThanOrEqual(48);
+
+  // With text twice as large, nothing runs off the side and the menu stops covering the page.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32 } });
+  for (const path of ['/', '/bills', '/savings', '/cards', '/payoff', '/month', '/more', '/settings', '/reminders', '/plans', '/session']) {
+    await open(path);
+    await page.locator('h1, .hint').first().waitFor();
+    await fits();
+  }
+  await open('/');
+  expect(await menu.evaluate((e) => getComputedStyle(e).position)).toBe('static');
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 16 } });
+
+  // A computer gets the side menu, with everything in it, and no bar at the bottom.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const [name, title] of [['Bills', 'Bills and debts'], ['Savings', 'Savings and accounts'], ['Plan a month', 'Plan a month'], ['Payments', 'Payments'], ['Settings', 'Settings']] as const) {
+    await menu.getByRole('link', { name, exact: true }).click();
+    await heading(title);
+    expect(await at()).toBe(name);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+  }
+  expect(await menu.count()).toBe(1);
+});
+
+it('adds bills from a spreadsheet, more than once, without making doubles', async () => {
+  await createAccount();
+  const choose = (rows: string[]) => page.getByLabel('Your CSV file').setInputFiles({ name: 'bills.csv', mimeType: 'text/csv', buffer: Buffer.from(rows.join('\r\n')) });
+  await open('/import-bills');
+  await fits();
+  expect((await page.request.get(`http://127.0.0.1:${port}/duewright-bills-template.csv`)).status()).toBe(200);
+  await choose(['Bill of sale', 'x']);
+  await page.getByText(/^Please check:/).waitFor();
+  const rows = ['Name,Amount,Next due date', `Sample power,"$1,085.00",${day(9)}`, `Sample gym,20,${day(12)}`, 'Sample mystery,lots,soon'];
+  await choose(rows);
+  await page.getByText('1 row cannot be added.').waitFor();
+  await fits();
+  await page.getByLabel(/^Sample gym/).uncheck();
+  await press('Add 1 bill');
+  await page.getByRole('link', { name: /^Sample power/ }).waitFor();
+  await open('/import-bills');
+  await choose(rows);
+  await page.getByText('1 bill in the file is already here and will not be added again.').waitFor();
+  await press('Add 1 bill');
+  await page.getByRole('link', { name: /^Sample gym/ }).waitFor();
+  expect(await page.getByRole('link', { name: /^Sample power/ }).count()).toBe(1);
+});
+
+it('14: can be installed, stores no household data, and says when the server is stopped', async () => {
+  await createAccount();
+  await press('Look around with sample data');
+  await page.getByText('Sample data.').waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  const cdp = await page.context().newCDPSession(page);
+  const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors') as { installabilityErrors: Array<{ errorId: string }> };
+  expect(installabilityErrors.filter((e) => e.errorId !== 'in-incognito')).toEqual([]);
+  const stored = await page.evaluate(async () => ({
+    cached: (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat().sort(),
+    local: Object.keys(localStorage), session: Object.keys(sessionStorage),
+  }));
+  expect(stored).toEqual({ cached: ['/fonts/fraunces-latin-300-normal.woff2', '/fonts/fraunces-latin-700-normal.woff2', '/offline.html'], local: [], session: [] });
+  await stopServer();
+  await page.reload();
+  await heading("Can't reach your server");
+  expect(await page.locator('body').innerText()).not.toContain('Sample');
+  await startServer();
+  await press('Try again');
+  await page.getByText('Sample data.').waitFor();
+  expect(readFileSync('dist/web/sw.js', 'utf8')).toContain('offline.html');
+});

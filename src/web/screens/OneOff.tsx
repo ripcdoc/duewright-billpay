@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import {
+  addMonths, dateInMonth, dayOf, effectivePlan, formatMoney, parseMoney, sourcesFor, stillOwed, sum,
+} from '../../money/index.ts';
+import type { SourceKind } from '../../money/index.ts';
+import type { AppState, BillInput } from '../../server/store.ts';
+import { newPaymentId, setDraft } from '../nav.ts';
+import { Field, Form, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+
+const NAMES: Record<SourceKind, string> = { unexpected: 'Money set aside for unexpected expenses', checking: 'Checking', living: 'Living money', emergency: 'Emergency fund' };
+
+/** Money in checking that already has a job, on a day like today. */
+function protectedMoney(state: AppState) {
+  const { session, settings, today } = state;
+  if (session?.items) {
+    const items = session.items.filter((i) => i.status === 'pending' || i.status === 'skipped').map((i) => i.reservedCents);
+    return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)), livingCents: session.livingCents };
+  }
+  // Until the next bill day arrives, its bills wait for that deposit. Only older ones need covering now.
+  const month = today >= dateInMonth(state.nextSession, settings.billDay) ? state.nextSession : addMonths(state.nextSession, -1);
+  const chosen = state.monthPlans.find((m) => m.month === month);
+  const plan = state.plans.find((p) => p.id === (chosen?.planId ?? 'normal')) ?? state.plans[0]!;
+  return { unpaidCents: stillOwed(state.bills, state.funds, month, settings.billDay), livingCents: effectivePlan(plan.settings, chosen?.overrides).livingCents };
+}
+
+export function OneOff() {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const [stage, setStage] = useState<'what' | 'wait' | 'later' | 'source' | 'again' | 'added'>('what');
+  const [id] = useState(newPaymentId);
+  const [label, setLabel] = useState('');
+  const [amount, setAmount] = useState('');
+  const [due, setDue] = useState(state.today);
+  const [checking, setChecking] = useState('');
+  const [source, setSource] = useState<SourceKind | null>(null);
+  const [payerId, setPayerId] = useState(state.me.id);
+  const [paidOn, setPaidOn] = useState(state.today);
+  const cents = parseMoney(amount) ?? 0;
+  const next = (to: typeof stage) => { setError(null); setStage(to); };
+
+  if (stage === 'what') {
+    return (
+      <Screen title="Something came up" back="/">
+        <Form busy={false} error={error} action="Next" onSubmit={() => {
+          if (!label.trim()) return setError('Enter what it is.');
+          if (parseMoney(amount) === null || cents <= 0) return setError('Enter how much it is, like 120.00.');
+          if (!due) return setError('Enter when it is due.');
+          next('wait');
+        }}>
+          <Field label="What is it?" value={label} onValue={setLabel} />
+          <MoneyField label="How much?" value={amount} onValue={setAmount} />
+          <Field label="When is it due?" type="date" value={due} onValue={setDue} />
+        </Form>
+      </Screen>
+    );
+  }
+  if (stage === 'wait') {
+    const sessionDay = dateInMonth(state.nextSession, state.settings.billDay);
+    return (
+      <Screen title={`Can ${label.trim()} wait?`}>
+        <p>{state.session ? 'A bill session is open now.' : `The next bill session is around ${showDate(sessionDay)}.`} This is due {showDate(due)}.</p>
+        {!state.session && due < sessionDay && <Notice>That is before the next session, so it may be late if it waits.</Notice>}
+        <button className="primary" onClick={() => next('source')}>No, pay it now</button>
+        <button onClick={() => next('later')}>Yes, add it to the next session</button>
+        <button onClick={() => next('what')}>Go back</button>
+      </Screen>
+    );
+  }
+  if (stage === 'later') {
+    const bill: BillInput = {
+      name: label.trim(), category: null, website: null, phone: null, notes: null, autopay: false, priority: 'required', everyMonths: null, nextDue: due, dueDay: dayOf(due),
+      expectedCents: cents, amountIsEstimate: true, balanceCents: null, paidFrom: 'checking', saveAhead: false, heldIn: null, leadDays: [7, 3], consequence: null,
+    };
+    return (
+      <Screen title="Add it for later">
+        <p>{label.trim()}, {formatMoney(cents)}, due {showDate(due)}. It joins the session for that date, and you will be reminded a week before.</p>
+        <Problem text={error} />
+        <button className="primary" disabled={busy} onClick={() => void save('POST', '/api/bills', bill, () => next('added'))}>Add it</button>
+        <button disabled={busy} onClick={() => next('wait')}>Go back</button>
+      </Screen>
+    );
+  }
+  if (stage === 'added') return <Screen title="Added"><p className="good"><strong>✓ {label.trim()} is on the list.</strong></p><a className="button primary" href="#/">Done</a></Screen>;
+  if (stage === 'again') {
+    return (
+      <Screen title="Will it come back?">
+        <p className="good"><strong>✓ {label.trim()} is recorded.</strong></p>
+        <a className="button primary" href="#/">No, one time only</a>
+        <a className="button" href="#/bills/new" onClick={() => setDraft({ name: label.trim(), cents })}>Yes, make it a regular bill</a>
+      </Screen>
+    );
+  }
+  const checkingCents = parseMoney(checking);
+  const kept = protectedMoney(state);
+  const sources = sourcesFor({ amountCents: cents, checkingCents: checkingCents ?? 0, unclearedCents: state.unclearedCents, ...kept, funds: state.funds })
+    .filter((s) => (s.kind === 'checking' || s.kind === 'living' ? checkingCents !== null : state.funds.some((f) => f.kind === s.kind)));
+  const fund = state.funds.find((f) => f.kind === source);
+  const chosen = sources.find((s) => s.kind === source);
+  return (
+    <Screen title={`Pay ${label.trim()}, ${formatMoney(cents)}`}>
+      <Form busy={busy} error={error} action="Record it as paid" goBack={() => next('wait')} onSubmit={() => {
+        if (!chosen) return setError('Choose where the money comes from.');
+        void save('POST', '/api/one-offs', { id, label, amountCents: cents, source, paidOn, payerId, confirmation: null }, () => next('again'));
+      }}>
+        <MoneyField label="How much is in checking right now?" hint={`${formatMoney(state.unclearedCents)} has not cleared yet and ${formatMoney(kept.unpaidCents)} is for bills and savings not paid yet. Both are kept back.`}
+          value={checking} onValue={setChecking} />
+        <fieldset>
+          <legend>Where should the money come from?</legend>
+          {sources.map((s) => (
+            <label className="check" key={s.kind}>
+              <input type="radio" name="source" checked={source === s.kind} onChange={() => setSource(s.kind)} disabled={!s.coversIt && (s.kind === 'unexpected' || s.kind === 'emergency')} />
+              <span>{NAMES[s.kind]}<small>{formatMoney(s.availableCents)} there. {s.coversIt ? `${formatMoney(s.remainingCents)} would be left.` : `⚠ ${formatMoney(-s.remainingCents)} short.`}</small></span>
+            </label>
+          ))}
+        </fieldset>
+        {chosen && !chosen.coversIt && <Notice>This would use money that already has another job.</Notice>}
+        {fund && <Notice>That money is in {state.accounts.find((a) => a.id === fund.accountId)?.name}. Pay from there, or move it to checking first.</Notice>}
+        {source === 'emergency' && <Notice>Each session will remind you until the emergency fund is filled back up.</Notice>}
+        <Select label="Who paid?" value={payerId} onValue={setPayerId} options={state.people.map((p) => [p.id, p.name])} />
+        <Field label="Date paid" type="date" max={state.today} value={paidOn} onValue={setPaidOn} />
+      </Form>
+    </Screen>
+  );
+}

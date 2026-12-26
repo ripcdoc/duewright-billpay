@@ -1,0 +1,31 @@
+import logoWithTagline from '../../assets/brand/logo/duewright-tagline.svg';
+import mascot from '../../assets/brand/mascot/dewey-hoot.png';
+import logo from '../../assets/brand/logo/duewright-full.svg';
+import logoOnDark from '../../assets/brand/logo/duewright-white.svg';
+
+/**
+ * The product's name, taglines, colors and logo paths for the app's screens.
+ * The files in public/ and index.html load before the app does, so they repeat the name and colors.
+ */
+export const branding = {
+  fullName: 'Duewright Billpay',
+  shortName: 'Duewright',
+  tagline: "You pay what's due. It sees what's coming.",
+  shortTagline: "Pay what's due. See what's coming.",
+  /** Only on the sign-in and About screens, small and quiet. */
+  credit: 'by NoBull IT Solutions',
+  /** People who use Duewright over a network must be able to find its source. A changed version must point to its own. */
+  source: 'https://github.com/ripcdoc/duewright-billpay',
+  colors: {
+    plum: '#4A2E4F',
+    /** Accent only. Never text on a light background. */
+    gold: '#EFAF45',
+    warmWhite: '#F9F5F0',
+  },
+  logo: { withTagline: logoWithTagline, full: logo, onDark: logoOnDark },
+  /** Dewey Hoot. Welcome card and empty screens only, never with overdue bills, shortfalls or errors. */
+  mascot: {
+    image: mascot,
+    alt: 'Dewey Hoot, an owl in round glasses, a hat and a plum uniform, saluting.',
+  },
+} as const;

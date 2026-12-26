@@ -1,0 +1,97 @@
+import { useEffect } from 'react';
+import { activeCardDue, activeDue, cardMinimum, addDays, amountDue, formatMoney, isPausedOn, sum } from '../../money/index.ts';
+import type { Reminder } from '../../money/index.ts';
+import { comeBackTo } from '../nav.ts';
+import { Icon } from '../icons.tsx';
+import { EmptyState, Goal, Notice, Row, Screen, showMonth, useApp } from '../ui.tsx';
+import { CardRow } from './Cards.tsx';
+import { describeReminder } from './Reminders.tsx';
+
+const SHOWN = 4;
+
+function Attention({ reminder: r }: { reminder: Reminder }) {
+  const late = r.kind === 'overdue' || r.daysLeft < 0;
+  return (
+    <a className="row" href="#/reminders">
+      <span className={late ? 'dot late' : 'dot'}><Icon name={late ? 'warning' : 'bell'} /></span>
+      <span className="row-main"><span className="row-top"><strong>{r.label}</strong></span><small>{describeReminder(r)}</small></span>
+    </a>
+  );
+}
+
+export function Home() {
+  const { state } = useApp();
+  const { settings, today, session, reminders } = state;
+  useEffect(() => comeBackTo(null), []);
+  const shown = reminders.filter((r) => r.kind !== 'billDay');
+  const cards = state.cards.filter((c) => c.endDate === null);
+  const coming = [
+    ...state.bills.map((b) => ({ item: b, due: activeDue(b), href: `/bills/${b.id}`, cents: amountDue(b), autopay: b.autopay })),
+    ...cards.map((c) => ({ item: c, due: activeCardDue(c), href: `/cards/${c.id}`, cents: cardMinimum(c), autopay: false })),
+  ]
+    .flatMap((x) => (x.due && x.due >= today && x.due <= addDays(today, 30) && !isPausedOn(x.item.notPaying, today) ? [{ ...x, due: x.due }] : []))
+    .sort((a, b) => (a.due < b.due ? -1 : 1));
+  const hasOverdue = reminders.some((r) => r.kind === 'overdue');
+  const goals = state.funds.flatMap((f) => {
+    const bill = state.bills.find((b) => b.id === f.billId);
+    const goal = bill ? bill.expectedCents : f.targetCents;
+    return goal !== null && goal > 0 && !bill?.endDate ? [{ f, goal }] : [];
+  });
+  return (
+    <Screen title={`Hello, ${state.me.name}`} wide>
+      {!settings.setupDone && !settings.sampleData && !state.practice && <Notice><a href="#/setup">Finish setting up</a></Notice>}
+      {settings.setupDone && !settings.billDaySet && !settings.sampleData && <Notice>First, <a href="#/settings">set your bill day</a>, so savings are worked out correctly.</Notice>}
+      {state.bills.length === 0 && <EmptyState>No bills yet. <a href="#/bills/new">Add one</a>, <a href="#/import-bills">use a spreadsheet</a>, or <a href="#/import">bring them in from the old app</a>.</EmptyState>}
+      <div className="page-grid">
+        <div className="stack">
+          {state.bills.length > 0 && (
+            <div className="buttons">
+              <div className="panel">
+                {!session && <p>It asks one thing at a time and saves as you go. You can stop whenever you like and carry on later.</p>}
+                <a className="button" href="#/session">{session ? `Carry on with ${showMonth(session.month)}` : `Start the ${showMonth(state.nextSession)} session`}</a>
+              </div>
+              <a className="button" href="#/one-off">Something came up</a>
+            </div>
+          )}
+          {shown.length > 0 && (
+            <section>
+              <h2>Needs attention</h2>
+              <div className="rows">{shown.slice(0, SHOWN).map((r) => <Attention key={`${r.kind}${r.refId}${r.date}`} reminder={r} />)}</div>
+              {shown.length > SHOWN && <a className="quiet" href="#/reminders">See all {shown.length}</a>}
+              {hasOverdue && <p>Were some paid without the app? <a href="#/catch-up">Catch up</a></p>}
+            </section>
+          )}
+          {coming.length > 0 && (
+            <section>
+              <h2>Due in the next 30 days ({coming.length})</h2>
+              <div className="rows">
+                {coming.map((x) => <Row key={x.item.id} href={x.href} date={x.due} title={x.item.name} amount={formatMoney(x.cents)} detail={x.autopay && 'autopay'} />)}
+                <p className="row total"><span>Total</span><span className="amount">{formatMoney(sum(coming.map((x) => x.cents)))}</span></p>
+              </div>
+              <p className="hint">Amounts are estimates until you check the biller. Cards show the minimum.</p>
+            </section>
+          )}
+        </div>
+        <div className="stack">
+          {goals.length > 0 && (
+            <section>
+              <h2>Savings and accounts</h2>
+              <a className="card" href="#/savings">
+                {goals.map(({ f, goal }) => <Goal key={f.id} title={f.label} amount={formatMoney(f.balanceCents)} detail={`goal ${formatMoney(goal)}`} bar={{ part: f.balanceCents, whole: goal }} />)}
+              </a>
+            </section>
+          )}
+          {cards.length > 0 && (
+            <section>
+              <h2>Credit cards</h2>
+              <div className="rows">
+                {cards.map((c) => <CardRow key={c.id} card={c} />)}
+                {cards.some((c) => c.balanceCents > 0) && <Row href="/payoff" title="Pay off my cards" detail="When you will be done, and how to get there sooner" goes />}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    </Screen>
+  );
+}

@@ -1,0 +1,4 @@
+Name,Amount,Next due date,How often,Importance,Save ahead,Autopay,Website,Phone,Notes
+Example: power company,85.00,2027-02-18,monthly,first,no,no,https://example.com,555-0100,Rows that start with Example: are not imported
+Example: car insurance,600.00,2027-04-20,every 6 months,required,yes,no,,,How often can be monthly; quarterly; every 6 months; yearly; once
+Example: streaming,15.99,2027-02-12,monthly,flexible,no,yes,,,Importance can be first; required; flexible

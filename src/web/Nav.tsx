@@ -1,0 +1,61 @@
+import { branding } from './branding.ts';
+import { Icon } from './icons.tsx';
+import type { IconName } from './icons.tsx';
+import { comeBackTo } from './nav.ts';
+import { Row, Screen } from './ui.tsx';
+
+type Place = { href: string; title: string; icon: IconName; detail?: string; areas: string[] };
+const MAIN: Place[] = [
+  { href: '/', title: 'Home', icon: 'home', areas: ['', 'session', 'done', 'one-off', 'setup', 'catch-up'] },
+  { href: '/bills', title: 'Bills', icon: 'bills', areas: ['bills', 'not-paying', 'debt-item'] },
+  { href: '/savings', title: 'Savings', icon: 'savings', areas: ['savings', 'accounts', 'funds', 'move'] },
+  { href: '/cards', title: 'Cards', icon: 'cards', areas: ['cards', 'payoff'] },
+];
+const MORE: Place[] = [
+  { href: '/month', title: 'Plan a month', icon: 'month', detail: 'See where the money goes before bill day', areas: ['month'] },
+  { href: '/plans', title: 'Monthly plans', icon: 'list', detail: 'Normal, December, Tight Month and your own', areas: ['plans'] },
+  { href: '/reminders', title: 'Reminders and yearly jobs', icon: 'bell', areas: ['reminders', 'tasks'] },
+  { href: '/payments', title: 'Payments', icon: 'check', detail: 'What was paid, month by month', areas: ['payments', 'report'] },
+  { href: '/history', title: 'History', icon: 'clock', detail: 'Who changed what', areas: ['history'] },
+  { href: '/settings', title: 'Settings', icon: 'settings', detail: 'People, bill day, backup and import', areas: ['settings', 'backup', 'import', 'import-bills', 'reminder-days', 'about'] },
+];
+
+const isAt = (place: Place, path: string) => {
+  const [, area = '', kind] = path.split('/');
+  return place.areas.includes(area === 'pay' ? (kind === 'card' ? 'cards' : 'bills') : area);
+};
+// Choosing a place in the menu leaves setup or the session, so forms opened from there no longer lead back to it.
+const leave = () => comeBackTo(null);
+const current = (on: boolean) => (on ? { 'aria-current': 'page' as const } : {});
+
+export const Logo = () => <a className="logo-link" href="#/" onClick={leave}><img src={branding.logo.onDark} width="743" height="104" alt={`${branding.fullName} home`} /></a>;
+
+/** On computers. */
+export const SideMenu = ({ path }: { path: string }) => (
+  <nav className="side" aria-label="Main">
+    <Logo />
+    {MAIN.map((p) => <a key={p.href} href={`#${p.href}`} onClick={leave} {...current(isAt(p, path))}><Icon name={p.icon} />{p.title}</a>)}
+    <p>More</p>
+    {MORE.map((p) => <a key={p.href} href={`#${p.href}`} onClick={leave} {...current(isAt(p, path))}><Icon name={p.icon} />{p.title}</a>)}
+  </nav>
+);
+
+/** On phones. */
+export function Tabs({ path }: { path: string }) {
+  const inMain = MAIN.some((p) => isAt(p, path));
+  const tab = (href: string, title: string, icon: IconName, on: boolean) => (
+    <a key={href} href={`#${href}`} onClick={leave} {...current(on)}><span className="pill"><Icon name={icon} /></span>{title}</a>
+  );
+  return (
+    <nav className="tabs" aria-label="Main">
+      {MAIN.map((p) => tab(p.href, p.title, p.icon, isAt(p, path)))}
+      {tab('/more', 'More', 'more', !inMain)}
+    </nav>
+  );
+}
+
+export const More = () => (
+  <Screen title="More">
+    <div className="rows">{MORE.map((p) => <Row key={p.href} href={p.href} title={p.title} detail={p.detail} icon={p.icon} goes />)}</div>
+  </Screen>
+);

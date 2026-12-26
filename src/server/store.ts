@@ -1,0 +1,263 @@
+import { randomUUID } from 'node:crypto';
+import { bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, isSnoozed, nextSession, otherReminders, remindersFor, sum, todayIn } from '../money/index.ts';
+import type { Bill, Card, CardOrder, DebtItem, Fund, Month, NotPaying, PlanSettings, Reminder, Snooze, Task } from '../money/index.ts';
+import type { Person } from './auth.ts';
+import type { Db } from './db.ts';
+import { UserError } from './errors.ts';
+import { readSession } from './session.ts';
+import type { SessionState } from './session.ts';
+
+export type AccountType = 'checking' | 'vault' | 'savings';
+export type Account = {
+  id: string; name: string; type: AccountType; lastFour: string | null; ableFeatures: boolean;
+  balanceCents: number; balanceOn: string | null;
+};
+export type Consequence = 'shutoff' | 'taxClaim';
+export type BillRecord = Bill & {
+  category: string | null; website: string | null; phone: string | null; notes: string | null;
+  autopay: boolean; amountIsEstimate: boolean;
+  /** Only for debts with no due date. */
+  balanceCents: number | null;
+  consequence: Consequence | null;
+};
+export type CardRecord = Card & {
+  lastFour: string | null; website: string | null; phone: string | null; endDate: string | null;
+};
+export type Plan = { id: string; name: string; settings: PlanSettings };
+export type MonthPlan = { month: Month; planId: string; overrides: Partial<PlanSettings> };
+
+export type AppState = {
+  version: string;
+  today: string;
+  lastBackup: string | null;
+  /** True when this is a throwaway copy for practicing. */
+  practice: boolean;
+  me: Person;
+  people: Array<{ id: string; name: string; canSignIn: boolean }>;
+  settings: { billDay: number; billDaySet: boolean; timeZone: string; legacyImported: boolean; setupDone: boolean; sampleData: boolean;
+    /** Usual reminder days for new bills. */
+    leadDays: { monthly: number[]; other: number[] };
+    cardOrder: CardOrder;
+    /** What was owed on cards when someone began measuring progress. */
+    cardDebtStart: { date: string; cents: number } | null;
+  };
+  accounts: Account[];
+  bills: BillRecord[];
+  cards: CardRecord[];
+  funds: Fund[];
+  plans: Plan[];
+  monthPlans: MonthPlan[];
+  /** Payments from checking that have not left the account yet. */
+  unclearedCents: number;
+  /** Those payments one by one, so they can be ticked off. */
+  uncleared: Array<{ id: string; label: string; cents: number; paidOn: string }>;
+  completedMonths: Month[];
+  /** The session still to do, or the one that is open. */
+  nextSession: Month;
+  session: SessionState | null;
+  reminders: Reminder[];
+  debtItems: DebtItem[];
+  tasks: Task[];
+  /** For accounts with the twice-a-year checkup. */
+  checkups: Array<{ accountId: string; name: string; lastDone: string | null; exchangesThisYear: number }>;
+  /** Emergency money used and not yet put back. */
+  emergencyUsedCents: number;
+};
+
+type Row = Record<string, any>;
+const bool = (value: number) => value === 1;
+
+export function getSetting(db: Db, key: string): string | undefined {
+  return (db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value;
+}
+export const setSetting = (db: Db, key: string, value: string) =>
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
+
+export const readCardOrder = (db: Db): CardOrder => (getSetting(db, 'cardOrder') === 'smallest' ? 'smallest' : 'apr');
+export const timeZoneOf = (db: Db) => getSetting(db, 'timeZone') ?? DEFAULT_TIME_ZONE;
+export const todayFor = (db: Db) => todayIn(new Date(), timeZoneOf(db));
+
+export const audit = (db: Db, who: Person | null, action: string, detail: string) =>
+  db.prepare('INSERT INTO audit_log (at, person_id, action, detail) VALUES (?, ?, ?, ?)')
+    .run(new Date().toISOString(), who?.id ?? null, action, detail);
+
+function choices(db: Db, column: 'bill_id' | 'card_id'): Map<string, NotPaying> {
+  const rows = db.prepare(`SELECT n.*, p.name AS who FROM not_paying n JOIN people p ON p.id = n.decided_by
+    WHERE n.ended_on IS NULL AND n.${column} IS NOT NULL`).all() as Row[];
+  return new Map(rows.map((r) => [r[column], {
+    mode: r.mode, decidedBy: r.who, decidedOn: r.decided_on,
+    ...(r.part_cents !== null && { partCents: r.part_cents }),
+    ...(r.until !== null && { until: r.until }),
+    ...(r.reason !== null && { reason: r.reason }),
+    ...(r.review_date !== null && { reviewDate: r.review_date }),
+  }]));
+}
+
+export function readBills(db: Db): BillRecord[] {
+  const notPaying = choices(db, 'bill_id');
+  return (db.prepare('SELECT * FROM bills ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
+    id: r.id, name: r.name, category: r.category, website: r.website, phone: r.phone, notes: r.notes,
+    autopay: bool(r.autopay), priority: r.priority, everyMonths: r.every_months, nextDue: r.next_due, dueDay: r.due_day,
+    expectedCents: r.expected_cents, amountIsEstimate: bool(r.amount_is_estimate), balanceCents: r.balance_cents,
+    paidFrom: r.paid_from, saveAhead: bool(r.save_ahead), leadDays: JSON.parse(r.lead_days), consequence: r.consequence,
+    startDate: r.start_date, endDate: r.end_date, notPaying: notPaying.get(r.id) ?? null,
+  }));
+}
+
+export function readCards(db: Db): CardRecord[] {
+  const notPaying = choices(db, 'card_id');
+  return (db.prepare('SELECT * FROM cards ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
+    id: r.id, name: r.name, lastFour: r.last_four, website: r.website, phone: r.phone, balanceCents: r.balance_cents,
+    minimumCents: r.minimum_cents, aprBasisPoints: r.apr_basis_points, dueDay: r.due_day, nextDue: r.next_due, endDate: r.end_date,
+    notPaying: notPaying.get(r.id) ?? null,
+  }));
+}
+
+/** Call after a card is added or edited. A new due day, or a new balance on a cleared card, starts from today, so it is never born overdue. */
+export function refreshCardDue(db: Db, id: string, old?: CardRecord): void {
+  const card = readCards(db).find((c) => c.id === id)!;
+  const keep = old && card.nextDue !== null && old.dueDay === card.dueDay && old.balanceCents > 0;
+  if (!keep) db.prepare('UPDATE cards SET next_due = ? WHERE id = ?').run(card.dueDay === null ? null : cardDueFrom(card.dueDay, todayFor(db)), id);
+}
+
+export const readFunds = (db: Db): Fund[] =>
+  (db.prepare('SELECT * FROM funds ORDER BY rowid').all() as Row[]).map((r) => ({
+    id: r.id, label: r.label, kind: r.kind, billId: r.bill_id, accountId: r.account_id, balanceCents: r.balance_cents,
+    targetCents: r.target_cents, contributedThrough: r.contributed_through,
+  }));
+
+export const readAccounts = (db: Db): Account[] =>
+  (db.prepare('SELECT * FROM accounts ORDER BY rowid').all() as Row[]).map((r) => ({
+    id: r.id, name: r.name, type: r.type, lastFour: r.last_four, ableFeatures: bool(r.able_features),
+    balanceCents: r.balance_cents, balanceOn: r.balance_on,
+  }));
+
+export const readPlans = (db: Db): Plan[] => (db.prepare('SELECT * FROM plans ORDER BY rowid').all() as Row[]).map((r) => ({
+  id: r.id, name: r.name,
+  settings: {
+    livingCents: r.living_cents, holidayCents: r.holiday_cents, unexpectedCents: r.unexpected_cents, emergencyCents: r.emergency_cents,
+    extraCard: r.extra_card_mode === 'rest' ? { mode: 'rest' } : { mode: 'fixed', cents: r.extra_card_cents },
+  },
+}));
+
+export const readTasks = (db: Db): Task[] =>
+  (db.prepare('SELECT * FROM tasks WHERE end_date IS NULL ORDER BY next_due IS NULL, next_due').all() as Row[]).map((r) => ({
+    id: r.id, name: r.name, notes: r.notes, nextDue: r.next_due, dueDay: r.due_day, everyMonths: r.every_months, leadDays: r.lead_days,
+  }));
+
+/** Walks the emergency fund's history: money taken out counts until the same amount has gone back in. */
+function emergencyUsed(db: Db): number {
+  const rows = db.prepare(`SELECT m.amount_cents AS n FROM fund_movements m JOIN funds f ON f.id = m.fund_id
+    WHERE f.kind = 'emergency' ORDER BY m.rowid`).all() as Array<{ n: number }>;
+  return rows.reduce((used, r) => Math.max(0, used - r.n), 0);
+}
+
+export function readState(db: Db, me: Person, extra: { version: string; lastBackup: string | null; practice: boolean }): AppState {
+  const savedBillDay = getSetting(db, 'billDay');
+  const billDay = Number(savedBillDay ?? 1);
+  const today = todayFor(db);
+  const bills = readBills(db);
+  const cards = readCards(db);
+  const funds = readFunds(db);
+  const accounts = readAccounts(db);
+  const completedMonths = (db.prepare("SELECT month FROM sessions WHERE status = 'completed' ORDER BY month").all() as Row[]).map((r) => r.month);
+  const session = readSession(db, bills, cards, accounts);
+  const next = session?.month ?? nextSession(today, billDay, completedMonths);
+  const uncleared = (db.prepare(`SELECT id, label, amount_cents - from_fund_cents AS cents, paid_on AS paidOn FROM payments
+    WHERE cleared = 0 AND source <> 'other' AND amount_cents > from_fund_cents ORDER BY paid_on, rowid`).all() as AppState['uncleared']);
+  const debtItems = (db.prepare('SELECT * FROM debt_items ORDER BY deadline').all() as Row[])
+    .map((r) => ({ id: r.id, billId: r.bill_id, title: r.title, deadline: r.deadline, notes: r.notes, done: bool(r.done) }));
+  const tasks = readTasks(db);
+  const checkups = accounts.filter((a) => a.ableFeatures).map((a) => {
+    const events = db.prepare('SELECT kind, done_on FROM account_events WHERE account_id = ? ORDER BY done_on').all(a.id) as Row[];
+    return {
+      accountId: a.id, name: a.name, lastDone: events.filter((e) => e.kind === 'checkup').at(-1)?.done_on ?? null,
+      exchangesThisYear: events.filter((e) => e.kind === 'exchange' && e.done_on.startsWith(today.slice(0, 4))).length,
+    };
+  });
+  const snoozes = (db.prepare('SELECT kind, ref_id AS refId, date, until FROM snoozes').all() as Snooze[]);
+  const choices = [...bills, ...cards].flatMap((x) => (x.notPaying && x.endDate === null ? [{ refId: x.id, label: x.name, notPaying: x.notPaying }] : []));
+  const leads = getSetting(db, 'leadDays');
+  const leadDays: AppState['settings']['leadDays'] = leads
+    ? JSON.parse(leads) : { monthly: [...DEFAULT_LEAD_DAYS.monthly], other: [...DEFAULT_LEAD_DAYS.other] };
+  const reminders = bySoonest([
+    ...remindersFor(bills, debtItems, today),
+    ...cardReminders(cards.filter((c) => c.endDate === null), leadDays.monthly, today),
+    ...otherReminders({ today, billDay, session: session || bills.length + cards.length === 0 ? null : next, checkups, tasks, choices }),
+  ]).filter((r) => !isSnoozed(r, snoozes, today));
+  return {
+    ...extra, me, today, completedMonths, session, uncleared, debtItems, tasks, checkups, reminders,
+    nextSession: next, emergencyUsedCents: emergencyUsed(db),
+    people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
+      .map((r) => ({ id: r.id, name: r.name, canSignIn: bool(r.can) })),
+    settings: {
+      billDay, billDaySet: savedBillDay !== undefined, timeZone: timeZoneOf(db),
+      legacyImported: getSetting(db, 'legacyImportedOn') !== undefined,
+      setupDone: getSetting(db, 'setupDone') !== undefined, sampleData: getSetting(db, 'sampleData') !== undefined,
+      leadDays, cardOrder: readCardOrder(db), cardDebtStart: JSON.parse(getSetting(db, 'cardDebtStart') ?? 'null'),
+    },
+    accounts, bills, cards, funds,
+    plans: readPlans(db),
+    monthPlans: (db.prepare('SELECT * FROM month_plans ORDER BY month').all() as Row[])
+      .map((r) => ({ month: r.month, planId: r.plan_id, overrides: JSON.parse(r.overrides) })),
+    unclearedCents: sum(uncleared.map((u) => u.cents)),
+  };
+}
+
+type MovementRefs = { sessionId?: string | null; paymentId?: string | null };
+
+/** Saves changed portion balances, with a movement for each so every balance can be explained. */
+export function saveFundBalances(db: Db, before: Fund[], after: Fund[], reason: string, who: Person, refs: MovementRefs = {}): void {
+  for (const fund of after) {
+    const old = before.find((f) => f.id === fund.id);
+    if (old && old.contributedThrough !== fund.contributedThrough) {
+      db.prepare('UPDATE funds SET contributed_through = ? WHERE id = ?').run(fund.contributedThrough, fund.id);
+    }
+    const change = fund.balanceCents - (old?.balanceCents ?? 0);
+    if (change === 0) continue;
+    db.prepare('UPDATE funds SET balance_cents = ? WHERE id = ?').run(fund.balanceCents, fund.id);
+    db.prepare(`INSERT INTO fund_movements (id, fund_id, amount_cents, reason, session_id, payment_id, moved_on, moved_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomUUID(), fund.id, change, reason, refs.sessionId ?? null, refs.paymentId ?? null, todayFor(db), who.id);
+  }
+}
+
+/** The same, for money that really moves in or out of the accounts, so their balances move with it. */
+export function moveFundMoney(db: Db, before: Fund[], after: Fund[], reason: string, who: Person, refs: MovementRefs = {}): void {
+  saveFundBalances(db, before, after, reason, who, refs);
+  for (const fund of after) {
+    const change = fund.balanceCents - before.find((f) => f.id === fund.id)!.balanceCents;
+    if (change !== 0) db.prepare('UPDATE accounts SET balance_cents = balance_cents + ? WHERE id = ?').run(change, fund.accountId);
+  }
+}
+
+export type BillInput = {
+  name: string; category: string | null; website: string | null; phone: string | null; notes: string | null;
+  autopay: boolean; priority: Bill['priority']; everyMonths: number | null; nextDue: string | null; dueDay: number;
+  expectedCents: number; amountIsEstimate: boolean; balanceCents: number | null; paidFrom: Bill['paidFrom'];
+  saveAhead: boolean; heldIn: string | null; leadDays: number[]; consequence: Consequence | null;
+};
+
+export function writeBill(db: Db, id: string | null, b: BillInput): string {
+  const billId = id ?? randomUUID();
+  const values = {
+    id: billId, name: b.name, category: b.category, website: b.website, phone: b.phone, notes: b.notes, autopay: Number(b.autopay),
+    priority: b.priority, every_months: b.everyMonths, next_due: b.nextDue, due_day: b.dueDay, expected_cents: b.expectedCents,
+    amount_is_estimate: Number(b.amountIsEstimate), balance_cents: b.balanceCents, paid_from: b.paidFrom,
+    save_ahead: Number(b.saveAhead), lead_days: JSON.stringify(b.leadDays), consequence: b.consequence,
+  };
+  const columns = Object.keys(values);
+  if (id === null) {
+    db.prepare(`INSERT INTO bills (${columns.join(', ')}, start_date) VALUES (${columns.map((c) => `@${c}`).join(', ')}, @start)`)
+      .run({ ...values, start: b.nextDue !== null && b.nextDue < todayFor(db) ? b.nextDue : todayFor(db) });
+  } else {
+    db.prepare(`UPDATE bills SET ${columns.map((c) => `${c} = @${c}`).join(', ')},
+      start_date = min(start_date, coalesce(@next_due, start_date)) WHERE id = @id`).run(values);
+  }
+  const fund = db.prepare('SELECT id FROM funds WHERE bill_id = ?').get(billId) as { id: string } | undefined;
+  if (b.saveAhead) {
+    if (b.heldIn === null) throw new UserError('Choose where the savings for this bill are held');
+    if (fund) db.prepare('UPDATE funds SET account_id = ?, label = ? WHERE id = ?').run(b.heldIn, b.name, fund.id);
+    else db.prepare("INSERT INTO funds (id, label, kind, bill_id, account_id) VALUES (?, ?, 'bill', ?, ?)").run(randomUUID(), b.name, billId, b.heldIn);
+  }
+  return billId;
+}

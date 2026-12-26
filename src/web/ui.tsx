@@ -1,0 +1,187 @@
+import { createContext, useContext, useId, useState } from 'react';
+import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
+import type { AppState } from '../server/store.ts';
+import { api, ApiError } from './api.ts';
+import { branding } from './branding.ts';
+import { Icon } from './icons.tsx';
+import type { IconName } from './icons.tsx';
+import { go, setPracticing } from './nav.ts';
+
+type AppContext = { state: AppState; setState: (state: AppState) => void; signedOut: () => void };
+export const Context = createContext<AppContext | null>(null);
+export const useApp = () => useContext(Context)!;
+
+/** Sends a change, keeps the screen from sending it twice, and shows what went wrong. */
+export function useSave() {
+  const { setState, signedOut } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) signedOut();
+      else if (e instanceof ApiError && e.status === 410) {
+        // The practice copy is gone, for example after a server restart.
+        setPracticing(false);
+        window.location.reload();
+      }
+      else setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const save = (method: 'POST' | 'PUT', url: string, body: unknown, then?: string | ((state: AppState) => void)) =>
+    run(async () => {
+      const state = await api(method, url, body);
+      setState(state);
+      if (typeof then === 'string') go(then);
+      else then?.(state);
+    });
+  return { busy, error, setError, run, save };
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+export const showDate = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
+export const showMonth = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
+
+export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** Cents as plain editable text, such as "1234.50". */
+export const asText = (cents: number | null) => (cents === null ? '' : (cents / 100).toFixed(2));
+
+export function Screen({ title, back, action, wide = false, children }: { title: string; back?: string | undefined; action?: ReactNode; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className={wide ? 'stack wide' : 'stack'}>
+      {back !== undefined && <a className="back" href={`#${back}`}><Icon name="back" size={1.25} />Back</a>}
+      {action ? <div className="head"><h1>{title}</h1>{action}</div> : <h1>{title}</h1>}
+      {children}
+    </div>
+  );
+}
+
+type FieldProps = InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string | undefined; value: string; onValue: (value: string) => void };
+export function Field({ label, hint, onValue, ...input }: FieldProps) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <p className="hint" id={`${id}-hint`}>{hint}</p>}
+      <input id={id} aria-describedby={hint ? `${id}-hint` : undefined} onChange={(e) => onValue(e.target.value)} {...input} />
+    </div>
+  );
+}
+export const MoneyField = (props: FieldProps) => <Field inputMode="decimal" autoComplete="off" placeholder="0.00" {...props} />;
+
+export function TextArea({ label, hint, value, onValue }: { label: string; hint?: string; value: string; onValue: (v: string) => void }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <p className="hint">{hint}</p>}
+      <textarea id={id} rows={3} value={value} onChange={(e) => onValue(e.target.value)} />
+    </div>
+  );
+}
+
+export function Select({ label, hint, value, onValue, options }: {
+  label: string; hint?: string; value: string; onValue: (v: string) => void; options: Array<[string, string]>;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <p className="hint">{hint}</p>}
+      <select id={id} value={value} onChange={(e) => onValue(e.target.value)}>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </div>
+  );
+}
+
+export function Check({ label, hint, checked, onValue }: { label: string; hint?: string; checked: boolean; onValue: (v: boolean) => void }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onValue(e.target.checked)} />
+      <span>{label}{hint && <small>{hint}</small>}</span>
+    </label>
+  );
+}
+
+export function Form({ onSubmit, busy, error, action, goBack, children }: {
+  onSubmit: () => void; busy: boolean; error: string | null; action: string; goBack?: () => void; children: ReactNode;
+}) {
+  return (
+    <form noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }}>
+      {children}
+      <Problem text={error} />
+      <button className="primary" disabled={busy}>{busy ? 'Saving…' : action}</button>
+      {goBack && <button type="button" onClick={goBack}>Go back</button>}
+    </form>
+  );
+}
+
+export const Problem = ({ text }: { text: string | null }) =>
+  text ? <p className="problem" role="alert"><strong>Please check:</strong> {text}</p> : null;
+
+export const Notice = ({ children }: { children: ReactNode }) => <div className="notice">{children}</div>;
+
+/** For a screen with nothing on it yet. Never for overdue bills, shortfalls or errors. */
+export const EmptyState = ({ children }: { children: ReactNode }) => (
+  <div className="empty">
+    <img src={branding.mascot.image} width="636" height="825" alt="" />
+    <p>{children}</p>
+  </div>
+);
+
+/** How far along something is. The amounts are always in the text beside it, so screen readers skip the bar. */
+export function Bar({ part, whole }: { part: number; whole: number }) {
+  const share = whole > 0 ? Math.floor(Math.min(1, Math.max(0, part / whole)) * 100) : 0;
+  return <span className={share === 100 ? 'progress complete' : 'progress'} aria-hidden="true"><span style={{ width: `${share}%` }} /></span>;
+}
+
+const shortMonth = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' });
+const DateTile = ({ date }: { date: string }) => <span className="date"><span>{shortMonth.format(new Date(`${date}T00:00:00Z`))} </span><span>{Number(date.slice(8))} </span></span>;
+
+export const Chip = ({ icon, children }: { icon: IconName; children: ReactNode }) => <span className="chip"><Icon name={icon} size={1.125} />{children}</span>;
+
+type RowProps = { href: string; title: string; detail?: ReactNode; amount?: string; date?: string; icon?: IconName; chips?: ReactNode; goes?: boolean };
+/** One line in a list. `goes` adds an arrow, for rows that lead somewhere else. */
+export const Row = ({ href, title, detail, amount, date, icon, chips, goes }: RowProps) => (
+  <a className="row" href={`#${href}`}>
+    {date && <DateTile date={date} />}
+    {icon && <Icon name={icon} />}
+    <span className="row-main">
+      <span className="row-top"><strong>{title}</strong>{amount && <span className="amount">{amount}</span>}</span>
+      {detail && <small>{detail}</small>}
+      {chips && <span className="chips">{chips}</span>}
+    </span>
+    {goes && <Icon name="forward" size={1.25} />}
+  </a>
+);
+
+/** Money put aside, with how close it is to its goal. */
+export function Goal({ href, title, amount, detail, bar }: { href?: string; title: string; amount: string; detail?: ReactNode; bar?: { part: number; whole: number } | false }) {
+  const inside = <><span className="row-top"><strong>{title}</strong><span className="amount">{amount}</span></span>{bar && <Bar {...bar} />}{detail && <small>{detail}</small>}</>;
+  return href ? <a className="goal" href={`#${href}`}>{inside}</a> : <span className="goal">{inside}</span>;
+}
+
+/** Every amount on a form, read together. Returns null after naming the first one that is not clear. */
+export function readAmounts<K extends string>(
+  texts: Record<K, string>, names: Record<K, string>, parse: (text: string) => number | null, fail: (message: string) => void,
+): Record<K, number> | null {
+  const result = {} as Record<K, number>;
+  for (const key of Object.keys(texts) as K[]) {
+    const cents = texts[key].trim() === '' ? 0 : parse(texts[key]);
+    if (cents === null || cents < 0) {
+      fail(`${names[key]} is not a clear amount. Type it like 45.00.`);
+      return null;
+    }
+    result[key] = cents;
+  }
+  return result;
+}
