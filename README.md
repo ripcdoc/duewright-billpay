@@ -45,7 +45,7 @@ Want to look around first? A new install offers sample data that is removed in o
 
 This is an early version, first used for real in January 2027. Keep backups on other hardware, and test restoring one. Keep it off the public internet: the install guide uses Tailscale, so only the people you choose can reach it. It is a planning tool, not financial advice.
 
-Found a problem? Open an issue, with made-up amounts only.
+Found a problem? See [how to report it](CONTRIBUTING.md), with made-up amounts only. Report security problems [privately](SECURITY.md).
 
 ## Develop
 
