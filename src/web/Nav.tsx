@@ -14,7 +14,7 @@ const MAIN: Place[] = [
 const MORE: Place[] = [
   { href: '/month', title: 'Plan a month', icon: 'month', detail: 'See where the money goes before bill day', areas: ['month'] },
   { href: '/plans', title: 'Monthly plans', icon: 'list', detail: 'Normal, December, Tight Month and your own', areas: ['plans'] },
-  { href: '/subscriptions', title: 'Subscriptions', icon: 'repeat', detail: 'What each regular bill costs in a year', areas: ['subscriptions'] },
+  { href: '/subscriptions', title: 'Subscriptions', icon: 'repeat', detail: 'What each one costs you in a year', areas: ['subscriptions'] },
   { href: '/reminders', title: 'Reminders and yearly jobs', icon: 'bell', detail: 'And things to look into', areas: ['reminders', 'tasks'] },
   { href: '/payments', title: 'Payments', icon: 'check', detail: 'Find a payment, compare months, reports and spreadsheets', areas: ['payments', 'compare', 'report', 'year', 'bill-history'] },
   { href: '/handover', title: 'If something happens to me', icon: 'shield', detail: 'One page to print for someone who takes over', areas: ['handover'] },

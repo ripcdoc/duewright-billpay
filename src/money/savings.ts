@@ -105,3 +105,9 @@ export function assignDifference(
     return balanceCents === f.balanceCents ? f : { ...f, balanceCents };
   });
 }
+
+/** The savings that must keep a home when this account closes. An ended or switched-off bill with nothing saved needs none. */
+export function heldFor<F extends Fund>(funds: F[], bills: Array<Pick<Bill, 'id' | 'saveAhead' | 'endDate'>>, accountId: string): F[] {
+  return funds.filter((f) => f.accountId === accountId
+    && (f.balanceCents > 0 || f.kind !== 'bill' || bills.some((b) => b.id === f.billId && b.saveAhead && b.endDate === null)));
+}

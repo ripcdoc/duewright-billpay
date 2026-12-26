@@ -43,13 +43,24 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 4. The year report and the monthly comparison go by the date paid. Savings and card balances in the year report are today's.
 5. Card limits are information only. They never change a plan.
 
+## Subscriptions
+
+The owner found it wrong that every regular bill counted as a subscription. A bill is a subscription only when someone marks it as one. Assumed, please confirm: nothing is marked to begin with, and the app does not guess.
+
+## Assumed, please confirm (closing an account)
+
+1. A closed account is hidden, not erased, because old records point to it. It can be opened again, with no balance.
+2. Savings held in it must move to another account first. Each label keeps its amount, so how money is assigned does not change.
+3. The person confirms what the other account holds afterwards. The sum of the two balances is filled in for them.
+4. An account cannot be closed while a session is open, because the session has already worked out what goes to each account.
+
 ## Assumed, please confirm (prices, comparing, handing over and the calendar)
 
 1. A bill has gone up when it costs at least 5% and at least $1 more, in one of three ways: a steady price jumped, the last three payments are higher than at the same time a year ago, or four payments in a row each went up.
 2. Exactly double or triple a steady price is taken as paying for several months at once, not as an increase.
 3. The message goes away once someone has seen it, for both people. It comes back only for a still higher price.
 4. In the plan, a monthly bill is pointed out when its expected amount is more than 15% and more than $10 from the middle one of its last three payments. This is information only. It changes no amounts.
-5. The cost for a year uses each bill's expected amount. Bills marked Flexible are the ones that could be dropped.
+5. The cost for a year uses each bill's expected amount.
 6. "Compare months" shows finished sessions only. Savings are everything held in savings when the session was finished.
 7. The page for someone else includes amounts, balances, last four digits and the notes on each bill. It never has passwords.
 8. The calendar has one secret address for the household, with names and dates but no amounts. Only its hash is stored, so it is shown once.

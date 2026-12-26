@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { amountDue, formatMoney, isUnusual, sum } from '../../money/index.ts';
 import type { BillRecord, Price } from '../../server/store.ts';
-import { EmptyState, Notice, Problem, Row, Screen, showDate, useApp, useSave } from '../ui.tsx';
+import { Check, EmptyState, Form, Notice, Problem, Row, Screen, showDate, useApp, useSave } from '../ui.tsx';
 import { often } from './Bills.tsx';
 
 const describeRise = ({ fromCents, toCents, since, kind }: NonNullable<Price['rise']>) => {
@@ -47,32 +48,46 @@ export function PlannedAmounts({ billIds }: { billIds: string[] }) {
 
 const yearly = (b: BillRecord) => Math.round((amountDue(b) * 12) / b.everyMonths!);
 
-/** Everything paid for again and again, by what it costs in a year. */
+/** What the bills marked as subscriptions cost in a year. */
 export function Subscriptions() {
   const { state } = useApp();
-  const regular = state.bills.filter((b) => b.endDate === null && b.everyMonths !== null && b.notPaying?.mode !== 'none' && b.notPaying?.mode !== 'paused' && amountDue(b) > 0)
-    .sort((a, b) => yearly(b) - yearly(a));
-  const flexible = regular.filter((b) => b.priority === 'flexible');
-  const needed = regular.filter((b) => b.priority !== 'flexible');
-  const list = (title: string, bills: BillRecord[]) => bills.length > 0 && (
-    <section className="rows">
-      <div className="group"><h2>{title}</h2><span className="amount">{formatMoney(sum(bills.map(yearly)))} a year</span></div>
-      {bills.map((b) => <Row key={b.id} href={`/bills/${b.id}`} title={b.name} amount={formatMoney(yearly(b))} detail={`${formatMoney(amountDue(b))} · ${often(b).toLowerCase()}${b.autopay ? ' · autopay' : ''}`} />)}
-    </section>
-  );
+  const regular = state.bills.filter((b) => b.endDate === null && b.everyMonths !== null);
+  const list = regular.filter((b) => b.subscription && b.notPaying?.mode !== 'none' && b.notPaying?.mode !== 'paused').sort((a, b) => yearly(b) - yearly(a));
   return (
-    <Screen title="Subscriptions and regular bills">
-      {regular.length === 0 ? <EmptyState>No regular bills yet. Add one, and its cost for a year shows up here.</EmptyState> : (
+    <Screen title="Subscriptions">
+      {regular.length === 0 && <EmptyState>No regular bills yet. Add one, then mark it here if it is a subscription.</EmptyState>}
+      {list.length > 0 && (
         <>
           <p>What each one costs in a year, biggest first. Is there anything here you no longer use?</p>
-          {regular.map((b) => <PriceRise key={b.id} bill={b} />)}
-          {list('Flexible', flexible)}
-          {list('Needed', needed)}
-          <p className="row total"><span>Everything, for a year</span><span className="amount">{formatMoney(sum(regular.map(yearly)))}</span></p>
-          <p className="hint">These use each bill's expected amount. A bill is under Flexible when "How important is it?" says so. After you cancel something with the company, open it here and choose Retire this bill.</p>
+          {list.map((b) => <PriceRise key={b.id} bill={b} />)}
+          <div className="rows">
+            {list.map((b) => <Row key={b.id} href={`/bills/${b.id}`} title={b.name} amount={formatMoney(yearly(b))} detail={`${formatMoney(amountDue(b))} · ${often(b).toLowerCase()}${b.autopay ? ' · autopay' : ''}`} />)}
+            <p className="row total"><span>All of them, for a year</span><span className="amount">{formatMoney(sum(list.map(yearly)))}</span></p>
+          </div>
+          <p className="hint">These use each bill's expected amount. After you cancel something with the company, open it here and choose Retire this bill.</p>
           <button onClick={() => window.print()}>Print or save as PDF</button>
         </>
       )}
+      {regular.length > 0 && <Choose key={regular.map((b) => `${b.id}${b.subscription}`).join()} bills={regular} />}
     </Screen>
+  );
+}
+
+function Choose({ bills }: { bills: BillRecord[] }) {
+  const { busy, error, save } = useSave();
+  const [ticked, setTicked] = useState(() => bills.filter((b) => b.subscription).map((b) => b.id));
+  // Fixed at the start, or ticking the first one would close the list.
+  const [open] = useState(ticked.length === 0);
+  return (
+    <details open={open}>
+      <summary>Choose which bills are subscriptions</summary>
+      <Form busy={busy} error={error} action="Save" onSubmit={() => void save('PUT', '/api/subscriptions', { billIds: ticked })}>
+        <p>Tick the ones you could cancel, like streaming, an app or a club. Leave out bills like power, water and taxes.</p>
+        {bills.map((b) => (
+          <Check key={b.id} label={b.name} hint={`${formatMoney(b.expectedCents)} · ${often(b).toLowerCase()}`} checked={ticked.includes(b.id)}
+            onValue={(on) => setTicked((t) => (on ? [...t, b.id] : t.filter((x) => x !== b.id)))} />
+        ))}
+      </Form>
+    </details>
   );
 }

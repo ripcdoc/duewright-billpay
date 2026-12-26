@@ -18,7 +18,7 @@ export type Account = {
 export type Consequence = 'shutoff' | 'taxClaim';
 export type BillRecord = Bill & {
   category: string | null; website: string | null; phone: string | null; notes: string | null;
-  autopay: boolean; amountIsEstimate: boolean;
+  autopay: boolean; amountIsEstimate: boolean; subscription: boolean;
   /** Only for debts with no due date. */
   balanceCents: number | null;
   consequence: Consequence | null;
@@ -59,6 +59,7 @@ export type AppState = {
     cardDebtStart: { date: string; cents: number } | null;
   };
   accounts: Account[];
+  closedAccounts: Array<{ id: string; name: string; closedOn: string }>;
   bills: BillRecord[];
   cards: CardRecord[];
   funds: Fund[];
@@ -119,7 +120,7 @@ export function readBills(db: Db): BillRecord[] {
   return (db.prepare('SELECT * FROM bills ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, category: r.category, website: r.website, phone: r.phone, notes: r.notes,
     autopay: bool(r.autopay), priority: r.priority, everyMonths: r.every_months, nextDue: r.next_due, dueDay: r.due_day,
-    expectedCents: r.expected_cents, amountIsEstimate: bool(r.amount_is_estimate), balanceCents: r.balance_cents,
+    expectedCents: r.expected_cents, amountIsEstimate: bool(r.amount_is_estimate), subscription: bool(r.is_subscription), balanceCents: r.balance_cents,
     paidFrom: r.paid_from, saveAhead: bool(r.save_ahead), leadDays: JSON.parse(r.lead_days), consequence: r.consequence,
     startDate: r.start_date, endDate: r.end_date, notPaying: notPaying.get(r.id) ?? null,
   }));
@@ -148,8 +149,9 @@ export const readFunds = (db: Db): Fund[] =>
     targetCents: r.target_cents, contributedThrough: r.contributed_through,
   }));
 
+/** The accounts in use. Closed ones are left out. */
 export const readAccounts = (db: Db): Account[] =>
-  (db.prepare('SELECT * FROM accounts ORDER BY rowid').all() as Row[]).map((r) => ({
+  (db.prepare('SELECT * FROM accounts WHERE closed_on IS NULL ORDER BY rowid').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, type: r.type, lastFour: r.last_four, ableFeatures: bool(r.able_features),
     balanceCents: r.balance_cents, balanceOn: r.balance_on,
   }));
@@ -239,6 +241,7 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
       leadDays, cardOrder: readCardOrder(db), cardDebtStart: JSON.parse(getSetting(db, 'cardDebtStart') ?? 'null'),
       handoverNote: getSetting(db, 'handoverNote') ?? null, calendarOn: isCalendarOn(db),
     },
+    closedAccounts: db.prepare('SELECT id, name, closed_on AS closedOn FROM accounts WHERE closed_on IS NOT NULL ORDER BY closed_on DESC, rowid').all() as AppState['closedAccounts'],
     accounts, bills, cards, funds, prices: readPrices(db, bills, today),
     plans: readPlans(db),
     monthPlans: (db.prepare('SELECT * FROM month_plans ORDER BY month').all() as Row[])
@@ -278,6 +281,8 @@ export type BillInput = {
   autopay: boolean; priority: Bill['priority']; everyMonths: number | null; nextDue: string | null; dueDay: number;
   expectedCents: number; amountIsEstimate: boolean; balanceCents: number | null; paidFrom: Bill['paidFrom'];
   saveAhead: boolean; heldIn: string | null; leadDays: number[]; consequence: Consequence | null;
+  /** Left out, it stays as it was. */
+  subscription?: boolean;
 };
 
 export function writeBill(db: Db, id: string | null, b: BillInput): string {
@@ -287,6 +292,7 @@ export function writeBill(db: Db, id: string | null, b: BillInput): string {
     priority: b.priority, every_months: b.everyMonths, next_due: b.nextDue, due_day: b.dueDay, expected_cents: b.expectedCents,
     amount_is_estimate: Number(b.amountIsEstimate), balance_cents: b.balanceCents, paid_from: b.paidFrom,
     save_ahead: Number(b.saveAhead), lead_days: JSON.stringify(b.leadDays), consequence: b.consequence,
+    ...(b.subscription !== undefined && { is_subscription: Number(b.subscription) }),
   };
   const columns = Object.keys(values);
   if (id === null) {

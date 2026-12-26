@@ -74,6 +74,19 @@ describe('prices and months on the server', () => {
       { month: '2030-01', paidCents: 500, savedCents: null, owedCents: null }, { month: '2030-02', paidCents: 2_000, savedCents: 1_000, owedCents: 5_000 },
     ]);
   });
+  it('counts a bill as a subscription only when someone says so', async () => {
+    await s.ok('POST', '/api/bills', billInput({ name: 'Music' }));
+    const { bills } = await s.ok('POST', '/api/bills', billInput({ name: 'Power' }));
+    expect(bills.map((b) => b.subscription)).toEqual([false, false]);
+    const [music, power] = bills.map((b) => b.id) as [string, string];
+    const marked = (state: { bills: Array<{ name: string; subscription: boolean }> }) => state.bills.filter((b) => b.subscription).map((b) => b.name);
+    expect(marked(await s.ok('PUT', '/api/subscriptions', { billIds: [music] }))).toEqual(['Music']);
+    // Editing a bill without mentioning it leaves the mark alone.
+    expect(marked(await s.ok('PUT', `/api/bills/${music}`, billInput({ name: 'Music', expectedCents: 900 })))).toEqual(['Music']);
+    expect(marked(await s.ok('PUT', `/api/bills/${power}`, billInput({ name: 'Power', subscription: true })))).toEqual(['Music', 'Power']);
+    expect(marked(await s.ok('PUT', '/api/subscriptions', { billIds: [] }))).toEqual([]);
+    expect((await s.send('PUT', '/api/subscriptions', { billIds: ['nope'] })).statusCode).toBeGreaterThanOrEqual(400);
+  });
   it('keeps the note for whoever takes over, without copying it into the history', async () => {
     expect((await s.ok('PUT', '/api/handover-note', { note: ' Call Sam first ' })).settings.handoverNote).toBe('Call Sam first');
     expect((await s.send('GET', '/api/audit')).body).not.toContain('Call Sam');

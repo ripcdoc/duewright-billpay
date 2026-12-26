@@ -28,7 +28,7 @@ export function commitImport(db: Db, proposal: ImportProposal, choices: Record<s
     const included = proposal.bills.filter((b) => choices[b.key]?.include);
     let emergencyCents = proposal.emergencyCents;
     const needsSavings = emergencyCents > 0 || proposal.bills.some((b) => b.savedCents > 0 || b.saveAhead);
-    let savingsId = (db.prepare("SELECT id FROM accounts WHERE type = 'savings' ORDER BY rowid").get() as { id: string } | undefined)?.id ?? null;
+    let savingsId = (db.prepare("SELECT id FROM accounts WHERE type = 'savings' AND closed_on IS NULL ORDER BY rowid").get() as { id: string } | undefined)?.id ?? null;
     if (needsSavings && savingsId === null) {
       savingsId = randomUUID();
       db.prepare("INSERT INTO accounts (id, name, type) VALUES (?, 'Big-bill savings', 'savings')").run(savingsId);
