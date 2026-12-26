@@ -4,7 +4,7 @@ import { dateInMonth } from './dates.ts';
 import type { Month } from './dates.ts';
 import type { Bill, Card, Fund } from './model.ts';
 import { contributionsFor, effectOfSavingLess } from './savings.ts';
-import { duesInSession, amountDue, billsDueInSession, isPausedOn } from './schedule.ts';
+import { duesInSession, billsDueInSession, isPausedOn, owedFor } from './schedule.ts';
 
 /** A plan only controls money left after protected items, so it has no setting for bills or card minimums. */
 export type PlanSettings = {
@@ -96,7 +96,7 @@ const need = (step: Step, kind: Line['kind'], refId: string | null, label: strin
   ({ step, kind, refId, label, neededCents, fromSavingsCents: 0, outsideCents: 0 });
 
 function billNeed(bill: Bill, funds: Fund[], dues: number): Need {
-  const amount = amountDue(bill) * dues;
+  const amount = owedFor(bill, dues);
   const saved = funds.find((f) => f.billId === bill.id)?.balanceCents ?? 0;
   const fromSavingsCents = Math.min(saved, amount);
   const rest = amount - fromSavingsCents;

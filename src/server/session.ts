@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  allocate, assertDate, cardDueAfterPayment, assertMonth, addMonths, effectivePlan, formatMoney, monthOf, recordBillPayment, recordContribution, recordOneOff,
+  allocate, assertDate, cardDueAfterPayment, assertMonth, addMonths, dateInMonth, duesInSession, effectivePlan, isPausedOn, formatMoney, monthOf, recordBillPayment, recordContribution, recordOneOff,
   sessionMoney, sessionPlanFrom, sum,
 } from '../money/index.ts';
 import type { Cents, Fund, Household, ISODate, Month, Outcome, PlanSettings, SessionItem, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
@@ -12,7 +12,7 @@ import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
 /** What is needed to take one payment back exactly. */
-type Before = { nextDue: ISODate | null; owedCents: Cents | null; contributedThrough: Month | null; cardCents: Cents | null; statementCents?: Cents | null };
+type Before = { nextDue: ISODate | null; owedCents: Cents | null; contributedThrough: Month | null; cardCents: Cents | null; statementCents?: Cents | null; partPaidCents?: Cents };
 /** Saved after every step, so a session can stop and carry on later. */
 type Progress = {
   payerId: string;
@@ -25,6 +25,8 @@ type Progress = {
   transfers: Record<string, 'done' | 'skipped'>;
   otherSpentCents: Cents;
   before: Record<string, Before>;
+  /** Bills where the last payment left some still owed. Missing in sessions begun before 0.16. */
+  part?: string[];
   /** Kept for the printed report. */
   finished?: FinishedMonth;
 };
@@ -38,6 +40,8 @@ export type SessionState = {
   planId: string | null;
   livingCents: Cents;
   leftCents: Cents;
+  /** Unpaid bills that no money is kept for. They come before extra card payments. */
+  heldBackCents: Cents;
   /** Nothing is recorded yet, so the plan can still change or the session can be dropped. */
   canChangePlan: boolean;
 };
@@ -55,12 +59,20 @@ function active(db: Db): SessionRow {
 const saveProgress = (db: Db, row: SessionRow) => db.prepare('UPDATE sessions SET progress = ? WHERE id = ?').run(JSON.stringify(row.progress), row.id);
 
 type PaidRow = { bill_id: string | null; card_id: string | null; amount_cents: number; from_fund_cents: number; source: string };
+const billDayOf = (db: Db) => Number(getSetting(db, 'billDay') ?? 1);
 function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRecord[]) {
+  const billDay = billDayOf(db);
+  const stillDue = (id: string) => bills.some((b) => b.id === id && duesInSession(b, row.month, billDay).length > 0);
   const outcomes: Record<string, Outcome> = {};
   const reasons: Record<string, string> = {};
   const keyOf = (r: { bill_id: string | null; card_id: string | null }) => (r.bill_id ? `bill:${r.bill_id}` : `card:${r.card_id}`);
   for (const p of db.prepare('SELECT * FROM payments WHERE session_id = ?').all(row.id) as PaidRow[]) {
-    outcomes[keyOf(p)] = { status: 'paid', paidCents: p.amount_cents, fromCheckingCents: p.source === 'other' ? 0 : p.amount_cents - p.from_fund_cents };
+    const key = keyOf(p);
+    const { paidCents, fromCheckingCents } = outcomes[key] ?? { paidCents: 0, fromCheckingCents: 0 };
+    outcomes[key] = {
+      status: p.bill_id && row.progress.part?.includes(key) && stillDue(p.bill_id) ? 'part' : 'paid',
+      paidCents: paidCents + p.amount_cents, fromCheckingCents: fromCheckingCents + (p.source === 'other' ? 0 : p.amount_cents - p.from_fund_cents),
+    };
   }
   for (const s of db.prepare('SELECT * FROM skips WHERE session_id = ?').all(row.id) as Array<PaidRow & { reason: string }>) {
     outcomes[keyOf(s)] = { status: 'skipped', paidCents: 0, fromCheckingCents: 0 };
@@ -69,7 +81,10 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
   for (const item of row.progress.plan?.items ?? []) {
     if (outcomes[item.key]) continue;
     const now = item.kind === 'bill' ? bills.find((b) => b.id === item.refId) : cards.find((c) => c.id === item.refId);
-    const dropped = !now || now.endDate !== null || (now.notPaying && now.notPaying.mode !== 'part');
+    // A pause drops an item only while it hides what is due. One that has ended, or ends before the due date, does not.
+    const paused = now?.notPaying?.mode === 'paused'
+      && (item.kind === 'bill' ? !stillDue(item.refId) : isPausedOn(now.notPaying, dateInMonth(row.month, billDay)));
+    const dropped = !now || now.endDate !== null || now.notPaying?.mode === 'none' || paused;
     outcomes[item.key] = { status: dropped ? 'notPaying' : 'pending', paidCents: 0, fromCheckingCents: 0 };
   }
   return { outcomes, reasons };
@@ -87,13 +102,13 @@ export function readSession(db: Db, bills: BillRecord[], cards: CardRecord[], ac
     id: row.id, month: row.month, startedBy: row.startedBy, payer, step: p.step, checkingCents: p.checkingCents, addedCents: p.addedCents,
     planId: p.planId, canChangePlan: nothingRecorded(db, row),
   };
-  if (!plan) return { ...base, items: null, transfers: [], livingCents: 0, leftCents: 0 };
+  if (!plan) return { ...base, items: null, transfers: [], livingCents: 0, leftCents: 0, heldBackCents: 0 };
   const { outcomes, reasons } = outcomesOf(db, row, bills, cards);
-  const { leftCents, suggested } = sessionMoney({
+  const { leftCents, heldBackCents, suggested } = sessionMoney({
     plan, outcomes, cards, otherSpentCents: p.otherSpentCents, transfersSkipped: Object.keys(p.transfers).filter((a) => p.transfers[a] === 'skipped'),
   });
   return {
-    ...base, leftCents, livingCents: plan.livingCents,
+    ...base, leftCents, heldBackCents, livingCents: plan.livingCents,
     items: plan.items.map((i) => ({ ...i, ...outcomes[i.key]!, reason: reasons[i.key] ?? null, suggestedCents: suggested[i.key] ?? i.plannedCents })),
     transfers: plan.transfers.map((t) => ({ ...t, accountName: accounts.find((a) => a.id === t.accountId)?.name ?? '', status: p.transfers[t.accountId] ?? 'pending' })),
   };
@@ -179,7 +194,7 @@ export function agreePlan(db: Db, me: Person, input: AgreeInput): void {
   const plan = readPlans(db).find((p) => p.id === input.planId);
   if (!plan) throw new UserError('That plan was not found', 404);
   const settings = orUserError(() => effectivePlan(plan.settings, input.overrides));
-  const billDay = Number(getSetting(db, 'billDay') ?? 1);
+  const billDay = billDayOf(db);
   const bills = readBills(db);
   const cards = readCards(db).filter((c) => c.endDate === null);
   const funds = readFunds(db);
@@ -217,6 +232,8 @@ export type PayInput = {
   id: string; key: string; amountCents: Cents; paidOn: ISODate; payerId: string; confirmation: string | null; duesCovered: number;
   /** Why the amount was far from the usual one. */
   note?: string | null;
+  /** For a bill: less than the bill was paid, and the rest is still owed. */
+  restOwed?: boolean;
 };
 /** Records a bill or card payment, inside the open session if it is on its list, otherwise on its own. */
 export function pay(db: Db, me: Person, input: PayInput): void {
@@ -241,6 +258,7 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   let before: Before;
   let fromChecking = input.amountCents;
   let label: string;
+  let restIsOwed = false;
 
   if (kind === 'card') {
     const card = cards.find((c) => c.id === id);
@@ -256,7 +274,7 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     label = bill.name;
     const funds = readFunds(db);
     const fund = funds.find((f) => f.billId === id);
-    before = { nextDue: bill.nextDue, owedCents: bill.balanceCents, contributedThrough: fund?.contributedThrough ?? null, cardCents: null };
+    before = { nextDue: bill.nextDue, owedCents: bill.balanceCents, contributedThrough: fund?.contributedThrough ?? null, cardCents: null, partPaidCents: bill.partPaidCents };
     if (bill.nextDue === null && bill.balanceCents !== null) {
       // A debt with no due date: any payment just lowers what is owed.
       insert({ billId: id, label, due: null, fromFund: 0, fundId: null, source: bill.paidFrom === 'other' ? 'other' : 'checking' });
@@ -264,20 +282,26 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     } else {
       const home: Household = { bills, funds, payments: [], sessions: row ? [{ id: row.id, month: row.month, status: 'active', startedBy: '' }] : [] };
       const { household, payment } = orUserError(() => recordBillPayment(home, {
-        paymentId: input.id, billId: id, sessionId, amountCents: input.amountCents, paidOn: input.paidOn, paidBy: payer.id, duesCovered: input.duesCovered,
+        paymentId: input.id, billId: id, sessionId, amountCents: input.amountCents, paidOn: input.paidOn, paidBy: payer.id, duesCovered: input.duesCovered, restOwed: input.restOwed,
       }));
       const source = bill.paidFrom === 'other' ? 'other' : payment.fromFundCents > 0 && payment.fromFundCents === input.amountCents ? 'savings' : 'checking';
       insert({ billId: id, label, due: bill.nextDue, fromFund: payment.fromFundCents, fundId: payment.fundId, source });
       moveFundMoney(db, funds, household.funds, `Paid "${label}"`, me, { sessionId, paymentId: input.id });
-      db.prepare('UPDATE bills SET next_due = ? WHERE id = ?').run(household.bills.find((b) => b.id === id)!.nextDue, id);
+      const after = household.bills.find((b) => b.id === id)!;
+      db.prepare('UPDATE bills SET next_due = ?, part_paid_cents = ? WHERE id = ?').run(after.nextDue, after.partPaidCents, id);
+      restIsOwed = input.restOwed === true;
       fromChecking = source === 'other' ? 0 : input.amountCents - payment.fromFundCents;
     }
     if (bill.balanceCents !== null) db.prepare('UPDATE bills SET balance_cents = ? WHERE id = ?').run(Math.max(0, bill.balanceCents - input.amountCents), id);
   }
-  if (row && item) row.progress.before[item.key] = before;
+  if (row && item) {
+    // Taking it back undoes every part, so only what it was like before the first one matters.
+    row.progress.before[item.key] ??= before;
+    row.progress.part = [...(row.progress.part ?? []).filter((k) => k !== item.key), ...(restIsOwed ? [item.key] : [])];
+  }
   else if (row?.progress.plan) row.progress.otherSpentCents += fromChecking;
   if (row) saveProgress(db, row);
-  audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}${input.note ? `. Not the usual amount: ${input.note}` : ''}`);
+  audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}${restIsOwed ? ', with the rest still owed' : ''}${input.note ? `. Not the usual amount: ${input.note}` : ''}`);
 }
 
 export function skip(db: Db, me: Person, key: string, reason: string): void {
@@ -290,15 +314,15 @@ export function skip(db: Db, me: Person, key: string, reason: string): void {
   audit(db, me, 'skipped', `Skipped "${item.label}" this month: ${reason}`);
 }
 
-/** Takes back a payment or a skip in the open session, and puts everything as it was. */
+/** Takes back every payment for an item, or a skip, in the open session, and puts everything as it was. */
 export function undo(db: Db, me: Person, key: string): void {
   const row = active(db);
   const item = row.progress.plan?.items.find((i) => i.key === key);
   if (!item) throw new UserError('That item is not in this session', 404);
   const skipped = db.prepare('DELETE FROM skips WHERE session_id = ? AND (bill_id = ? OR card_id = ?)').run(row.id, item.refId, item.refId);
-  const payment = db.prepare('SELECT * FROM payments WHERE session_id = ? AND (bill_id = ? OR card_id = ?)').get(row.id, item.refId, item.refId) as
-    (PaidRow & { id: string; fund_id: string | null }) | undefined;
-  if (!payment) {
+  const payments = db.prepare('SELECT * FROM payments WHERE session_id = ? AND (bill_id = ? OR card_id = ?)').all(row.id, item.refId, item.refId) as
+    Array<PaidRow & { id: string; fund_id: string | null }>;
+  if (payments.length === 0) {
     if (skipped.changes === 0) throw new UserError('There is nothing to take back', 409);
     audit(db, me, 'undone', `Took back skipping "${item.label}"`);
     return;
@@ -308,17 +332,18 @@ export function undo(db: Db, me: Person, key: string): void {
     // A payment recorded before 0.10 did not note the due date, so it is left as it is.
     db.prepare('UPDATE cards SET balance_cents = ?, statement_cents = ?, next_due = coalesce(?, next_due) WHERE id = ?').run(before.cardCents, before.statementCents ?? null, before.nextDue, item.refId);
   } else {
-    db.prepare('UPDATE bills SET next_due = ?, balance_cents = ? WHERE id = ?').run(before.nextDue, before.owedCents, item.refId);
+    db.prepare('UPDATE bills SET next_due = ?, balance_cents = ?, part_paid_cents = ? WHERE id = ?').run(before.nextDue, before.owedCents, before.partPaidCents ?? 0, item.refId);
     const funds = readFunds(db);
-    const after = funds.map((f): Fund => (f.id === payment.fund_id
-      ? { ...f, balanceCents: f.balanceCents + payment.from_fund_cents, contributedThrough: before.contributedThrough } : f));
-    db.prepare('UPDATE fund_movements SET payment_id = NULL WHERE payment_id = ?').run(payment.id);
+    const after = funds.map((f): Fund => (payments.some((p) => p.fund_id === f.id)
+      ? { ...f, balanceCents: f.balanceCents + sum(payments.map((p) => p.from_fund_cents)), contributedThrough: before.contributedThrough } : f));
+    for (const p of payments) db.prepare('UPDATE fund_movements SET payment_id = NULL WHERE payment_id = ?').run(p.id);
     moveFundMoney(db, funds, after, `Took back the payment for "${item.label}"`, me, { sessionId: row.id });
   }
-  db.prepare('DELETE FROM payments WHERE id = ?').run(payment.id);
+  for (const p of payments) db.prepare('DELETE FROM payments WHERE id = ?').run(p.id);
   delete row.progress.before[key];
+  row.progress.part = row.progress.part?.filter((k) => k !== key);
   saveProgress(db, row);
-  audit(db, me, 'undone', `Took back the ${formatMoney(payment.amount_cents)} payment for "${item.label}"`);
+  audit(db, me, 'undone', `Took back the ${formatMoney(sum(payments.map((p) => p.amount_cents)))} payment for "${item.label}"`);
 }
 
 /** Records that the money for one account has been moved, or that it will not be this month. */
@@ -374,7 +399,7 @@ export function finishSession(db: Db, me: Person, skipRest: boolean): void {
   last.progress.finished = summarize(db, last);
   saveProgress(db, last);
   db.prepare("UPDATE sessions SET status = 'completed', completed_at = ? WHERE id = ?").run(new Date().toISOString(), row.id);
-  const paid = Object.values(outcomes).filter((o) => o.status === 'paid');
+  const paid = Object.values(outcomes).filter((o) => o.status === 'paid' || o.status === 'part');
   audit(db, me, 'session', `Finished the ${row.month} bill session: ${paid.length} paid, ${formatMoney(sum(paid.map((o) => o.paidCents)))} in all`);
 }
 

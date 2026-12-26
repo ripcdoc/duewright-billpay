@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { activeCardDue, activeDue, amountDue, cardMinimum, formatMoney } from '../../money/index.ts';
+import { activeCardDue, activeDue, amountDue, cardMinimum, formatMoney, owedFor } from '../../money/index.ts';
 import type { BillRecord, CardRecord } from '../../server/store.ts';
 import { branding } from '../branding.ts';
-import { Form, Notice, Screen, showDate, TextArea, useApp, useSave } from '../ui.tsx';
+import { Form, Notice, partPaid, Screen, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { describeChoice, often } from './Bills.tsx';
 import { NotReal, useTitle } from './Records.tsx';
 
@@ -73,8 +73,9 @@ export function Handover() {
           <h2>{title}</h2>
           <div className="rows">{list.map((b) => {
             const due = activeDue(b);
-            return <Entry key={b.id} title={b.name} amount={formatMoney(due ? amountDue(b) : b.balanceCents ?? amountDue(b))} lines={[
+            return <Entry key={b.id} title={b.name} amount={formatMoney(due ? owedFor(b) : b.balanceCents ?? amountDue(b))} lines={[
               [due ? `${often(b)}, next due ${showDate(due)}` : 'A debt with no due date', due && b.balanceCents !== null && `${formatMoney(b.balanceCents)} still owed in all`].filter(Boolean).join('. '),
+              partPaid(b) && `${partPaid(b)}. The amount shown is the rest.`,
               b.autopay ? 'Paid by autopay. Check that it goes through.' : 'Paid by hand.',
               b.paidFrom === 'savings' ? 'Paid from savings.' : b.paidFrom === 'other' && 'Not paid from checking.', heldFor(b),
               b.consequence === 'shutoff' ? 'The service could be shut off if it is not paid.' : b.consequence === 'taxClaim' && 'Unpaid, it can lead to a claim on the home.',

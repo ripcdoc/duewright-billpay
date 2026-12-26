@@ -33,12 +33,13 @@ Have these ready:
 | **Savings and accounts** | Add checking first, then the account that holds money for big bills. Never enter a full account number. |
 | **Bills and debts** | Add each one, starting with heat, water and power. For a bill that comes every few months or once a year, tick **Save for it a little each month**. |
 | **Credit cards** | Add each card. The APR is needed for the payoff plan. Never enter a full card number. |
+| **Living money** | What an ordinary month of groceries, gas and everyday spending costs. Without it, everything left after the bills goes to your cards. |
 | **Reminders** | Choose how early to be reminded. |
 | **Add bills from a spreadsheet** | Quicker if you have many. Download the template, fill it in, and check it on screen before anything is saved. |
 
 Skip **Import from the old app**. It is for people who used an earlier program.
 
-Then open **More, Monthly plans** and choose **Normal**. Fill in what an ordinary month needs, such as **Living money to keep back** for groceries and gas.
+Then open **More, Monthly plans** and choose **Normal**. Fill in anything else an ordinary month needs, such as holiday or emergency money.
 
 ## Pay the bills once a month
 
@@ -49,7 +50,7 @@ For the real one, choose **Start for real**. Duewright then asks one thing at a 
 1. **Balances.** Enter what your bank and card sites show right now. For a card, the **statement balance** is the amount its site says to pay to avoid interest. If there is enough left over, Duewright pays all of it.
 2. **New bills.** Add anything that arrived in the mail. If you are not sure what something is, set it aside there to look into later.
 3. **The plan.** See where the money goes. If it is not enough, the exact amount is shown, with ways to cover it. Press **Use this plan and start paying** when it looks right.
-4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid. If it is far from the usual amount, Duewright asks you to check it before it is saved.
+4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid. If it is far from the usual amount, Duewright asks you to check it before it is saved. If you paid only part, say that the rest is still owed, and it stays on your list.
 5. **Saving.** Make one transfer at your bank for the big bills, then press **I've moved it**.
 6. **Finish the session.** You can then print a report or save it as a PDF.
 

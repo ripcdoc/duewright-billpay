@@ -3,7 +3,7 @@ import type { Cents } from './cents.ts';
 import { assertDate } from './dates.ts';
 import type { ISODate } from './dates.ts';
 import type { Bill, Fund, FundKind, Household, NotPaying, Payment } from './model.ts';
-import { activeDue, amountDue, dueAfter, rollForward } from './schedule.ts';
+import { activeDue, amountDue, dueAfter, owedFor, rollForward } from './schedule.ts';
 
 const find = <T extends { id: string }>(items: T[], id: string, what: string): T => {
   const item = items.find((i) => i.id === id);
@@ -20,6 +20,8 @@ export type BillPaymentInput = {
   amountCents: Cents;
   /** How many missed and current due dates this one payment covers. Usually 1. */
   duesCovered?: number;
+  /** The payment is less than the bill, and the rest is still owed. Without this, the dates covered are closed whatever was paid. */
+  restOwed?: boolean;
   paidOn: ISODate;
   paidBy: string;
 };
@@ -35,7 +37,20 @@ export function recordBillPayment(home: Household, input: BillPaymentInput) {
   if (due === null) throw new Error(`Nothing is due for ${bill.name}`);
   const covered = input.duesCovered ?? 1;
   let nextDue: ISODate | null = due;
-  for (let i = 0; i < covered && nextDue !== null; i++) nextDue = dueAfter(bill, nextDue);
+  let partPaidCents = 0;
+  if (input.restOwed) {
+    // Oldest date first. What does not fill a whole date stays noted against it.
+    const each = amountDue(bill);
+    let toward = each * covered - owedFor(bill, covered) + input.amountCents;
+    let filled = 0;
+    for (; filled < covered && nextDue !== null && toward >= each; filled++) {
+      nextDue = dueAfter(bill, nextDue);
+      toward -= each;
+    }
+    if (filled < covered && nextDue !== null) partPaidCents = toward;
+  } else {
+    for (let i = 0; i < covered && nextDue !== null; i++) nextDue = dueAfter(bill, nextDue);
+  }
 
   const fund = home.funds.find((f) => f.billId === bill.id);
   const fromFundCents = Math.min(fund?.balanceCents ?? 0, input.amountCents);
@@ -46,14 +61,14 @@ export function recordBillPayment(home: Household, input: BillPaymentInput) {
   };
   const household: Household = {
     ...home,
-    bills: replace(home.bills, { ...bill, nextDue }),
+    bills: replace(home.bills, { ...bill, nextDue, partPaidCents }),
     // Saving for the next due date starts at the next session, not in the one that just paid.
     funds: fund
       ? replace(home.funds, { ...fund, balanceCents: fund.balanceCents - fromFundCents, contributedThrough: session?.month ?? fund.contributedThrough })
       : home.funds,
     payments: [...home.payments, payment],
   };
-  return { household, payment, askToUpdateExpected: input.amountCents !== amountDue(bill) * covered };
+  return { household, payment, askToUpdateExpected: !input.restOwed && input.amountCents !== owedFor(bill, covered) };
 }
 
 /** Records a transfer into a bill's savings for this session. */
@@ -139,7 +154,7 @@ export function markPaidOutside(bill: Bill, upTo: ISODate): Bill {
   let due = activeDue(bill);
   if (due === null || due > upTo) throw new Error(`Nothing is due for ${bill.name} by then`);
   while (due !== null && due <= upTo) due = dueAfter(bill, due);
-  return { ...bill, nextDue: due };
+  return { ...bill, nextDue: due, partPaidCents: 0 };
 }
 
 /** Ends a bill and keeps its history. Money saved for it must be given somewhere to go. */
@@ -177,5 +192,6 @@ export function setNotPaying(bill: Bill, choice: NotPaying): Bill {
 /** Switches a bill back on. Due dates that passed meanwhile were a choice, so they are not overdue. */
 export function resumePaying(bill: Bill, today: ISODate): Bill {
   const skippedDates = bill.notPaying?.mode === 'none' || bill.notPaying?.mode === 'paused';
-  return { ...bill, notPaying: null, nextDue: skippedDates ? rollForward(bill, today) : bill.nextDue };
+  const nextDue = skippedDates ? rollForward(bill, today) : bill.nextDue;
+  return { ...bill, notPaying: null, nextDue, partPaidCents: nextDue === bill.nextDue ? bill.partPaidCents : 0 };
 }

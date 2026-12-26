@@ -4,7 +4,7 @@ import type { ISODate, Month } from './dates.ts';
 import type { Bill, Card, Fund } from './model.ts';
 import { extraCardOrder, extraForCards } from './plan.ts';
 import type { Allocation, CardOrder, PlanSettings } from './plan.ts';
-import { activeDue, amountDue, duesInSession } from './schedule.ts';
+import { activeDue, duesInSession, owedFor } from './schedule.ts';
 
 /** One thing to pay in a session. Fixed when the plan is agreed, so later changes cannot drop it. */
 export type SessionItem = {
@@ -66,11 +66,17 @@ export function sessionPlanFrom(
   };
 }
 
-export type Outcome = { status: 'pending' | 'skipped' | 'paid' | 'notPaying'; paidCents: Cents; fromCheckingCents: Cents };
+export type Outcome = {
+  /** 'part' is a bill with something paid and the rest still owed. */
+  status: 'pending' | 'skipped' | 'paid' | 'part' | 'notPaying';
+  paidCents: Cents;
+  fromCheckingCents: Cents;
+};
 
 /**
  * What is really left once real amounts replace estimates, and what to suggest for each card.
  * Money for a skipped bill stays reserved, because it is still owed. Below zero means the rest is not covered.
+ * What the month's money did not reach comes before extra card payments: first card minimums, then the unpaid bills.
  */
 export function sessionMoney(input: {
   plan: SessionPlan;
@@ -84,23 +90,38 @@ export function sessionMoney(input: {
   const outcome = (key: string): Outcome => outcomes[key] ?? { status: 'pending', paidCents: 0, fromCheckingCents: 0 };
   const used = sum(plan.items.map((i) => {
     const o = outcome(i.key);
+    if (o.status === 'part') return Math.max(o.fromCheckingCents, i.reservedCents);
     return o.status === 'paid' ? o.fromCheckingCents : o.status === 'notPaying' ? 0 : i.reservedCents;
   }));
   const setAside = sum(plan.transfers.filter((t) => !input.transfersSkipped.includes(t.accountId)).map((t) => t.totalCents));
   const leftCents = plan.moneyInCents - used - setAside - plan.livingCents - input.otherSpentCents;
 
   const extraPaid = sum(plan.items.filter((i) => i.kind === 'card' && outcome(i.key).status === 'paid')
-    .map((i) => Math.max(0, outcome(i.key).paidCents - i.reservedCents)));
-  const extra = Math.max(0, plan.extraCard.mode === 'rest' ? leftCents : Math.min(leftCents, plan.extraCard.cents - extraPaid));
+    .map((i) => Math.max(0, outcome(i.key).paidCents - i.plannedCents)));
   const pending = plan.items.filter((i) => i.kind === 'card' && outcome(i.key).status === 'pending');
-  const extras = extraForCards(pending.flatMap((i) => input.cards.find((c) => c.id === i.refId && !c.notPaying) ?? []), extra);
-  return { leftCents, suggested: Object.fromEntries(pending.map((i) => [i.key, i.reservedCents + (extras[i.refId] ?? 0)])) as Record<string, Cents> };
+  let free = Math.max(0, leftCents);
+  const topUps: Record<string, Cents> = {};
+  for (const i of pending) {
+    topUps[i.key] = Math.min(i.shortCents, free);
+    free -= topUps[i.key]!;
+  }
+  /** Still owed this month, with no money kept for it. */
+  const heldBackCents = sum(plan.items.map((i) => {
+    const o = outcome(i.key);
+    if (o.status === 'part') return Math.max(0, i.reservedCents + i.shortCents - Math.max(o.fromCheckingCents, i.reservedCents));
+    return o.status === 'skipped' || (o.status === 'pending' && i.kind === 'bill') ? i.shortCents : 0;
+  }));
+  free = Math.max(0, free - heldBackCents);
+  const extra = Math.max(0, plan.extraCard.mode === 'rest' ? free : Math.min(free, plan.extraCard.cents - extraPaid));
+  const extras = extraForCards(pending.flatMap((i) => input.cards.find((c) => c.id === i.refId && c.notPaying?.mode !== 'part') ?? []), extra);
+  const suggested: Record<string, Cents> = Object.fromEntries(pending.map((i) => [i.key, i.reservedCents + topUps[i.key]! + (extras[i.refId] ?? 0)]));
+  return { leftCents, heldBackCents, suggested };
 }
 
 /** What checking must still cover before the next deposit: bills already due, less what is saved for them. */
 export function stillOwed(bills: Bill[], funds: Fund[], through: Month, billDay: number): Cents {
   return sum(bills.map((b) => {
     if (b.paidFrom === 'other' || activeDue(b) === null) return 0;
-    return Math.max(0, amountDue(b) * duesInSession(b, through, billDay).length - (funds.find((f) => f.billId === b.id)?.balanceCents ?? 0));
+    return Math.max(0, owedFor(b, duesInSession(b, through, billDay).length) - (funds.find((f) => f.billId === b.id)?.balanceCents ?? 0));
   }));
 }

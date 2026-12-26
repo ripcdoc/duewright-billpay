@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { addMonths, allocate, differenceByStep, effectivePlan, formatMoney, parseMoney, projectTo, STEPS, sum } from '../../money/index.ts';
 import type { Allocation, PlanSettings, Step } from '../../money/index.ts';
 import { Icon } from '../icons.tsx';
+import { backTo } from '../nav.ts';
 import { asText, Bar, Field, Form, MoneyField, Notice, Problem, readAmounts, Row, Screen, Select, showMonth, useApp, useSave } from '../ui.tsx';
 
 const NAMES = { living: 'Living money', holiday: 'Holiday or special set-aside', unexpected: 'Unexpected expenses', emergency: 'Emergency fund', extra: 'Extra card payment' };
@@ -17,6 +19,16 @@ export function toSettings({ mode, ...texts }: Texts, fail: (m: string) => void)
     livingCents: a.living, holidayCents: a.holiday, unexpectedCents: a.unexpected, emergencyCents: a.emergency,
     extraCard: mode === 'rest' ? { mode } : { mode, cents: a.extra },
   };
+}
+
+/** Shown while a plan keeps nothing back for everyday spending, because the rest can then all go to the cards. */
+export function LivingNote({ settings, children }: { settings: PlanSettings | null; children?: ReactNode }) {
+  const { state } = useApp();
+  if (settings?.livingCents !== 0) return null;
+  const toCards = settings.extraCard.mode === 'rest' && state.cards.some((c) => c.endDate === null);
+  return (
+    <Notice><strong>No living money is kept back.</strong> Nothing is set aside for groceries, gas and everyday spending{toCards && ', so everything left after bills goes to your credit cards'}. {children}</Notice>
+  );
 }
 
 export function PlanFields({ texts, onChange }: { texts: Texts; onChange: (texts: Texts) => void }) {
@@ -57,14 +69,15 @@ export function PlanForm({ id, copyOf }: { id: string | null; copyOf: string | n
   const [texts, setTexts] = useState(() => toTexts(old?.settings
     ?? { livingCents: 0, holidayCents: 0, unexpectedCents: 0, emergencyCents: 0, extraCard: { mode: 'rest' } }));
   return (
-    <Screen title={id ? `Plan: ${old?.name ?? 'not found'}` : 'New plan'} back="/plans">
+    <Screen title={id ? `Plan: ${old?.name ?? 'not found'}` : 'New plan'} back={backTo('/plans')}>
       <Form busy={busy} error={error} action="Save this plan" onSubmit={() => {
         if (!name.trim()) return setError('Enter a name for this plan.');
         const settings = toSettings(texts, setError);
-        if (settings) void save(id ? 'PUT' : 'POST', id ? `/api/plans/${id}` : '/api/plans', { name, settings }, '/plans');
+        if (settings) void save(id ? 'PUT' : 'POST', id ? `/api/plans/${id}` : '/api/plans', { name, settings }, backTo('/plans'));
       }}>
         <Field label="Plan name" value={name} onValue={setName} />
         <PlanFields texts={texts} onChange={setTexts} />
+        <LivingNote settings={toSettings(texts, () => {})}>Enter what an ordinary month needs above.</LivingNote>
       </Form>
       {id && <a className="button" href={`#/plans/new/${id}`}>Make a copy</a>}
     </Screen>
@@ -167,6 +180,7 @@ export function MonthScreen() {
   const textsFor = (m: string) => toTexts(effectivePlan(planFor(saved(m)?.planId).settings, saved(m)?.overrides));
   const [planId, setPlanId] = useState(planFor(saved(first)?.planId).id);
   const [texts, setTexts] = useState(() => textsFor(first));
+  const [startsAtZero] = useState(() => parseMoney(texts.living) === 0);
   const [money, setMoney] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
@@ -191,7 +205,8 @@ export function MonthScreen() {
           <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])}
             onValue={(id) => { setPlanId(id); setTexts(toTexts(planFor(id).settings)); setIsSaved(false); }} />
           <MoneyField label="Money in checking on bill day" hint="Your best guess, after earlier payments have cleared. It is only used for this preview and is not saved." value={money} onValue={setMoney} />
-          <details>
+          <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
+          <details open={startsAtZero}>
             <summary>Change amounts for this month only</summary>
             <PlanFields texts={texts} onChange={(t) => { setTexts(t); setIsSaved(false); }} />
           </details>

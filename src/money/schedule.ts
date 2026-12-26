@@ -45,6 +45,10 @@ export function activeDue(bill: Bill): ISODate | null {
 export const amountDue = (bill: Bill): number =>
   bill.notPaying?.mode === 'part' ? bill.notPaying.partCents ?? 0 : bill.expectedCents;
 
+/** What is still owed for this many due dates, after any part payment. A part payment counts only toward the date it was made for. */
+export const owedFor = (bill: Bill, dues = 1): Cents =>
+  Math.max(0, amountDue(bill) * dues - (activeDue(bill) === bill.nextDue ? bill.partPaidCents : 0));
+
 /** How far an amount may be from the usual one before someone is asked to check it: 15%, and at least $10. */
 export const usualRoom = (usualCents: Cents): Cents => Math.max(10_00, Math.floor((usualCents * 15) / 100));
 /** True when an amount is far enough from the usual one to be a mistake. Nothing due, or no usual amount yet, is never unusual. */

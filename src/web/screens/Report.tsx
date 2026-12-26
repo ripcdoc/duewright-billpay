@@ -36,10 +36,12 @@ export function MonthReport({ month }: { month: string }) {
     const item = s?.items.find((i) => i.key === p.key);
     if (!item) return undefined;
     if (item.kind === 'card') return `minimum ${formatMoney(item.plannedCents)}`;
+    if (item.status === 'part' || payments.filter((x) => x.key === p.key).length > 1) return `part of ${formatMoney(item.plannedCents)}`;
     const apart = p.amountCents - item.plannedCents;
     return `estimate ${formatMoney(item.plannedCents)}${isUnusual(item.plannedCents, p.amountCents) ? `, ${formatMoney(Math.abs(apart))} ${apart > 0 ? 'more' : 'less'} than usual` : ''}`;
   };
   const having = (status: string) => s?.items.filter((i) => i.status === status) ?? [];
+  const paidFor = (key: string) => sum(payments.filter((p) => p.key === key).map((p) => p.amountCents));
   const moved = s?.transfers.filter((t) => t.done) ?? [];
   const notMoved = s?.transfers.filter((t) => !t.done) ?? [];
   return (
@@ -73,6 +75,13 @@ export function MonthReport({ month }: { month: string }) {
           </div>
         </Part>
       ))}
+      {having('part').length > 0 && (
+        <Part title="Paid in part">
+          <div className="rows">
+            {having('part').map((i) => <Line key={i.key} title={i.label} amount={formatMoney(i.plannedCents - paidFor(i.key))} detail={`Still owed · ${formatMoney(paidFor(i.key))} of ${formatMoney(i.plannedCents)} paid`} />)}
+          </div>
+        </Part>
+      )}
       {having('skipped').length + notMoved.length > 0 && (
         <Part title="Skipped">
           <div className="rows">
