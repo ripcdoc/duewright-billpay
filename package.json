@@ -18,7 +18,8 @@
     "start": "node dist/server/server/main.js",
     "reset-password": "node dist/server/server/reset-password.js",
     "send-test-email": "node dist/server/server/send-test-email.js",
-    "screenshots": "node scripts/screenshots.ts"
+    "screenshots": "node scripts/screenshots.ts",
+    "manual": "node scripts/manual.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duewright Billpay user manual</title>
+<!-- Turned into docs/duewright-user-manual.pdf by scripts/manual.ts. Pictures come from scripts/screenshots.ts. -->
+<style>
+  @font-face { font-family: Fraunces; font-weight: 700; src: url(../../public/fonts/fraunces-latin-700-normal.woff2); }
+  @font-face { font-family: Fraunces; font-weight: 300; src: url(../../public/fonts/fraunces-latin-300-normal.woff2); }
+  @page { size: letter; margin: 0.65in 0.8in 0.75in; @bottom-left { content: "Duewright Billpay user manual"; font: 8.5pt Inter, Arial, sans-serif; color: #6b5a70; } @bottom-right { content: counter(page); font: 9pt Inter, Arial, sans-serif; color: #4A2E4F; } }
+  @page :first { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+  :root { --plum: #4A2E4F; --gold: #EFAF45; --warm: #F9F5F0; --lilac: #EFE7F0; --line: #DDD2DF; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 11pt/1.45 Inter, Arial, sans-serif; color: #2b2230; }
+  h1, h2, h3 { color: var(--plum); line-height: 1.25; break-after: avoid; }
+  h1 { font-size: 23pt; margin: 0 0 12pt; padding-bottom: 6pt; border-bottom: 3pt solid var(--gold); }
+  h1 span { display: block; font-size: 10.5pt; font-weight: 600; color: #6b5a70; margin-bottom: 2pt; }
+  h2 { font-size: 15pt; margin: 15pt 0 5pt; }
+  h3 { font-size: 12pt; margin: 14pt 0 4pt; }
+  p { margin: 0 0 8pt; orphans: 3; widows: 3; }
+  ul, ol { margin: 0 0 10pt; padding-left: 20pt; }
+  li { margin-bottom: 4pt; break-inside: avoid; }
+  a { color: inherit; }
+  section { break-before: page; }
+  table { width: 100%; border-collapse: collapse; margin: 6pt 0 12pt; font-size: 10.25pt; line-height: 1.35; }
+  th { text-align: left; background: var(--lilac); color: var(--plum); }
+  th, td { padding: 4.5pt 8pt; border: 0.75pt solid var(--line); vertical-align: top; }
+  tr { break-inside: avoid; }
+  td:first-child { font-weight: 600; }
+  .side { display: grid; grid-template-columns: 1fr 1.8in; gap: 0.3in; break-inside: avoid; margin-bottom: 8pt; align-items: start; }
+  .side > div > :first-child { margin-top: 0; }
+  .shots { display: flex; gap: 0.25in; margin: 10pt 0 14pt; break-inside: avoid; }
+  .shots figure { width: 1.8in; }
+  figure { margin: 0; }
+  figure div { overflow: hidden; border: 1pt solid var(--line); border-radius: 9pt; height: calc(var(--h) * 0.92); }
+  figure img { display: block; width: 100%; }
+  figcaption { font-size: 9pt; line-height: 1.35; color: #5d4c62; margin-top: 4pt; }
+  .tip, .care { break-inside: avoid; border-radius: 6pt; padding: 8pt 12pt; margin: 10pt 0 12pt; }
+  .tip { background: var(--lilac); }
+  .care { background: #FDF0D9; border: 0.75pt solid var(--gold); }
+  .tip p:last-child, .care p:last-child { margin: 0; }
+  .cover { height: 11in; background: var(--warm); display: flex; flex-direction: column; align-items: center; text-align: center; padding: 1.15in 1in 0; break-after: page; border-bottom: 0.35in solid var(--plum); }
+  .cover .logo { width: 5.6in; }
+  .cover .dewey { width: 3.1in; margin: 0.55in 0 0.45in; }
+  .cover p { margin: 0 0 6pt; }
+  .cover .name { font-size: 30pt; font-weight: 700; color: var(--plum); line-height: 1.2; }
+  .cover .for { font-size: 13pt; }
+  .toc { list-style: none; padding: 0; font-size: 12pt; }
+  .toc li { border-bottom: 0.75pt solid var(--line); margin: 0; }
+  .toc a { display: flex; gap: 10pt; padding: 7.5pt 2pt; text-decoration: none; }
+  .toc b { width: 18pt; color: var(--plum); }
+  .toc i { margin-left: auto; font-style: normal; color: var(--plum); font-weight: 600; }
+  .checklist { list-style: none; padding: 0; font-size: 12pt; }
+  .checklist li { padding: 7pt 0 7pt 26pt; margin: 0; border-bottom: 0.75pt solid var(--line); position: relative; }
+  .checklist li::before { content: ""; position: absolute; left: 2pt; top: 9pt; width: 11pt; height: 11pt; border: 1.25pt solid var(--plum); border-radius: 2.5pt; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <img class="logo" src="../../assets/brand/logo/duewright-tagline.svg" alt="Duewright Billpay. You pay what's due. It sees what's coming.">
+  <img class="dewey" src="../../assets/brand/mascot/dewey-hoot.png" alt="Dewey Hoot, an owl in round glasses, a hat and a plum uniform, saluting.">
+  <p class="name">User manual</p>
+  <p class="for">For the people who pay the bills</p>
+  <p class="for">Version VERSION</p>
+</div>
+
+<div class="contents">
+  <h1>Contents</h1>
+  <ol class="toc"></ol>
+  <div class="tip"><p><strong>In a hurry?</strong> Read chapters 1 and 4. The last page is a checklist for each month that you can print by itself.</p></div>
+  <p>The names and amounts in the pictures are invented. The pictures show a phone. On a computer the menu is down the left side, and everything else works the same way.</p>
+</div>
+
+<section>
+  <h1>What Duewright does</h1>
+  <div class="side">
+    <div>
+      <p>Duewright helps you decide what to pay, and remembers what you paid. Once a month it walks you through your bills, one question at a time.</p>
+      <p><strong>It never moves money.</strong> You pay each bill yourself, on the company's own website or by phone. Then you tell Duewright what you paid. It also never asks for a bank login or a full account number.</p>
+      <h2>How it shares out your money</h2>
+      <p>Each month Duewright starts with what is in your checking account and works down this list. If the money runs out, it tells you exactly what is not covered.</p>
+      <ol>
+        <li>Bills that must be paid first, such as heat, water and power</li>
+        <li>Other required bills, and the minimum on each credit card</li>
+        <li>Saving ahead for big bills, such as car insurance</li>
+        <li>Flexible bills, such as a streaming service</li>
+        <li>Living money for groceries, gas and everyday spending</li>
+        <li>Holiday money, then unexpected expenses and the emergency fund</li>
+        <li>Extra payments on credit cards</li>
+      </ol>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/04-home.png" alt="The home screen"></div><figcaption>The home screen: your next session, what needs attention, and what is due.</figcaption></figure>
+  </div>
+  <h2>Words you will see</h2>
+  <table>
+    <tr><th>Word</th><th>What it means</th></tr>
+    <tr><td>Bill day</td><td>The day of the month you usually sit down to pay bills.</td></tr>
+    <tr><td>Session</td><td>The monthly walk through all your bills.</td></tr>
+    <tr><td>Saving ahead</td><td>Putting a little aside each month for a bill that comes only a few times a year.</td></tr>
+    <tr><td>Living money</td><td>What you keep for groceries, gas and everyday spending.</td></tr>
+    <tr><td>Plan</td><td>Your choice of how much living money, savings and extra card payments a month gets.</td></tr>
+    <tr><td>Left the account</td><td>The bank has really taken the payment out. Until then, Duewright keeps that money back so it is not spent twice.</td></tr>
+  </table>
+</section>
+
+<section>
+  <h1>Signing in and finding your way</h1>
+  <h2>Sign in</h2>
+  <ol>
+    <li>Open the web address you were given.</li>
+    <li>Type your name and password, then press <strong>Sign in</strong>.</li>
+    <li>If you turned on two-factor sign-in, type the six-digit code from your phone.</li>
+  </ol>
+  <p>You stay signed in on that device for 30 days. To sign out sooner, go to <strong>More, Settings</strong> and press <strong>Sign out</strong> at the bottom.</p>
+
+  <h2>Pick your own password</h2>
+  <p>If someone set up your account for you, change the password the first time you sign in.</p>
+  <ol>
+    <li>Go to <strong>More, Settings</strong>, and scroll down to <strong>People</strong>.</li>
+    <li>Open <strong>Change my password</strong>.</li>
+    <li>Type the password you have now, then a new one of at least 10 characters. Press <strong>Change it</strong>.</li>
+    <li>Save the new password in your password manager.</li>
+  </ol>
+
+  <div class="side">
+    <div>
+      <h2>Turn on two-factor sign-in</h2>
+      <p>This asks for a code from your phone as well as your password. Someone who learns your password still cannot get in.</p>
+      <ol>
+        <li>Go to <strong>More, Settings, Two-factor sign-in</strong> and press <strong>Set it up</strong>.</li>
+        <li>Add Duewright to your authenticator app. Scan the square code, or press <strong>The app is on this device</strong>.</li>
+        <li>Type the six-digit code and your password, then press <strong>Turn it on</strong>.</li>
+        <li><strong>Save the backup codes right away.</strong> They are shown only once. Each one signs you in one time if you lose your phone.</li>
+      </ol>
+    </div>
+    <figure style="--h:2.6in"><div><img src="SHOTS/phone/36-two-factor.png" alt="The two-factor sign-in screen"></div><figcaption>Two-factor sign-in.</figcaption></figure>
+  </div>
+
+  <h2>Put it on your phone like an app</h2>
+  <ul>
+    <li><strong>iPhone:</strong> open Duewright in Safari, tap the Share button, then <strong>Add to Home Screen</strong>.</li>
+    <li><strong>Android:</strong> open it in Chrome, tap the three dots, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+  </ul>
+
+  <h2>Where everything is</h2>
+  <div class="side">
+    <div>
+      <table>
+        <tr><th>Menu</th><th>What is there</th></tr>
+        <tr><td>Home</td><td>Start a session, what needs attention, what is due soon</td></tr>
+        <tr><td>Bills</td><td>Every bill and debt</td></tr>
+        <tr><td>Savings</td><td>Your accounts, and what the money in them is for</td></tr>
+        <tr><td>Cards</td><td>Credit cards, and how to pay them off</td></tr>
+        <tr><td>More</td><td>Plans, subscriptions, reminders, payments, history and settings</td></tr>
+      </table>
+      <p>The menu is hidden during a session, so you do not leave by accident. Tap the Duewright logo to go home. Your place is kept.</p>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/27-more.png" alt="The More screen"></div><figcaption>More holds everything you need less often.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>Setting up</h1>
+  <p>Allow 30 to 60 minutes. You can stop at any time. To come back, go to <strong>More, Settings, Setup steps</strong>.</p>
+  <div class="side">
+    <div>
+      <h2>Look around first, if you like</h2>
+      <p>On the welcome screen, press <strong>Look around with sample data</strong>. It fills Duewright with invented bills. When you are done, press <strong>Remove the sample data</strong>. That also removes anything you added while looking around.</p>
+      <h2>Have these ready</h2>
+      <ul>
+        <li>Each bill, with its usual amount and next due date</li>
+        <li>Each bank account, with its balance</li>
+        <li>Each credit card, with its balance, minimum payment, interest rate (APR) and due day</li>
+      </ul>
+    </div>
+    <figure style="--h:3.7in"><div><img src="SHOTS/phone/02-welcome.png" alt="The welcome screen"></div><figcaption>The welcome screen, before anything is added.</figcaption></figure>
+  </div>
+
+  <h2>Step 1. Bill day</h2>
+  <p>In <strong>More, Settings</strong>, enter the day of the month you usually pay bills. The day your income arrives is a good choice. Check the time zone, then press <strong>Save</strong>.</p>
+
+  <div class="side">
+    <div>
+      <h2>Step 2. Your accounts</h2>
+      <p>Go to <strong>Savings</strong> and press <strong>Add an account</strong>. Add your checking account first. Then add the account that will hold money for big bills.</p>
+      <table>
+        <tr><th>Choose this</th><th>For</th></tr>
+        <tr><td>Checking</td><td>The account you pay bills from</td></tr>
+        <tr><td>Saving for big bills</td><td>Money for bills like insurance and taxes</td></tr>
+        <tr><td>A vault or other savings</td><td>Holiday money, emergency money and other savings</td></tr>
+      </table>
+      <p>Leave <strong>This is an ABLE account</strong> empty unless you have one.</p>
+    </div>
+    <figure style="--h:3.65in"><div><img src="SHOTS/phone/28-add-an-account.png" alt="The form for adding an account"></div><figcaption>Adding an account. Only the last four digits, and only if you want them.</figcaption></figure>
+  </div>
+
+  <div class="side">
+    <div>
+      <h2>Step 3. Your bills</h2>
+      <p>Go to <strong>Bills</strong> and press <strong>Add a bill or debt</strong>. Start with heat, water and power.</p>
+      <ol>
+        <li>Type who it is from, and choose how often it comes.</li>
+        <li>Enter the next due date and the usual amount. If the amount changes, a good guess is fine. Leave <strong>This is an estimate</strong> ticked.</li>
+        <li>Choose how important it is.</li>
+        <li>If it does not come every month, tick <strong>Save for it a little each month</strong>.</li>
+        <li>Open <strong>More details</strong> to add the company's website and phone number, and to say if it is on autopay. Then paying is one tap later.</li>
+        <li>Press <strong>Save this bill</strong>.</li>
+      </ol>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/29-add-a-bill.png" alt="The form for adding a bill"></div><figcaption>Adding a bill.</figcaption></figure>
+  </div>
+  <table>
+    <tr><th>Importance</th><th>Use it for</th></tr>
+    <tr><td>Must be paid first</td><td>Heat, water, power, and anything you cannot live without</td></tr>
+    <tr><td>Required</td><td>Bills you have to pay, such as insurance, phone and loans</td></tr>
+    <tr><td>Flexible</td><td>Things you could skip or cancel, such as streaming</td></tr>
+  </table>
+  <div class="tip"><p><strong>Many bills?</strong> Go to <strong>More, Settings, Add bills from a spreadsheet</strong>. Download the template, fill in one bill on each row, save it as a CSV file and choose it there. You check everything on screen before it is saved.</p></div>
+
+  <div class="side">
+    <div>
+      <h2>Step 4. Your credit cards</h2>
+      <p>Go to <strong>Cards</strong> and press <strong>Add a card</strong>. Enter the balance, the minimum payment and the APR. All three are on your statement or the card's website.</p>
+      <p>Add the due day so Duewright can remind you. If you add the credit limit, it tells you when a card gets close to 30% of it, which can lower a credit score.</p>
+      <h2>Step 5. Your usual plan</h2>
+      <p>Go to <strong>More, Monthly plans</strong> and open <strong>Normal</strong>. The most important box is <strong>Living money to keep back</strong>. Enter what a normal month of groceries, gas and everyday spending costs you.</p>
+      <p>If you want to put money into an emergency fund or keep some for surprises, enter those amounts too. Then go to <strong>Savings</strong> and press <strong>Add emergency, unexpected or holiday money</strong>, so it has a place to go.</p>
+      <p>Press <strong>Save this plan</strong>. You can change it at any time, or change the amounts for one month only.</p>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/33-monthly-plan.png" alt="The Normal plan"></div><figcaption>The plan called Normal.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>Paying the bills each month</h1>
+  <p>Do this once a month, on or near your bill day. Have your bank's website open, and your mail beside you.</p>
+  <div class="side">
+    <div>
+      <div class="tip"><p><strong>The first time, practice.</strong> Press <strong>Practice first</strong>. It works like the real thing on a copy of your records, and nothing you do there counts. Press <strong>Stop practicing</strong> to go back.</p></div>
+      <h2>Start</h2>
+      <ol>
+        <li>On the home screen, press the button that starts the session.</li>
+        <li>Check the month and who is paying.</li>
+        <li>Press <strong>Start for real</strong>.</li>
+      </ol>
+      <p>It saves after every step. If you need to stop, close it. Later, press <strong>Carry on with</strong> on the home screen, even on another device.</p>
+    </div>
+    <figure style="--h:3.3in"><div><img src="SHOTS/phone/08-session-start.png" alt="Starting a session"></div><figcaption>Starting a session.</figcaption></figure>
+  </div>
+
+  <h2>1. Enter your balances</h2>
+  <p>Duewright asks for one thing at a time. Look at each bank or card website and type what it shows <strong>right now</strong>.</p>
+  <ul>
+    <li><strong>Checking.</strong> If your bank lets you overdraw, leave that extra out.</li>
+    <li><strong>Payments that have left your account.</strong> From the second month on, tick the ones your bank's list shows as taken out. Anything you leave unticked is kept back.</li>
+    <li><strong>Each credit card.</strong> Enter the balance and the minimum. The <strong>statement balance</strong> is the amount the card's site says to pay to avoid interest. If there is enough left over, Duewright plans to pay all of it.</li>
+    <li><strong>Each savings account.</strong> Enter the balance, and check that the parts add up to it.</li>
+  </ul>
+  <div class="shots">
+    <figure style="--h:2.55in"><div><img src="SHOTS/phone/09-session-checking.png" alt="The checking question"></div><figcaption>What is in checking.</figcaption></figure>
+    <figure style="--h:2.55in"><div><img src="SHOTS/phone/10-session-card.png" alt="A card question"></div><figcaption>What each card shows.</figcaption></figure>
+    <figure style="--h:2.55in"><div><img src="SHOTS/phone/11-session-savings.png" alt="A savings question"></div><figcaption>What the savings are for.</figcaption></figure>
+  </div>
+
+  <div class="side">
+    <div>
+      <h2>2. Add anything new</h2>
+      <p>Go through your mail and email. Press <strong>Add a bill</strong> for anything new.</p>
+      <ul>
+        <li>If you are not sure what something is, open <strong>Not sure about something?</strong> and write it down. It stays on your home screen until you deal with it.</li>
+        <li>If you already paid something, press <strong>Something was already paid</strong>.</li>
+      </ul>
+      <p>Then press <strong>That's everything</strong>.</p>
+    </div>
+    <figure style="--h:3.05in"><div><img src="SHOTS/phone/12-session-new-bills.png" alt="The question about new bills"></div><figcaption>New or unexpected bills.</figcaption></figure>
+  </div>
+
+  <div class="side">
+    <div>
+      <h2>3. Look at the plan</h2>
+      <p>Choose a plan, usually <strong>Normal</strong>. The top of the screen tells you whether everything is covered. Below that is where every dollar goes.</p>
+      <ul>
+        <li>For a month that is different, open <strong>Change amounts for this month only</strong>.</li>
+        <li>If Duewright says an amount looks out of date, tap the bill to correct it.</li>
+        <li>If the money does not cover everything, see chapter 5.</li>
+      </ul>
+      <p>When it looks right, press <strong>Use this plan and start paying</strong>.</p>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/14-session-plan-result.png" alt="The plan for a month"></div><figcaption>The answer is at the top, with the details below.</figcaption></figure>
+  </div>
+
+  <h2>4. Pay each bill</h2>
+  <p>Bills come up one at a time.</p>
+  <ol>
+    <li>Press <strong>Pay on their website</strong>, or call the number shown. Pay the amount the company really asks for.</li>
+    <li>Come back to Duewright and press <strong>Yes, it went through</strong>. If you paid another way, press <strong>I've paid it</strong>.</li>
+    <li>Enter what you really paid, and the confirmation number if you have one. Press <strong>Save this payment</strong>.</li>
+    <li>If the amount was different from what was expected, Duewright asks whether to expect the new amount from now on.</li>
+  </ol>
+  <div class="shots">
+    <figure style="--h:3.5in"><div><img src="SHOTS/phone/15-pay-a-bill.png" alt="Paying a bill"></div><figcaption>Pay at the company's own site.</figcaption></figure>
+    <figure style="--h:3.5in"><div><img src="SHOTS/phone/17-record-the-payment.png" alt="Recording a payment"></div><figcaption>Record what you really paid.</figcaption></figure>
+    <figure style="--h:3.5in"><div><img src="SHOTS/phone/18-update-the-amount.png" alt="Updating the usual amount"></div><figcaption>Keep the usual amount up to date.</figcaption></figure>
+  </div>
+  <ul>
+    <li><strong>A bill on autopay:</strong> check that the payment went through, then record it.</li>
+    <li><strong>A big bill you saved for:</strong> Duewright tells you how much of it to pay from savings.</li>
+    <li><strong>Not paying one now:</strong> open <strong>Not paying it now</strong>, give a short reason and press <strong>Skip it this month</strong>. It stays owed, and its money is kept for it.</li>
+    <li><strong>Made a mistake:</strong> open <strong>This month's list</strong> and press <strong>Take this back</strong>.</li>
+  </ul>
+  <div class="care"><p><strong>If an amount is far from the usual one, Duewright stops and asks.</strong> Look for a typing mistake first. If the company really charged that much, find out why before you pay. Then write the reason and save it.</p></div>
+
+  <div class="side">
+    <div>
+      <h2>5. Move your savings</h2>
+      <p>Duewright adds up everything that should go into each savings account. You make <strong>one transfer</strong> at your bank, then press <strong>I've moved it</strong>.</p>
+      <p>If you cannot do it this month, open <strong>Not this month</strong>. Later months will ask for more, so the big bills are still covered.</p>
+      <h2>6. Finish</h2>
+      <p>Check the summary and press <strong>Finish the session</strong>. You can then print a report for the month, or save it as a PDF.</p>
+    </div>
+    <figure style="--h:2.75in"><div><img src="SHOTS/phone/19-one-transfer.png" alt="Moving savings"></div><figcaption>One transfer for all the big bills.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>When there is not enough money</h1>
+  <div class="side">
+    <div>
+      <p>If the month does not cover everything, the plan shows <strong>Short by</strong> and the exact amount. Nothing is skipped for you. You decide, and these are the ways:</p>
+      <ul>
+        <li><strong>Use a tighter plan.</strong> Choose <strong>Tight Month</strong> under <strong>Which plan?</strong>. Fill in its amounts under <strong>More, Monthly plans</strong> before you need it.</li>
+        <li><strong>Save less for a big bill this month.</strong> Duewright shows what that adds to later months.</li>
+        <li><strong>Use emergency money.</strong> Enter the amount under <strong>Move from the emergency fund</strong>, then move it to checking at your bank.</li>
+        <li><strong>Pay part of something, or do not pay it.</strong> See below.</li>
+      </ul>
+      <p>To go on with a month that is short, tick <strong>I've seen what is short, and want to go on</strong>.</p>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/26-short-month.png" alt="A month that is short"></div><figcaption>The amount that is missing, and ways to cover it.</figcaption></figure>
+  </div>
+  <h2>Choosing not to pay something</h2>
+  <p>Go to <strong>Bills</strong> and tap <strong>Mark some as Not paying</strong>. Tick the bills or cards, then choose one:</p>
+  <table>
+    <tr><th>Choice</th><th>What happens</th></tr>
+    <tr><td>Not paying it at all</td><td>It leaves your totals and reminders, and moves to a quiet list.</td></tr>
+    <tr><td>Paying only part</td><td>You say how much you will pay each time.</td></tr>
+    <tr><td>Paused until a date</td><td>It comes back by itself on that date.</td></tr>
+  </table>
+  <p>Nothing is forgotten. To switch one back on, open it and press <strong>Switch it back on</strong>.</p>
+  <div class="care"><p><strong>Think twice about heat, water, power and property tax.</strong> A service can be shut off, and unpaid property tax can lead to a claim on a home. Call the company first. Many will agree to smaller payments.</p></div>
+</section>
+
+<section>
+  <h1>Between sessions</h1>
+  <div class="side">
+    <div>
+      <h2>Something came up</h2>
+      <p>Use this for a surprise, such as a car repair.</p>
+      <ol>
+        <li>On the home screen, press <strong>Something came up</strong>. Enter what it is, how much, and when it is due.</li>
+        <li>If it can wait, press <strong>Yes, add it to the next session</strong>.</li>
+        <li>If not, press <strong>No, pay it now</strong>. Enter what is in checking, and choose where the money comes from. Duewright shows what each choice leaves.</li>
+        <li>Pay it, then press <strong>Record it as paid</strong>.</li>
+      </ol>
+    </div>
+    <figure style="--h:3.9in"><div><img src="SHOTS/phone/23-where-the-money-comes-from.png" alt="Choosing where the money comes from"></div><figcaption>What each choice leaves you with.</figcaption></figure>
+  </div>
+  <h2>Pay one bill on another day</h2>
+  <p>Open the bill or card and press <strong>Pay or record a payment</strong>. It works as it does in a session.</p>
+  <h2>Something was paid without Duewright</h2>
+  <p>If a bill shows as overdue but you already paid it, tap <strong>Catch up</strong> on the home screen and say it was paid. You do not need to enter old months.</p>
+  <h2>See how a month would work out</h2>
+  <p>Go to <strong>More, Plan a month</strong>. Choose a month up to a year ahead, and guess what will be in checking. You see where the money would go. The guess is not saved.</p>
+  <div class="side">
+    <div>
+      <h2>Reminders and yearly jobs</h2>
+      <p>What needs attention shows on the home screen when you open Duewright. The full list is under <strong>More, Reminders and yearly jobs</strong>. Press <strong>Remind me in 3 days</strong> to put one off.</p>
+      <p>Monthly bills start to show 7 days ahead. Other bills show 60, 30 and 7 days ahead. You can change this for any bill.</p>
+      <p><strong>Yearly jobs</strong> are things to do that are not bills, such as sending in a form. <strong>Things to look into</strong> is the place for a letter you are not sure about.</p>
+    </div>
+    <figure style="--h:3.3in"><div><img src="SHOTS/phone/07-reminders.png" alt="Reminders"></div><figcaption>Reminders and yearly jobs.</figcaption></figure>
+  </div>
+  <h2>When a bill goes up</h2>
+  <p>Duewright tells you when a bill costs more than it used to, and by how much. Tap <strong>See what was paid</strong> to compare. Then call the company, or press <strong>OK, I've seen it</strong>.</p>
+  <h2>When a bill ends</h2>
+  <p>Open it and press <strong>Retire this bill</strong>. Its history is kept. If money was saved for it, you choose where that goes. If you still owe it, use <strong>Mark as Not paying</strong> instead.</p>
+</section>
+
+<section>
+  <h1>Savings</h1>
+  <div class="side">
+    <div>
+      <p>The <strong>Savings</strong> screen shows each account, and what every dollar in it is for. One bank account can hold money for several things.</p>
+      <h2>How saving ahead works</h2>
+      <p>Say car insurance is $540 every six months. Instead of finding $540 at once, you set some aside each month. Duewright works out how much is needed so the money is ready in time. When the bill arrives, it tells you to pay it from savings.</p>
+      <h2>Fix a balance</h2>
+      <p>If you moved money or earned interest, press <strong>Enter the real balance</strong>. Type what the bank shows, then change the parts until they add up to it.</p>
+      <h2>Change banks, or remove an account</h2>
+      <ol>
+        <li>Add the new account first.</li>
+        <li>On the old one, tap <strong>Edit this account</strong>, then <strong>Close this account</strong>.</li>
+        <li>Say where the money went, and check the new balance.</li>
+      </ol>
+      <p>Duewright keeps the history and does not touch your bank. You can open a closed account again from the bottom of the <strong>Savings</strong> screen. An account cannot be closed during a session.</p>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/06-savings.png" alt="The Savings screen"></div><figcaption>One account, with money for two bills.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>Paying off credit cards</h1>
+  <div class="side">
+    <div>
+      <p>Go to <strong>Cards</strong>, then <strong>Pay off my cards</strong>. It shows when you will be done, and what the interest will cost.</p>
+      <ol>
+        <li>Type an amount in <strong>Extra to pay each month</strong>. Try a few. Nothing is saved.</li>
+        <li>With more than one card, choose which card gets the extra money.</li>
+        <li>To make it happen, open <strong>Normal</strong> under <strong>More, Monthly plans</strong> and set <strong>Extra card payment</strong>.</li>
+      </ol>
+      <table>
+        <tr><th>Order</th><th>Good because</th></tr>
+        <tr><td>Highest APR first</td><td>It usually costs the least in interest</td></tr>
+        <tr><td>Smallest balance first</td><td>You finish a card sooner, which can help you keep going</td></tr>
+      </table>
+      <p>Press <strong>Measure my progress from today</strong> to see later how far you have come.</p>
+    </div>
+    <figure style="--h:4in"><div><img src="SHOTS/phone/32-pay-off-my-cards.png" alt="The payoff screen"></div><figcaption>What $50 more each month would do.</figcaption></figure>
+  </div>
+  <div class="tip"><p>The dates and interest are estimates. They assume you buy nothing new on the cards and the interest rate stays the same. Duewright is not financial advice.</p></div>
+</section>
+
+<section>
+  <h1>Looking back</h1>
+  <div class="side">
+    <div>
+      <h2>Find a payment</h2>
+      <p>Go to <strong>More, Payments</strong> and type a name, an amount or a confirmation number. To search between two dates, or to save the list as a spreadsheet, open <strong>Choose dates or save a spreadsheet</strong>.</p>
+      <h2>Reports</h2>
+      <table>
+        <tr><th>To see</th><th>Go to</th></tr>
+        <tr><td>One month</td><td><strong>Payments</strong>, open the month, then <strong>Report to print</strong></td></tr>
+        <tr><td>A whole year, for taxes or records</td><td><strong>Payments, Year report</strong></td></tr>
+        <tr><td>Whether you spend or owe less</td><td><strong>Payments, Compare months</strong></td></tr>
+        <tr><td>One bill, month by month</td><td>Open the bill, then <strong>What was paid each month</strong></td></tr>
+        <tr><td>Who changed what</td><td><strong>More, History</strong></td></tr>
+      </table>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/24-payments.png" alt="The Payments screen"></div><figcaption>Every payment, newest first.</figcaption></figure>
+  </div>
+  <div class="side">
+    <div>
+      <h2>Subscriptions</h2>
+      <p>Go to <strong>More, Subscriptions</strong>. The first time, tick the bills you could cancel, such as streaming, an app or a club. You then see what each one costs in a whole year.</p>
+      <p>When you cancel one with the company, open it here and press <strong>Retire this bill</strong>.</p>
+    </div>
+    <figure style="--h:2.7in"><div><img src="SHOTS/phone/34-subscriptions.png" alt="Subscriptions"></div><figcaption>What they cost in a year.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>If something happens to you</h1>
+  <div class="side">
+    <div>
+      <p>Someone else may have to take over your bills one day. Duewright can print a page that tells them what to pay, when, and where the money is.</p>
+      <ol>
+        <li>Go to <strong>More, If something happens to me</strong>.</li>
+        <li>Open <strong>Add a note for them</strong>. Say who to call first, and where your important papers are. <strong>Never write a password there.</strong></li>
+        <li>Press <strong>Print or save as PDF</strong>.</li>
+        <li>Keep it with your important papers, and tell someone you trust where it is.</li>
+      </ol>
+      <p>Print it again when things change, at least once a year.</p>
+      <div class="care"><p>The page lists your bills and balances, so keep it somewhere private. It has no passwords and no full account numbers.</p></div>
+    </div>
+    <figure style="--h:4.21in"><div><img src="SHOTS/phone/37-if-something-happens.png" alt="If something happens to me"></div><figcaption>A page for the person who takes over.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>Settings and updates</h1>
+  <h2>Share it with someone</h2>
+  <p>If two of you pay the bills, give the other person their own sign-in. Go to <strong>More, Settings, People</strong> and open <strong>Add an account for the other person</strong>. You both see and change the same records.</p>
+  <h2>Due dates in your calendar</h2>
+  <p>Go to <strong>More, Settings, Due dates in your calendar</strong> and press <strong>Turn it on</strong>. Copy the address and add it to your calendar app. It shows names and dates, never amounts. The address is shown only once, and anyone who has it can see your due dates.</p>
+  <h2>Backups</h2>
+  <p>A copy of your records is made on the server every night. To keep one yourself, go to <strong>More, Settings, Backup and restore</strong> and press <strong>Download everything as a file</strong>. Keep the file somewhere private.</p>
+  <div class="care"><p><strong>Restore from a file</strong> replaces everything in Duewright with what is in the file. Ask the person who looks after your Duewright before you use it.</p></div>
+  <div class="side">
+    <div>
+      <h2>Update Duewright</h2>
+      <p>New versions fix problems and add features. Nothing updates by itself.</p>
+      <ol>
+        <li>Go to <strong>More, Settings, About Duewright</strong>. If a new version is out, it says so there.</li>
+        <li>Finish anything you are typing, and check that nobody else is using Duewright. Do not update in the middle of a session.</li>
+        <li>Press <strong>Update to</strong> and leave the page open. It takes a minute or two and comes back by itself.</li>
+      </ol>
+      <p>Your records are copied first. If the new version does not start, the old one is put back.</p>
+      <p>If a new version is out but you see no button, the person who looks after your Duewright installs it.</p>
+    </div>
+    <figure style="--h:3.55in"><div><img src="SHOTS/phone/38-update.png" alt="The Update button"></div><figcaption>The button appears only when there is something new.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h1>Questions and problems</h1>
+  <table>
+    <tr><th>What you see or wonder</th><th>What to do</th></tr>
+    <tr><td>I forgot my password</td><td>Ask the person who looks after your Duewright for a new one. Your records are safe. A new password also turns two-factor sign-in off, so turn it on again.</td></tr>
+    <tr><td>I lost my phone</td><td>Sign in with one of your backup codes. Then turn two-factor sign-in off and on again to set up the new phone.</td></tr>
+    <tr><td>"Can't reach your server"</td><td>Check that your phone or computer is online. If you were given a private connection app, such as Tailscale, check that it is on. If other websites work but Duewright does not, tell the person who looks after it.</td></tr>
+    <tr><td>I pressed the wrong thing in a session</td><td>Open <strong>This month's list</strong> and press <strong>Take this back</strong>. Before paying starts, <strong>Stop or go back</strong> returns you to the last question.</td></tr>
+    <tr><td>I had to stop in the middle</td><td>Everything up to there is saved. Press <strong>Carry on with</strong> on the home screen.</td></tr>
+    <tr><td>Left over shows $0.00</td><td>That can be fine. Every dollar has a job. If your plan sends <strong>Whatever is left</strong> to your cards, nothing remains. Your living money is still in checking.</td></tr>
+    <tr><td>The amount in the plan is wrong</td><td>Open the bill and correct the expected amount. Always pay what the company asks for, not the estimate.</td></tr>
+    <tr><td>A bill shows as overdue, but I paid it</td><td>Tap <strong>Catch up</strong> on the home screen and say it was paid.</td></tr>
+    <tr><td>"Backups have stopped"</td><td>Tap <strong>Make one now</strong>, then tell the person who looks after your Duewright.</td></tr>
+    <tr><td>"The update did not work"</td><td>You are still on the old version, and your records are as they were. Try once more. If it fails again, tell the person who looks after your Duewright.</td></tr>
+    <tr><td>Can Duewright pay a bill for me?</td><td>No. It never moves money and has no bank logins. You always pay the company yourself.</td></tr>
+  </table>
+  <h2>Stay safe</h2>
+  <ul>
+    <li>Never type a full account number, a card number or a password into a note or a bill.</li>
+    <li>Duewright never calls or emails you to ask for your password.</li>
+    <li>If a bill asks for much more than usual, call the company on a number you already know. Do not use the number in a message you were not expecting.</li>
+  </ul>
+</section>
+
+<section>
+  <h1>Your monthly checklist</h1>
+  <p>Print this page and keep it where you pay the bills.</p>
+  <ul class="checklist">
+    <li>Gather the mail and open your bank's website.</li>
+    <li>Open Duewright and press the button that starts the session.</li>
+    <li>Enter what checking shows right now.</li>
+    <li>Tick the payments that have left your account.</li>
+    <li>Enter the balance, minimum and statement balance for each card.</li>
+    <li>Enter each savings balance, and check that the parts add up.</li>
+    <li>Add any new bills.</li>
+    <li>Look at the plan. Is everything covered?</li>
+    <li>Pay each bill at the company's site, then record what you really paid.</li>
+    <li>Make the savings transfer at your bank.</li>
+    <li>Finish the session. Print the report if you keep paper.</li>
+  </ul>
+  <div class="tip"><p><strong>Remember:</strong> it saves as you go. Stop whenever you like, and carry on later.</p></div>
+</section>
+</body>
+</html>
