@@ -19,7 +19,7 @@ const MORE: Place[] = [
   { href: '/payments', title: 'Payments', icon: 'check', detail: 'Find a payment, compare months, reports and spreadsheets', areas: ['payments', 'compare', 'report', 'year', 'bill-history'] },
   { href: '/handover', title: 'If something happens to me', icon: 'shield', detail: 'One page to print for someone who takes over', areas: ['handover'] },
   { href: '/history', title: 'History', icon: 'clock', detail: 'Who changed what', areas: ['history'] },
-  { href: '/settings', title: 'Settings', icon: 'settings', detail: 'People, bill day, backup and import', areas: ['settings', 'backup', 'import', 'import-bills', 'reminder-days', 'calendar', 'two-step', 'about'] },
+  { href: '/settings', title: 'Settings', icon: 'settings', detail: 'People, paydays, backup and import', areas: ['settings', 'backup', 'import', 'import-bills', 'reminder-days', 'calendar', 'two-step', 'about'] },
 ];
 
 const isAt = (place: Place, path: string) => {
