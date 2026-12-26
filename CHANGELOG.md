@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## 0.16.0
+## Unreleased
 
 The database is upgraded the first time this version starts. The app copies it first. To go back, restore that copy or a snapshot.
 
@@ -18,7 +18,7 @@ These come from a code review of the whole app.
 - **Fixed:** "Take this back" also undid a balance or due date that someone had corrected since.
 - **Fixed:** savings for an earlier month could not be recorded after a later month was finished.
 
-## Unreleased
+## 0.16.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.15.1, restore that copy or a snapshot.
 
