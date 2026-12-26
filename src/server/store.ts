@@ -6,6 +6,8 @@ import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
 import { readSession } from './session.ts';
 import type { SessionState } from './session.ts';
+import { backupCodesLeft, hasTwoStep } from './two-step.ts';
+import type { UpdateStatus } from './updates.ts';
 
 export type AccountType = 'checking' | 'vault' | 'savings';
 export type Account = {
@@ -30,9 +32,15 @@ export type AppState = {
   version: string;
   today: string;
   lastBackup: string | null;
+  /** True when there has been no good backup for two days. */
+  backupLate: boolean;
+  /** Null when looking for updates is turned off. */
+  update: UpdateStatus | null;
   /** True when this is a throwaway copy for practicing. */
   practice: boolean;
   me: Person;
+  /** Null unless this person signs in with a second step. */
+  twoStep: { backupCodesLeft: number } | null;
   people: Array<{ id: string; name: string; canSignIn: boolean }>;
   settings: { billDay: number; billDaySet: boolean; timeZone: string; legacyImported: boolean; setupDone: boolean; sampleData: boolean;
     /** Usual reminder days for new bills. */
@@ -152,7 +160,7 @@ function emergencyUsed(db: Db): number {
   return rows.reduce((used, r) => Math.max(0, used - r.n), 0);
 }
 
-export function readState(db: Db, me: Person, extra: { version: string; lastBackup: string | null; practice: boolean }): AppState {
+export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');
   const billDay = Number(savedBillDay ?? 1);
   const today = todayFor(db);
@@ -188,6 +196,7 @@ export function readState(db: Db, me: Person, extra: { version: string; lastBack
   return {
     ...extra, me, today, completedMonths, session, uncleared, debtItems, tasks, checkups, reminders,
     nextSession: next, emergencyUsedCents: emergencyUsed(db),
+    twoStep: hasTwoStep(db, me.id) ? { backupCodesLeft: backupCodesLeft(db, me.id) } : null,
     people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
       .map((r) => ({ id: r.id, name: r.name, canSignIn: bool(r.can) })),
     settings: {

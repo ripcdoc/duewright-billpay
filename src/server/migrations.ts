@@ -262,4 +262,31 @@ UPDATE cards SET next_due = strftime('%Y-%m-', 'now', 'start of month', '+1 mont
   WHERE next_due < date('now');
 `,
   },
+  {
+    version: 6,
+    name: 'email reminders and two-step sign-in',
+    sql: `
+-- The same as pushes_sent, for reminders sent by email.
+CREATE TABLE emails_sent (
+  kind TEXT NOT NULL,
+  ref_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  lead_days INTEGER NOT NULL,
+  sent_at TEXT NOT NULL,
+  PRIMARY KEY (kind, ref_id, date, lead_days)
+) STRICT;
+
+-- One row for each person who has it on. last_step stops a code from being used twice.
+CREATE TABLE two_step (
+  person_id TEXT PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
+  secret TEXT NOT NULL,
+  last_step INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE backup_codes (
+  code_hash TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE
+) STRICT;
+`,
+  },
 ];

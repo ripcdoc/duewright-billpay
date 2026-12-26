@@ -96,6 +96,15 @@ describe('a bill session', () => {
     const undone = await s.ok('POST', '/api/session/undo', { key });
     for (const part of ['bills', 'funds', 'accounts', 'cards', 'session', 'unclearedCents'] as const) expect(undone[part], part).toEqual(start[part]);
   });
+  it('keeps the reason for an unusual amount with the payment, in the history and in the report', async () => {
+    await ready();
+    const start = await s.ok('POST', '/api/session/plan', agree());
+    await s.ok('POST', '/api/pay', { ...payFor(item(start, 'Power').key, 20_000), note: 'Cold month' });
+    expect((await s.send('GET', '/api/payments')).json()[0]).toMatchObject({ label: 'Power', note: 'Cold month' });
+    expect((await s.send('GET', '/api/audit')).body).toContain('Not the usual amount: Cold month');
+    await s.ok('POST', '/api/session/finish', { skipRest: true });
+    expect((await s.send('GET', `/api/reports/${month}`)).json().payments[0]).toMatchObject({ amountCents: 20_000, note: 'Cold month' });
+  });
   it('keeps a skipped bill owed, and keeps its money away from the cards', async () => {
     await ready();
     let state = await s.ok('POST', '/api/session/plan', agree());
@@ -175,7 +184,7 @@ describe('the report for a finished month', () => {
       .toEqual([['Power', 'paid', 8_000, null], ['Blue', 'skipped', 2_500, 'Next week']]);
     expect(first.summary.goals).toEqual([
       { label: 'Emergency', balanceCents: 50_000, goalCents: 100_000 }, { label: 'Insurance', balanceCents: 10_000 + transfer.totalCents, goalCents: 60_000 }]);
-    expect(first.payments).toEqual([{ key: item(state, 'Power').key, label: 'Power', amountCents: 9_000, fromFundCents: 0, source: 'checking', paidOn: today, paidBy: 'Alex', confirmation: 'A-1' }]);
+    expect(first.payments).toEqual([{ key: item(state, 'Power').key, label: 'Power', amountCents: 9_000, fromFundCents: 0, source: 'checking', paidOn: today, paidBy: 'Alex', confirmation: 'A-1', note: null }]);
     // Paying the skipped card later, and something unexpected, are listed apart. The month itself stays as it was.
     await s.ok('POST', '/api/pay', payFor(item(state, 'Blue').key, 4_000));
     await s.ok('POST', '/api/one-offs', { id: paymentId(), label: 'Tow truck', amountCents: 6_000, source: 'emergency', paidOn: today, payerId: me, confirmation: null });

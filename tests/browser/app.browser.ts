@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import type { Browser, Page } from 'playwright-core';
+import { codeAt, stepOf } from '../../src/server/two-step.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 
 /** Uses the Chrome already on the machine, or the one named in CHROME_PATH. */
@@ -17,7 +18,7 @@ let folder: string;
 let problems: string[];
 
 async function startServer() {
-  server = spawn(process.execPath, ['dist/server/server/main.js'], { env: { ...process.env, DUEWRIGHT_DATA_DIR: folder, DUEWRIGHT_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, ['dist/server/server/main.js'], { env: { ...process.env, DUEWRIGHT_DATA_DIR: folder, DUEWRIGHT_PORT: String(port), DUEWRIGHT_UPDATE_CHECK: 'off' }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stderr!.on('data', (text) => problems.push(`Server: ${text}`));
   await new Promise((ready) => server.stdout!.once('data', ready));
 }
@@ -330,6 +331,91 @@ it('adds bills from a spreadsheet, more than once, without making doubles', asyn
   await press('Add 1 bill');
   await page.getByRole('link', { name: /^Sample gym/ }).waitFor();
   expect(await page.getByRole('link', { name: /^Sample power/ }).count()).toBe(1);
+});
+
+it('asks again when an amount is far from the usual one, and keeps the reason', async () => {
+  await createAccount();
+  await open('/bills/new');
+  await type('Who is it from?', 'Sample power');
+  await type('Next due date', day(3));
+  await type('Expected amount', '80');
+  await press('Save this bill');
+  await heading('Set up');
+  await open('/reminders');
+  await follow('Pay it');
+  await page.getByText('Usually $80.00. If they ask for more than $92.00, find out why before you pay.').waitFor();
+  await fits();
+  await press("I've paid it");
+  await type('How much did you really pay?', '800');
+  await press('Save this payment');
+  await page.getByText('You entered $800.00. Sample power is usually $80.00.').waitFor();
+  await fits();
+  await press('Let me check the amount');
+  await type('How much did you really pay?', '95');
+  await press('Save this payment');
+  await press("It's right, save $95.00");
+  await page.getByText('Enter a short reason').waitFor();
+  await type('Why is it different?', 'Cold month');
+  await press("It's right, save $95.00");
+  await press('No, keep $80.00');
+  await open('/payments');
+  await page.getByText('not the usual amount: Cold month').waitFor();
+  await fits();
+});
+
+it('signs in with a second step, and warns when backups stop', async () => {
+  await createAccount();
+  await open('/settings');
+  await follow(/^Two-factor sign-in/);
+  await fits();
+  await press('Set it up');
+  await page.getByRole('img', { name: 'QR code for your authenticator app' }).waitFor();
+  await fits();
+  const secret = /secret=(\w+)/.exec((await page.getByRole('link', { name: 'The app is on this device' }).getAttribute('href'))!)![1]!;
+  await type('Six-digit code from the app', codeAt(secret, stepOf(Date.now())));
+  await type('Your password', 'wrong password');
+  await press('Turn it on');
+  await page.getByText('That is not your password').waitFor();
+  await type('Your password', 'correct horse');
+  await press('Turn it on');
+  await heading('Save your backup codes now');
+  await fits();
+  const backupCode = await page.locator('ul.code li').first().innerText();
+  await press("I've saved them");
+  await page.getByText('You have 8 backup codes left.').waitFor();
+  await open('/about');
+  await page.getByText('Looking for updates is turned off on the server.').waitFor();
+  await open('/settings');
+  await press('Sign out');
+  await type('Your name', 'Alex');
+  await type('Password', 'correct horse');
+  await press('Sign in');
+  await heading('Enter your code');
+  await fits();
+  await type('Code', '000000');
+  await press('Sign in');
+  await page.getByText('That code is not right.').waitFor();
+  await type('Code', backupCode);
+  await press('Sign in');
+  await heading('Settings');
+
+  await open('/setup');
+  await press('Look around with sample data');
+  await page.getByText('Sample data.').waitFor();
+  await open('/');
+  await heading('Hello, Alex');
+  expect(await page.getByText('Backups have stopped.').count()).toBe(0);
+  const old = new Date(Date.now() - 3 * 86_400_000);
+  for (const file of readdirSync(join(folder, 'backups'))) utimesSync(join(folder, 'backups', file), old, old);
+  await page.reload();
+  await page.getByText('Backups have stopped.').waitFor();
+  await fits();
+  await follow('Make one now');
+  await press('Make a backup now');
+  await page.waitForFunction((year) => document.body.innerText.includes(year), String(new Date().getFullYear()));
+  await open('/');
+  await heading('Hello, Alex');
+  expect(await page.getByText('Backups have stopped.').count()).toBe(0);
 });
 
 it('14: can be installed, stores no household data, and says when the server is stopped', async () => {

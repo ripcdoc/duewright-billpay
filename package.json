@@ -17,18 +17,22 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist/server/server/main.js",
     "reset-password": "node dist/server/server/reset-password.js",
+    "send-test-email": "node dist/server/server/send-test-email.js",
     "screenshots": "node scripts/screenshots.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
     "better-sqlite3": "^13.2.0",
     "fastify": "^5.12.10",
+    "nodemailer": "^11.4.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

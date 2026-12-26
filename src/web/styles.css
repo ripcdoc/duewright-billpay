@@ -195,6 +195,9 @@ details[open] > summary::before { transform: rotate(135deg); }
 .log li:last-child { border-bottom: 0; }
 .log button { margin-top: var(--s2); }
 .log:empty { display: none; }
+/* White all round, so a camera can find it. */
+.qr { display: block; width: 100%; max-width: 15rem; height: auto; border-radius: var(--round-s); }
+.code { font-family: ui-monospace, monospace; font-size: var(--strong); letter-spacing: .05em; overflow-wrap: anywhere; }
 .logo { display: block; width: 100%; height: auto; }
 .welcome img, .empty img { display: block; width: 10rem; height: auto; margin: 0 auto var(--s4); }
 .empty { padding: var(--s4) 0; text-align: center; }

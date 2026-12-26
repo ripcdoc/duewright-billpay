@@ -188,12 +188,42 @@ An older version cannot open a database a newer one has upgraded. Restore the co
 
 Anything recorded since the update is only in the files you set aside.
 
-## 7. Phone reminders
+## 7. Phone and email reminders
+
+### Phone reminders
 
 Off by default. To turn them on, set the server and topic in `.env`, then run `docker compose up -d`.
 
 - Each reminder is sent once, after 9 a.m. household time.
 - Messages name a bill and its date, never an amount. On a public ntfy server, anyone who knows the topic can read them, so use your own server or a long random topic.
+
+### Reminders by email
+
+Off by default. Email and phone reminders are separate, so you can use either or both. Fill in these lines in `.env`:
+
+| Setting | Meaning |
+|---|---|
+| `DUEWRIGHT_EMAIL_HOST` | Your mail provider's outgoing (SMTP) server |
+| `DUEWRIGHT_EMAIL_PORT` | `587` for most providers, or `465` |
+| `DUEWRIGHT_EMAIL_USER`, `DUEWRIGHT_EMAIL_PASSWORD` | The sign-in for that server. Many providers want an app password here, not your usual one. |
+| `DUEWRIGHT_EMAIL_FROM` | The address it comes from. Most providers only allow your own. |
+| `DUEWRIGHT_EMAIL_TO` | Who gets it. Separate several addresses with commas. |
+
+Start it with the new settings:
+
+```bash
+docker compose up -d
+```
+
+Send a test message:
+
+```bash
+docker exec duewright node dist/server/server/send-test-email.js
+```
+
+It says `Sent`, or what went wrong. The connection is always encrypted, except to a mail server on the same machine.
+
+An install that started before this version has an older `docker-compose.yml`. Download it again, as in the [install guide](install.md#3-add-the-two-settings-files), or the container never sees these settings.
 
 ## 8. When something is wrong
 
@@ -204,8 +234,11 @@ Off by default. To turn them on, set the server and topic in `.env`, then run `d
 | The container restarts again and again | `docker compose logs --tail 50` |
 | "Too many wrong tries" at sign-in | Wait 15 minutes |
 | "Too many sign-in tries at once" | Wait a minute. If nobody was signing in, check in the Tailscale admin console who can reach this machine. |
-| Last good backup is more than a day old | `docker compose logs --tail 200`, then `df -h` for a full disk |
-| Someone forgot their password | Run `docker exec duewright node dist/server/server/reset-password.js "Their name"` in the container. It prints a new password once and signs that person out everywhere. They sign in with it, then choose their own under Settings. It works while the app is running and changes nothing else. |
+| "Backups have stopped" on the home screen, or the last good backup is more than a day old | `docker compose logs --tail 200`, then `df -h` for a full disk |
+| Someone forgot their password | Run `docker exec duewright node dist/server/server/reset-password.js "Their name"` in the container. It prints a new password once and signs that person out everywhere. They sign in with it, then choose their own under Settings. It also turns off their two-factor sign-in. It works while the app is running and changes nothing else. |
+| Someone lost their phone and their backup codes | The same command. It turns off two-factor sign-in for that person, who can then set it up again. |
+| Codes from the authenticator app are refused | The server's or the phone's clock is wrong. Compare `date` on the server with the phone. |
+| Reminder emails do not arrive | Send the test message in section 7, then `docker compose logs --tail 50` |
 
 ## 9. Publish a new version
 

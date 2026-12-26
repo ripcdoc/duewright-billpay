@@ -17,7 +17,7 @@ const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath
 async function takeAll(size: string, port: number, view: { width: number; height: number }, scale: number, touch: boolean) {
   const data = mkdtempSync(join(tmpdir(), 'duewright-shots-'));
   mkdirSync(join(out, size), { recursive: true });
-  const server = spawn(process.execPath, ['dist/server/server/main.js'], { env: { ...process.env, DUEWRIGHT_DATA_DIR: data, DUEWRIGHT_PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const server = spawn(process.execPath, ['dist/server/server/main.js'], { env: { ...process.env, DUEWRIGHT_DATA_DIR: data, DUEWRIGHT_PORT: String(port), DUEWRIGHT_UPDATE_CHECK: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((ready) => server.stdout.once('data', ready));
   const context = await browser.newContext({ viewport: view, deviceScaleFactor: scale, isMobile: touch, hasTouch: touch, reducedMotion: 'reduce' });
   const page: Page = await context.newPage();

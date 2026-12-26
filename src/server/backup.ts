@@ -48,6 +48,10 @@ export function lastBackup(folder: string): string | null {
   return times.length ? new Date(Math.max(...times)).toISOString() : null;
 }
 
+const LATE_MS = 2 * 86_400_000;
+/** The nightly copy has been missed at least once. */
+export const isBackupLate = (last: string | null, now = Date.now()) => last === null || now - Date.parse(last) > LATE_MS;
+
 type Row = Record<string, string | number | null>;
 export type Export = {
   format: 'duewright-backup';

@@ -215,6 +215,8 @@ const alreadySaved = (db: Db, id: string) => db.prepare('SELECT 1 FROM payments 
 
 export type PayInput = {
   id: string; key: string; amountCents: Cents; paidOn: ISODate; payerId: string; confirmation: string | null; duesCovered: number;
+  /** Why the amount was far from the usual one. */
+  note?: string | null;
 };
 /** Records a bill or card payment, inside the open session if it is on its list, otherwise on its own. */
 export function pay(db: Db, me: Person, input: PayInput): void {
@@ -233,9 +235,9 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   const sessionId = item ? row!.id : null;
   const [kind, id] = [input.key.slice(0, 4), input.key.slice(5)];
   const insert = (p: { billId?: string; cardId?: string; label: string; due: ISODate | null; fromFund: Cents; fundId: string | null; source: string }) =>
-    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
-      p.fundId, p.source, input.paidOn, payer.id, input.confirmation);
+    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
+      p.fundId, p.source, input.paidOn, payer.id, input.confirmation, input.note ?? null);
   let before: Before;
   let fromChecking = input.amountCents;
   let label: string;
@@ -275,7 +277,7 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   if (row && item) row.progress.before[item.key] = before;
   else if (row?.progress.plan) row.progress.otherSpentCents += fromChecking;
   if (row) saveProgress(db, row);
-  audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}`);
+  audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}${input.note ? `. Not the usual amount: ${input.note}` : ''}`);
 }
 
 export function skip(db: Db, me: Person, key: string, reason: string): void {

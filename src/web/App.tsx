@@ -19,6 +19,7 @@ import { Done, Session } from './screens/Session.tsx';
 import { About, BackupScreen, History, Settings } from './screens/Settings.tsx';
 import { CatchUp, ReminderDays, Setup } from './screens/Setup.tsx';
 import { SignIn } from './screens/SignIn.tsx';
+import { TwoStep } from './screens/TwoStep.tsx';
 import { go, isPracticing, setPracticing } from './nav.ts';
 import { Context, Problem, useApp, useSave } from './ui.tsx';
 
@@ -43,6 +44,7 @@ function screenFor(path: string): ReactNode {
       return <AccountForm id={id === 'new' ? null : id!} />;
     case 'funds': return <FundForm id={id === 'new' ? null : id!} />;
     case 'settings': return <Settings />;
+    case 'two-step': return <TwoStep />;
     case 'backup': return <BackupScreen />;
     case 'import': return <Import />;
     case 'import-bills': return <ImportSheet />;

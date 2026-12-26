@@ -126,7 +126,7 @@ export function MoveSavings({ from, to }: { from: string; to: string }) {
   );
 }
 
-type Paid = { id: string; label: string; amountCents: number; paidOn: string; paidBy: string; confirmation: string | null; cleared: number; month: string | null };
+type Paid = { id: string; label: string; amountCents: number; paidOn: string; paidBy: string; confirmation: string | null; note: string | null; cleared: number; month: string | null };
 export function Payments() {
   const { state } = useApp();
   const { run, error, busy, save } = useSave();
@@ -155,7 +155,7 @@ export function Payments() {
           {rows!.filter((p) => monthOfRow(p) === month).map((p) => (
             <div key={p.id} className="payment">
               <p className="row-top"><strong>{p.label}</strong> <span className="amount">{formatMoney(p.amountCents)}</span></p>
-              <small>{showDate(p.paidOn)} · {p.paidBy}{p.confirmation && ` · confirmation ${p.confirmation}`}</small>
+              <small>{showDate(p.paidOn)} · {p.paidBy}{p.confirmation && ` · confirmation ${p.confirmation}`}{p.note && ` · not the usual amount: ${p.note}`}</small>
               <Check label="It has left the account" checked={p.cleared === 1} onValue={(cleared) => {
                 if (busy) return;
                 void save('POST', '/api/payments/cleared', { ids: [p.id], cleared }, () => setRows((r) => r!.map((x) => (x.id === p.id ? { ...x, cleared: Number(cleared) } : x))));

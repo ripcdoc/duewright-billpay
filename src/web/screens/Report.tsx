@@ -14,7 +14,7 @@ const Total = ({ cents }: { cents: number }) => <p className="row total"><span>T
 
 type Paid = Report['payments'][number];
 const describe = (p: Paid, planned?: string | false) => [
-  planned, `${showDate(p.paidOn)}, ${p.paidBy}`, p.confirmation && `confirmation ${p.confirmation}`,
+  planned, `${showDate(p.paidOn)}, ${p.paidBy}`, p.confirmation && `confirmation ${p.confirmation}`, p.note && `not the usual amount: ${p.note}`,
   p.fromFundCents > 0 ? `${formatMoney(p.fromFundCents)} from savings` : p.source === 'other' && 'paid from somewhere else',
 ].filter(Boolean).join(' · ');
 

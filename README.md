@@ -7,6 +7,8 @@
 
 <p align="center"><strong>You pay what's due. It sees what's coming.</strong></p>
 
+https://github.com/user-attachments/assets/def121da-4f1d-4f8d-a19b-3f17524d01ab
+
 Duewright is a bill-pay planner for a household, on a server you run yourself. Once a month it walks you through your bills one at a time. In between, it saves a little toward the big ones, so a yearly bill is not a surprise.
 
 <p align="center">
@@ -23,7 +25,9 @@ Duewright is a bill-pay planner for a household, on a server you run yourself. O
 - **Prints a report** of each finished month, or saves it as a PDF.
 - **Tells you exactly what is short.** Nothing is dropped quietly when money is tight.
 - **Handles surprises.** A one-off can wait for the next session or be paid now, and you see what each choice would leave.
-- **Lets two people share it,** each with their own sign-in, and a practice mode that changes nothing real.
+- **Asks again when an amount looks wrong.** A bill far from its usual amount is checked before it is saved.
+- **Reminds you** on the home screen, and by email or phone message if you turn them on.
+- **Lets two people share it,** each with their own sign-in and optional two-factor codes, and a practice mode that changes nothing real.
 
 ## What it does not do
 

@@ -47,7 +47,7 @@ For the real one, choose **Start for real**. Duewright then asks one thing at a 
 1. **Balances.** Enter what your bank and card sites show right now.
 2. **New bills.** Add anything that arrived in the mail.
 3. **The plan.** See where the money goes. If it is not enough, the exact amount is shown, with ways to cover it. Press **Use this plan and start paying** when it looks right.
-4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid.
+4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid. If it is far from the usual amount, Duewright asks you to check it before it is saved.
 5. **Saving.** Make one transfer at your bank for the big bills, then press **I've moved it**.
 6. **Finish the session.** You can then print a report or save it as a PDF.
 
@@ -63,6 +63,10 @@ It saves after every step. Close it whenever you like, and choose **Carry on wit
 | Money is tight and you choose not to pay something | **Bills, Mark some as Not paying**. Nothing is forgotten, and you can switch it back. |
 | You need to know if something was paid | **More, Payments** |
 | You want to see who changed what | **More, History** |
+
+## Protect your sign-in
+
+Under **More, Settings, Two-factor sign-in**, Duewright can ask for a six-digit code from an app on your phone as well as your password. Save the backup codes it shows, because they are shown only once. Each person turns it on for their own account.
 
 ## Good to know
 

@@ -4,6 +4,14 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## Next release
 
+The database is upgraded the first time this version starts. The app copies it first. To go back to 0.12.1, restore that copy or a snapshot.
+
+- An amount more than 15% and more than $10 away from a bill's usual one is checked before it is saved. If it is right, a short reason is kept with the payment, in the history and in the report. The usual amount is also shown before you pay.
+- Two-factor sign-in, for each person who wants it, with an authenticator app and backup codes. Resetting a password on the server turns it off.
+- Reminders by email, through any mail server. Off until it is set up.
+- The home screen says when there has been no good backup for two days.
+- Settings and About say when a newer version is available. Once a day the server asks GitHub for the newest version number. It sends nothing about you, never installs anything, and can be turned off with `DUEWRIGHT_UPDATE_CHECK=off`.
+- A wrong current password while changing it no longer signs you out.
 - At most 20 passwords are checked a minute, whatever names are tried. The limit of 5 wrong tries for each name stays.
 
 ## 0.12.1

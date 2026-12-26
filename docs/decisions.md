@@ -25,6 +25,16 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 3. The estimate uses today's minimums for the whole time, and assumes no new purchases or fees.
 4. Progress compares everything owed on cards now with the day someone pressed the button. New purchases count against it.
 
+## Assumed, please confirm (checks, sign-in and reminders)
+
+1. An amount counts as unusual when it is more than 15% and more than $10 away from the usual one, higher or lower, as in the old app. Credit cards, and debts with no due date, have no usual amount, so they are not checked.
+2. The check is about recording. Nothing about how money is assigned changes.
+3. The home screen warns after two days without a good backup.
+4. Looking for updates is on unless the server turns it off. It asks GitHub once a day for the newest version number and sends nothing about the household.
+5. Two-factor sign-in is each person's own choice. A code is asked for at every sign-in, and a sign-in lasts 30 days.
+6. Resetting a password on the server also turns off that person's two-factor sign-in, because whoever can run that command can already read the database.
+7. A backup file includes the two-factor keys, so restoring brings back the setting as it was that day.
+
 ## Interface refresh
 
 The owner chose the design, accepted a "Total" line under the due bills, and accepted reusing the session's introduction on the home screen.

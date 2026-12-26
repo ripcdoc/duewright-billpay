@@ -6,6 +6,7 @@ import { Icon } from '../icons.tsx';
 import { EmptyState, Goal, Notice, Row, Screen, showMonth, useApp } from '../ui.tsx';
 import { CardRow } from './Cards.tsx';
 import { describeReminder } from './Reminders.tsx';
+import { showTime } from './Settings.tsx';
 
 const SHOWN = 4;
 
@@ -41,6 +42,10 @@ export function Home() {
     <Screen title={`Hello, ${state.me.name}`} wide>
       {!settings.setupDone && !settings.sampleData && !state.practice && <Notice><a href="#/setup">Finish setting up</a></Notice>}
       {settings.setupDone && !settings.billDaySet && !settings.sampleData && <Notice>First, <a href="#/settings">set your bill day</a>, so savings are worked out correctly.</Notice>}
+      {state.backupLate && state.bills.length > 0 && !state.practice && (
+        <div className="problem"><strong>Backups have stopped.</strong> {state.lastBackup ? `The last good one was made ${showTime(state.lastBackup)}.` : 'There is no good backup yet.'}{' '}
+          <a href="#/backup">Make one now</a>, then tell whoever looks after the server.</div>
+      )}
       {state.bills.length === 0 && <EmptyState>No bills yet. <a href="#/bills/new">Add one</a>, <a href="#/import-bills">use a spreadsheet</a>, or <a href="#/import">bring them in from the old app</a>.</EmptyState>}
       <div className="page-grid">
         <div className="stack">

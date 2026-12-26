@@ -89,6 +89,8 @@ nano /opt/stacks/duewright/.env
 | `DUEWRIGHT_PUBLISHED_PORT` | The port on this machine, 8080 unless something else uses it |
 | `DUEWRIGHT_DATA` | The data folder. `./data` is the one made in step 2. |
 | `DUEWRIGHT_NTFY_…` | Phone reminders. Leave empty to keep them off. |
+| `DUEWRIGHT_EMAIL_…` | [Reminders by email](server-notes.md#reminders-by-email). Leave empty to keep them off. |
+| `DUEWRIGHT_UPDATE_CHECK` | Write `off` to stop the daily look for a newer version |
 
 ## 4. Start it
 
@@ -113,6 +115,7 @@ docker compose logs --tail 50
 | `unable to open database file` or `EACCES` | The data folder does not belong to user 1000. Repeat the `chown` in step 2. |
 | `port is already allocated` | Something else uses port 8080. Change `DUEWRIGHT_PUBLISHED_PORT` in `.env`, start it again, and use that port in step 5 too. |
 | `Set both DUEWRIGHT_NTFY_SERVER and DUEWRIGHT_NTFY_TOPIC` | Fill in both, or empty both |
+| `Set DUEWRIGHT_EMAIL_HOST, DUEWRIGHT_EMAIL_FROM and DUEWRIGHT_EMAIL_TO` | Fill in all three, or empty all three |
 
 ## 5. Turn on private HTTPS
 
@@ -154,7 +157,7 @@ Do this straight away: until the first account exists, whoever opens the address
 2. Enter your name and a password of at least 10 characters.
 3. Follow the setup steps, with [Getting started](getting-started.md) beside you.
 
-Add the other person under **Settings**.
+Add the other person under **Settings**. Each person can also turn on **Two-factor sign-in** there. Do that if anyone outside your home could reach the address.
 
 ## 7. Put it on your phone and computer
 

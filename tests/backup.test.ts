@@ -32,6 +32,11 @@ function fillEverything(db: Db) {
   `);
   // An older database does not have these tables yet.
   if (versionOf(db) >= 4) db.exec("INSERT INTO pushes_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z')");
+  if (versionOf(db) >= 6) db.exec(`
+    INSERT INTO emails_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z');
+    INSERT INTO two_step VALUES ('a', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 5);
+    INSERT INTO backup_codes VALUES ('x', 'a');
+  `);
   if (versionOf(db) >= 3) db.exec(`
     INSERT INTO tasks VALUES ('t', 'Yearly form', NULL, '2031-01-10', 10, 12, 14, NULL);
     INSERT INTO account_events VALUES ('x', 'sav', 'checkup', '2030-02-02', 'a');

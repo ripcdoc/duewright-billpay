@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  activeDue, addDays, allocate, assertDate, billsDueInSession, contributionFor, formatMoney, nextSession, parseMoney, payingMonth, projectTo, recordBillPayment,
+  activeDue, addDays, allocate, assertDate, billsDueInSession, contributionFor, formatMoney, isUnusual, nextSession, parseMoney, payingMonth, projectTo, recordBillPayment,
   recordContribution, recordOneOff, remindersFor, retireBill, setNotPaying, sourcesFor, sum, todayIn,
 } from '../src/money/index.ts';
 import type { Bill } from '../src/money/index.ts';
@@ -250,4 +250,19 @@ it('keeps the money folder free of screen, database and clock code', () => {
     expect(imports.filter((i) => !i.startsWith('./')), file).toEqual([]);
     expect(code, file).not.toMatch(/Date\.now|new Date\(\)|process\.|fetch\(/);
   }
+});
+
+describe('an amount far from the usual one', () => {
+  it('is more than 15% and more than $10 away, either way', () => {
+    expect(isUnusual(20_000, 23_000)).toBe(false);
+    expect(isUnusual(20_000, 23_001)).toBe(true);
+    expect(isUnusual(20_000, 16_999)).toBe(true);
+    // On a small bill, 15% would be only pennies.
+    expect(isUnusual(2_000, 3_000)).toBe(false);
+    expect(isUnusual(2_000, 3_001)).toBe(true);
+  });
+  it('is never nothing due, nor a bill without a usual amount', () => {
+    expect(isUnusual(20_000, 0)).toBe(false);
+    expect(isUnusual(0, 50_000)).toBe(false);
+  });
 });
