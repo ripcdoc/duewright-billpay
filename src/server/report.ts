@@ -12,7 +12,7 @@ type ReportItem = {
 /** Written once, when a session is finished, so balances and names that change later do not change the report. */
 export type FinishedMonth = {
   finishedOn: ISODate; payer: string; planName: string;
-  moneyInCents: Cents; livingCents: Cents; heldCents?: Cents; leftCents: Cents;
+  moneyInCents: Cents; livingCents: Cents; heldCents?: Cents; noPlaceCents?: Cents; leftCents: Cents;
   items: ReportItem[];
   transfers: Array<SessionTransfer & { accountName: string; done: boolean }>;
   goals: Array<{ label: string; balanceCents: Cents; goalCents: Cents | null }>;

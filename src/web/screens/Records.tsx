@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { formatMoney, sum, isMonthKey } from '../../money/index.ts';
+import { formatMoney, isMonthKey, parseMoney, sum } from '../../money/index.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
 import { downloadCsv } from '../csv.ts';
 import { findPayments, monthsOf, yearsOf, yearTotals } from '../records.ts';
 import type { Paid } from '../records.ts';
-import { Check, count, EmptyState, Field, Goal, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
+import { asText, Check, count, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
 import { Line, Total } from './Report.tsx';
 
 /** Every payment, newest first. null until they arrive. */
@@ -53,6 +53,7 @@ export function Payments() {
         if (busy) return;
         void save('POST', '/api/payments/cleared', { ids: [p.id], cleared }, () => setRows((r) => r!.map((x) => (x.id === p.id ? { ...x, cleared: Number(cleared) } : x))));
       }} />
+      <a className="quiet" href={`#/payment/${p.id}`} aria-label={`Correct or remove ${p.label}, ${showDate(p.paidOn)}`}>Correct or remove</a>
     </div>
   );
   const searching = words.trim() !== '' || from !== '' || to !== '';
@@ -97,6 +98,65 @@ export function Payments() {
           {rows!.filter((p) => monthOfRow(p) === month).map(payment)}
         </details>
       ))}
+    </Screen>
+  );
+}
+
+/** For a payment that was typed wrong, or never made. */
+export function PaymentForm({ id }: { id: string }) {
+  const { rows, error: loadError } = usePayments();
+  const p = rows?.find((r) => r.id === id);
+  if (rows === null) return <Screen title="Correct a payment" back="/payments"><Problem text={loadError} />{!loadError && <p>One moment…</p>}</Screen>;
+  if (!p) return <Screen title="Payment not found" back="/payments"><p>It may have been removed already.</p></Screen>;
+  if (p.inOpenSession) {
+    return (
+      <Screen title={p.label} back="/payments">
+        <Notice><strong>This payment is in the session that is open now.</strong> Open the session, then its list, and press Take this back.</Notice>
+        <a className="button primary" href="#/session">Go to the session</a>
+      </Screen>
+    );
+  }
+  return <CorrectPayment payment={p} />;
+}
+function CorrectPayment({ payment: p }: { payment: Paid }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const [amount, setAmount] = useState(asText(p.amountCents));
+  const [paidOn, setPaidOn] = useState(p.paidOn);
+  const [payerId, setPayerId] = useState(p.payerId);
+  const [confirmation, setConfirmation] = useState(p.confirmation ?? '');
+  const [removed, setRemoved] = useState(false);
+  const [kind, refId] = (p.key ?? '').split(':');
+  const bill = kind === 'bill' ? state.bills.find((b) => b.id === refId) : undefined;
+  if (removed) {
+    return (
+      <Screen title="Payment removed" back="/payments">
+        <p className="good"><strong>✓ The {formatMoney(p.amountCents)} payment for {p.label} is gone.</strong></p>
+        {bill?.nextDue && !bill.endDate && <p>{p.label} is now due {showDate(bill.nextDue)}. If that is not right, <a href={`#/bills/${bill.id}`}>correct it on the bill</a>.</p>}
+        {p.key && !bill?.endDate && <a className="button" href={`#/pay/${kind}/${refId}`}>Record it again</a>}
+        <a className="button primary" href="#/payments">Done</a>
+      </Screen>
+    );
+  }
+  return (
+    <Screen title={`Correct ${p.label}`} back="/payments">
+      <p>This only changes your records. It does not touch the payment itself.</p>
+      <Form busy={busy} error={error} action="Save the correction" onSubmit={() => {
+        const amountCents = parseMoney(amount);
+        if (amountCents === null || amountCents < 0) return setError('Enter what was really paid, like 45.00.');
+        if (!paidOn) return setError('Enter the date it was paid.');
+        void save('PUT', `/api/payments/${p.id}`, { amountCents, paidOn, payerId, confirmation: confirmation.trim() || null }, '/payments');
+      }}>
+        <MoneyField label="How much was really paid?" value={amount} onValue={setAmount} {...(p.key && { hint: 'Balances and savings change by the difference. The next due date stays as it is.' })} />
+        <Field label="Date paid" type="date" max={state.today} value={paidOn} onValue={setPaidOn} />
+        <Select label="Who paid?" value={payerId} onValue={setPayerId} options={state.people.map((x) => [x.id, x.name])} />
+        <Field label="Confirmation number (optional)" value={confirmation} onValue={setConfirmation} autoComplete="off" />
+      </Form>
+      <details>
+        <summary>This payment was never made</summary>
+        <p>Removing it puts back what it changed: savings, what is owed, and the due date if nothing has moved it since.</p>
+        <button disabled={busy} onClick={() => void save('POST', `/api/payments/${p.id}/remove`, undefined, () => setRemoved(true))}>Remove this payment</button>
+      </details>
     </Screen>
   );
 }

@@ -29,7 +29,7 @@ export function addSampleData(db: Db, me: Person): void {
     leadDays: [...DEFAULT_LEAD_DAYS.monthly], consequence: null,
   };
   const add = (over: Partial<BillInput>, ahead: number | null, day = 1) =>
-    writeBill(db, null, { ...base, ...over, nextDue: ahead === null ? null : due(ahead, day), dueDay: day });
+    writeBill(db, me, null, { ...base, ...over, nextDue: ahead === null ? null : due(ahead, day), dueDay: day });
   const big = { saveAhead: true, heldIn: savings, leadDays: [...DEFAULT_LEAD_DAYS.other] };
   add({ name: 'Sample power', priority: 'survival', expectedCents: 8_500, consequence: 'shutoff' }, 1, 18);
   add({ name: 'Sample water', priority: 'survival', expectedCents: 4_200, website: null, phone: '555-0100', consequence: 'shutoff' }, 1, 22);

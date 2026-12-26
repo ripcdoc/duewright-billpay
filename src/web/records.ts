@@ -2,7 +2,9 @@ import { sum } from '../money/index.ts';
 
 export type Paid = {
   id: string; key: string | null; label: string; amountCents: number; paidOn: string; paidBy: string; confirmation: string | null; note: string | null;
-  cleared: number; month: string | null;
+  cleared: number; month: string | null; payerId: string;
+  /** 1 when it is in the session that is open now. */
+  inOpenSession: number;
 };
 
 const squash = (text: string) => text.toLowerCase().replace(/[$,]/g, '');

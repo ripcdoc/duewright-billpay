@@ -1,7 +1,7 @@
 import { createContext, useContext, useId, useState } from 'react';
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
-import { amountDue, formatMoney, isMonthKey, isMonthly } from '../money/index.ts';
-import type { Bill } from '../money/index.ts';
+import { amountDue, formatMoney, isMonthKey, isMonthly, wholeMinimum } from '../money/index.ts';
+import type { Bill, Card } from '../money/index.ts';
 import type { AppState } from '../server/store.ts';
 import { api, ApiError } from './api.ts';
 import { branding } from './branding.ts';
@@ -57,6 +57,8 @@ export const showMonth = (month: string) => monthFormat.format(new Date(`${month
 
 /** For a bill paid in part: "$200.00 of $900.00 paid". */
 export const partPaid = (b: Bill) => b.partPaidCents > 0 && `${formatMoney(b.partPaidCents)} of ${formatMoney(amountDue(b))} paid`;
+/** The same for a card's minimum. */
+export const minimumPaid = (c: Card) => (c.partPaidCents ?? 0) > 0 && c.balanceCents > 0 && `${formatMoney(c.partPaidCents!)} of the ${formatMoney(wholeMinimum(c))} minimum paid`;
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Cents as plain editable text, such as "1234.50". */

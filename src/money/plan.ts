@@ -138,7 +138,7 @@ function holdForLater(input: AllocationInput, plan: PlanSettings): Cents {
     const { bills, funds } = ahead;
     const cards = input.cards.filter((c) => c.notPaying?.mode !== 'none' && !isPausedOn(c.notPaying, at)
       && (c.dueDay === null ? isFirstOfMonth(at, schedule) : cardDueFrom(c.dueDay, at) < after));
-    needed += plan.livingCents + sum(cards.map(cardMinimum)) + sum(contributionsFor(bills, funds, at, schedule).map((c) => c.amountCents))
+    needed += plan.livingCents + sum(cards.map((c) => cardMinimum(nextMonths(c)))) + sum(contributionsFor(bills, funds, at, schedule).map((c) => c.amountCents))
       + sum(billsDueInSession(bills, at, schedule).map((b) => billNeed(b, funds, duesInSession(b, at, schedule).length).neededCents));
     most = Math.max(most, needed - paychecks * paycheckCents);
     [from, later] = [at, after];
@@ -238,12 +238,15 @@ export function allocate(input: AllocationInput): Allocation {
   };
 }
 
-/** The smallest payment a card needs now, allowing for a choice to pay only part. */
-export function cardMinimum(c: Card): Cents {
+/** The whole minimum of one month, allowing for a choice to pay only part. */
+export function wholeMinimum(c: Card): Cents {
   assertNotNegative(c.minimumCents, 'Card minimum');
-  const due = c.notPaying?.mode === 'part' ? c.notPaying.partCents ?? 0 : c.minimumCents;
-  return Math.min(due, Math.max(0, c.balanceCents));
+  return c.notPaying?.mode === 'part' ? c.notPaying.partCents ?? 0 : c.minimumCents;
 }
+/** The smallest payment a card needs now: its minimum, less what was already paid toward it. */
+export const cardMinimum = (c: Card): Cents => Math.min(Math.max(0, wholeMinimum(c) - (c.partPaidCents ?? 0)), Math.max(0, c.balanceCents));
+/** The card as it is in later months, when a part payment made now no longer counts. */
+export const nextMonths = <T extends Card>(c: T): T => (c.partPaidCents ? { ...c, partPaidCents: 0 } : c);
 
 export type CardOrder = 'apr' | 'smallest';
 /** The order extra money goes to cards. A card with a chosen part payment gets nothing extra. */

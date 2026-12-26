@@ -3,7 +3,7 @@ import type { Cents } from './cents.ts';
 import { addMonths } from './dates.ts';
 import type { ISODate, Month } from './dates.ts';
 import type { Card } from './model.ts';
-import { cardMinimum, extraCardOrder } from './plan.ts';
+import { cardMinimum, extraCardOrder, nextMonths } from './plan.ts';
 import type { CardOrder } from './plan.ts';
 import { isPausedOn } from './schedule.ts';
 
@@ -24,7 +24,7 @@ export const monthlyInterest = (balanceCents: Cents, aprBasisPoints: number): Ce
 
 /** Sorts out which cards an estimate can include. An unknown APR is never guessed. */
 export function payoffCards(cards: Card[], today: ISODate) {
-  const owing = cards.filter((c) => c.balanceCents > 0);
+  const owing = cards.filter((c) => c.balanceCents > 0).map(nextMonths);
   const stopped = owing.filter((c) => c.notPaying?.mode === 'none' || isPausedOn(c.notPaying, today));
   const paying = owing.filter((c) => !stopped.includes(c));
   const counted = paying.filter((c) => c.aprBasisPoints !== null);
