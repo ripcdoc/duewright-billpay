@@ -47,6 +47,7 @@ The brand kit is final. Apply these rules on every screen, including the sign-in
 - Every new screen belongs to one place in `src/web/Nav.tsx`. Screens in the menu have no Back link. Forms and steps do.
 - The menu is hidden inside a session.
 - Use the shared pieces in `src/web/ui.tsx` and the variables in `src/web/styles.css`. Tap targets are at least 48 pixels. Status always has words, never color alone.
+- Every screen must work in light and dark. Use the color variables named by job (`--ink`, `--surface`, `--fill`, `--tint`), never a fixed color. `--plum` and `--white` are only for the parts that stay plum.
 
 ## Servers
 

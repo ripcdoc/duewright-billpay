@@ -3,10 +3,11 @@
  * Pages, app data and server answers are never stored on the device.
  * Change the number in CACHE whenever a listed file changes.
  */
-const CACHE = 'duewright-offline-2';
+const CACHE = 'duewright-offline-3';
 const OFFLINE_PAGE = '/offline.html';
 const FILES = [
   OFFLINE_PAGE,
+  '/theme.js',
   '/fonts/fraunces-latin-300-normal.woff2',
   '/fonts/fraunces-latin-700-normal.woff2',
 ];

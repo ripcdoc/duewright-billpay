@@ -4,7 +4,9 @@ import type { SelfUpdate } from '../../server/self-update.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
 import { backTo } from '../nav.ts';
-import { asText, count, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, useApp, useSave } from '../ui.tsx';
+import { readTheme, saveTheme } from '../theme.ts';
+import type { Theme } from '../theme.ts';
+import { asText, BigLogo, count, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, useApp, useSave } from '../ui.tsx';
 
 export const showTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -26,6 +28,7 @@ export function Settings() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [done, setDone] = useState('');
+  const [theme, setTheme] = useState(readTheme);
   const zones = [...new Set([settings.timeZone, ...Intl.supportedValuesOf('timeZone').filter((z) => /^(America|Pacific)\//.test(z))])];
   return (
     <Screen title="Settings" back={backTo('') || undefined}>
@@ -71,6 +74,12 @@ export function Settings() {
           <Select label="Time zone" value={timeZone} onValue={setTimeZone} options={zones.map((z) => [z, z.replaceAll('_', ' ')])} />
         </Form>
         <p role="status">{done === 'settings' && '✓ Saved.'}</p>
+      </section>
+      <section>
+        <h2>Light or dark</h2>
+        <Select label="Colors on this device" hint="Changes this device only, right away." value={theme}
+          onValue={(v) => { saveTheme(v as Theme); setTheme(v as Theme); }}
+          options={[['device', 'Same as this device'], ['light', 'Always light'], ['dark', 'Always dark']]} />
       </section>
       <section>
         <h2>People</h2>
@@ -199,7 +208,7 @@ export function About() {
   const { state } = useApp();
   return (
     <Screen title="About" back="/settings">
-      <img className="logo" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />
+      <BigLogo />
       <p>Version {state.version}</p>
       {state.update?.newer ? (
         <Notice><strong>Version {state.update.newer} is available.</strong> {!state.selfUpdate && 'Whoever looks after the server can install it. '}

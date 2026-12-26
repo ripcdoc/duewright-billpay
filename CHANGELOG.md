@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+- **Dark mode.** Duewright now uses dark colors when your phone or computer does. To always have it light or dark on one device, go to Settings, Light or dark. Printed pages stay light. There is no database change.
+
 ## 0.16.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.15.1, restore that copy or a snapshot.

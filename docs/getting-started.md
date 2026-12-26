@@ -86,6 +86,10 @@ Under **More, Settings, Paydays**, choose how often money comes in. Each payday 
 
 Under **More, Settings, Two-factor sign-in**, Duewright can ask for a six-digit code from an app on your phone as well as your password. Save the backup codes it shows, because they are shown only once. Each person turns it on for their own account.
 
+## Light or dark
+
+Duewright uses dark colors when your phone or computer does. To choose for yourself, go to **More, Settings, Light or dark**. The choice is for that device only, so each person can have their own. Printed pages are always light.
+
 ## Due dates in your calendar
 
 Under **More, Settings, Due dates in your calendar**, turn it on and paste the address into your calendar app. It shows names and dates, never amounts.
