@@ -1,5 +1,6 @@
 import type { Cents } from './cents.ts';
-import type { ISODate, Month } from './dates.ts';
+import type { ISODate } from './dates.ts';
+import type { SessionKey } from './paydays.ts';
 
 export type Priority = 'survival' | 'required' | 'flexible';
 export type PaidFrom = 'checking' | 'savings' | 'other';
@@ -68,8 +69,8 @@ export type Fund = {
   accountId: string;
   balanceCents: Cents;
   targetCents: Cents | null;
-  /** The last session month already added to. Stops a month being counted twice. */
-  contributedThrough: Month | null;
+  /** The last session already added to. Stops one being counted twice. */
+  contributedThrough: SessionKey | null;
 };
 
 export type Payment = {
@@ -87,7 +88,8 @@ export type Payment = {
 
 export type Session = {
   id: string;
-  month: Month;
+  /** A month, or a payday when there are several a month. */
+  month: SessionKey;
   status: 'active' | 'completed';
   startedBy: string;
 };

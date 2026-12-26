@@ -52,6 +52,17 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 5. A bill paid in parts counts once when the app looks for price increases.
 6. Bills still to do in a session count as unpaid too, not only the skipped ones, so an extra card payment is never offered ahead of them.
 
+## Assumed, please confirm (several paydays)
+
+1. Money is held back after bills, savings and living money, and before holiday money and extra card payments. If it cannot all be held, the plan says so but does not count the payday itself as short.
+2. What later paydays need counts their bills, card minimums, saving ahead and living money. The app looks 31 days ahead, because with weekly pay the rent can need more than one paycheck.
+3. Plan amounts stay amounts for a whole month. Twice a month, each payday gets half. Every two weeks, it gets 12/26, and every week 12/52.
+4. A card's minimum is paid on the last payday on or before its due date. A card with no due day is paid on the first payday of the month.
+5. Extra money can go to a card on any payday. On a payday before the one that pays its minimum, it does not count as the minimum.
+6. The paydays cannot be changed while a session is open.
+7. Sessions finished before a change stay as they were. "Compare months" adds up all paydays in a month.
+8. Two paydays a month must be at least 4 days apart.
+
 ## Subscriptions
 
 The owner found it wrong that every regular bill counted as a subscription. A bill is a subscription only when someone marks it as one. Assumed, please confirm: nothing is marked to begin with, and the app does not guess.
@@ -119,6 +130,7 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 - For a bill with an early-payment discount, use the discount deadline and amount. Later amounts go in the notes.
 - When less than a bill's amount is recorded, the app asks whether the rest is still owed (2026-12-26). If it is, the rest keeps its due date and importance. The next month's bill is added separately.
 - Every unpaid bill in a session, flexible ones too, comes before extra card payments (2026-12-26). Card minimums are still offered.
+- With several paydays, some of a paycheck is held back when a later payday's bills need more than the usual paycheck (2026-12-26). Without a usual paycheck amount, each payday only pays what is due before the next one. Once a month stays the normal setting.
 - A card's statement balance is paid in full from leftover money only, after bills, savings and living money (2026-12-26). It comes before other extra card payments.
 
 **App and hosting**

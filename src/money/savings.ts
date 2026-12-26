@@ -1,9 +1,9 @@
 import { assertCents, assertNotNegative, sum } from './cents.ts';
 import type { Cents } from './cents.ts';
-import { dateInMonth, monthsBetween } from './dates.ts';
-import type { Month } from './dates.ts';
 import type { Bill, Fund } from './model.ts';
-import { activeDue, owedFor, isPausedOn, payingMonth } from './schedule.ts';
+import { paydaysPerYear, payingSession, sessionDay, sessionsBetween } from './paydays.ts';
+import type { PaySchedule, SessionKey } from './paydays.ts';
+import { activeDue, owedFor, isPausedOn } from './schedule.ts';
 
 /** (expected - saved) / sessions left, rounded up to the cent and never below zero. */
 export function monthlyAmount(expectedCents: Cents, savedCents: Cents, sessionsLeft: number): Cents {
@@ -24,23 +24,23 @@ export type Contribution = {
   /** Sessions that can still add money, including this one. The session that pays the bill is not counted. */
   sessionsLeft: number;
   amountCents: Cents;
-  /** How far this is above an even monthly pace. Above zero means the bill is close or savings are behind. */
+  /** How far this is above an even pace. Above zero means the bill is close or savings are behind. */
   aboveEvenPaceCents: Cents;
 };
 
 /** What this session should set aside for one bill, or null if nothing is needed now. */
-export function contributionFor(bill: Bill, fund: Fund, session: Month, billDay: number): Contribution | null {
+export function contributionFor(bill: Bill, fund: Fund, session: SessionKey, schedule: PaySchedule): Contribution | null {
   if (!bill.saveAhead || bill.everyMonths === 1) return null;
-  if (isPausedOn(bill.notPaying, dateInMonth(session, billDay))) return null;
+  if (isPausedOn(bill.notPaying, sessionDay(session, schedule))) return null;
   const due = activeDue(bill);
   if (due === null) return null;
   if (fund.contributedThrough !== null && fund.contributedThrough >= session) return null;
-  const sessionsLeft = monthsBetween(session, payingMonth(due, billDay));
+  const sessionsLeft = sessionsBetween(session, payingSession(due, schedule), schedule);
   if (sessionsLeft <= 0) return null;
   const expectedCents = owedFor(bill);
   const amountCents = monthlyAmount(expectedCents, fund.balanceCents, sessionsLeft);
   if (amountCents === 0) return null;
-  const evenPace = Math.ceil(expectedCents / (bill.everyMonths ?? sessionsLeft));
+  const evenPace = Math.ceil(expectedCents / (bill.everyMonths === null ? sessionsLeft : (bill.everyMonths * paydaysPerYear(schedule)) / 12));
   return {
     billId: bill.id, fundId: fund.id, accountId: fund.accountId, label: bill.name, due,
     expectedCents, savedCents: fund.balanceCents, sessionsLeft, amountCents,
@@ -48,7 +48,7 @@ export function contributionFor(bill: Bill, fund: Fund, session: Month, billDay:
   };
 }
 
-export function contributionsFor(bills: Bill[], funds: Fund[], session: Month, billDay: number): Contribution[] {
+export function contributionsFor(bills: Bill[], funds: Fund[], session: SessionKey, schedule: PaySchedule): Contribution[] {
   return bills
     .flatMap((bill) => {
       const fund = funds.find((f) => f.billId === bill.id);
@@ -56,7 +56,7 @@ export function contributionsFor(bills: Bill[], funds: Fund[], session: Month, b
         if (bill.saveAhead) throw new Error(`Save-ahead bill has no savings portion: ${bill.id}`);
         return [];
       }
-      return contributionFor(bill, fund, session, billDay) ?? [];
+      return contributionFor(bill, fund, session, schedule) ?? [];
     })
     .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0));
 }

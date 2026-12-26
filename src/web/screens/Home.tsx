@@ -3,7 +3,7 @@ import { activeCardDue, activeDue, cardMinimum, addDays, formatMoney, isPausedOn
 import type { Reminder } from '../../money/index.ts';
 import { comeBackTo } from '../nav.ts';
 import { Icon } from '../icons.tsx';
-import { count, EmptyState, Goal, Notice, partPaid, Row, Screen, showMonth, useApp } from '../ui.tsx';
+import { count, EmptyState, Goal, Notice, partPaid, Row, Screen, showSession, useApp } from '../ui.tsx';
 import { CardRow } from './Cards.tsx';
 import { describeReminder } from './Reminders.tsx';
 import { showTime } from './Settings.tsx';
@@ -54,7 +54,7 @@ export function Home() {
             <div className="buttons">
               <div className="panel">
                 {!session && <p>It asks one thing at a time and saves as you go. You can stop whenever you like and carry on later.</p>}
-                <a className="button" href="#/session">{session ? `Carry on with ${showMonth(session.month)}` : `Start the ${showMonth(state.nextSession)} session`}</a>
+                <a className="button" href="#/session">{session ? `Carry on with ${showSession(session.month)}` : `Start the ${showSession(state.nextSession)} session`}</a>
               </div>
               <a className="button" href="#/one-off">Something came up</a>
             </div>
@@ -81,6 +81,7 @@ export function Home() {
           )}
         </div>
         <div className="stack">
+          {state.heldCents > 0 && !session && <Notice><strong>{formatMoney(state.heldCents)} in checking is kept for later paydays.</strong> The paychecks before them may not cover their bills.</Notice>}
           {goals.length > 0 && (
             <section>
               <h2>Savings and accounts</h2>

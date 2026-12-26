@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatMoney, parseMoney, payoff, payoffCards, sum } from '../../money/index.ts';
+import { formatMoney, parseMoney, payoff, payoffCards, sum, monthOf } from '../../money/index.ts';
 import type { CardOrder, Payoff } from '../../money/index.ts';
 import { asText, Bar, count, EmptyState, MoneyField, Notice, Problem, Row, Screen, showDate, showMonth, useApp, useSave } from '../ui.tsx';
 import { CardSwitch, startingExtra } from './Cards.tsx';
@@ -33,7 +33,7 @@ export function PayoffScreen() {
   }
   const extraCents = extra.trim() === '' ? 0 : parseMoney(extra);
   const clear = extraCents !== null && extraCents >= 0;
-  const work = (cents: number, by: CardOrder) => payoff(counted, cents, by, state.nextSession);
+  const work = (cents: number, by: CardOrder) => payoff(counted, cents, by, monthOf(state.nextSession));
   const results = clear && counted.length > 0 ? { apr: work(extraCents, 'apr'), smallest: work(extraCents, 'smallest') } : null;
   const chosen = results?.[order];
   const minimums = work(0, order);
@@ -58,7 +58,7 @@ export function PayoffScreen() {
                   <p className="figure">Paid off in {showMonth(chosen.paidOffIn)}.</p>
                   <p>That is {howLong(chosen.months)}, with {about(chosen.interestCents)} in interest.</p>
                   <span className="timeline" aria-hidden="true"><i /><b /><i /></span>
-                  <p className="row-top"><span>{showMonth(state.nextSession)}</span><span className="amount">{showMonth(chosen.paidOffIn)}</span></p>
+                  <p className="row-top"><span>{showMonth(monthOf(state.nextSession))}</span><span className="amount">{showMonth(chosen.paidOffIn)}</span></p>
                   {extraCents! > 0 && <p>{minimums.months === null
                     ? 'Paying only the minimums would not finish within 50 years.'
                     : `Compared with paying only the minimums: ${minimums.months > chosen.months ? `${howLong(minimums.months - chosen.months)} sooner` : 'the same month'}, and ${about(minimums.interestCents - chosen.interestCents)} less interest.`}</p>}

@@ -1,10 +1,13 @@
 import { sum } from './cents.ts';
 import type { Cents } from './cents.ts';
-import type { ISODate, Month } from './dates.ts';
+import { isCardInSession, withoutMinimum } from './cards.ts';
+import type { ISODate } from './dates.ts';
 import type { Bill, Card, Fund } from './model.ts';
 import { extraCardOrder, extraForCards } from './plan.ts';
+import { sessionDay } from './paydays.ts';
+import type { PaySchedule, SessionKey } from './paydays.ts';
 import type { Allocation, CardOrder, PlanSettings } from './plan.ts';
-import { activeDue, duesInSession, owedFor } from './schedule.ts';
+import { activeDue, duesInSession, isPausedOn, owedFor } from './schedule.ts';
 
 /** One thing to pay in a session. Fixed when the plan is agreed, so later changes cannot drop it. */
 export type SessionItem = {
@@ -21,11 +24,16 @@ export type SessionItem = {
   /** What this month's money did not reach. */
   shortCents: Cents;
   dues: ISODate[];
+  /** A card whose minimum belongs to another payday. It is only here in case it gets extra money. */
+  extraOnly?: boolean;
 };
 export type SessionTransfer = { accountId: string; totalCents: Cents; lines: Array<{ fundId: string; label: string; cents: Cents }> };
 export type SessionPlan = {
   moneyInCents: Cents;
   livingCents: Cents;
+  /** Left in checking for later paydays, and what of that this money did not reach. Missing in sessions begun before 0.16. */
+  heldCents?: Cents;
+  heldShortCents?: Cents;
   extraCard: PlanSettings['extraCard'];
   items: SessionItem[];
   transfers: SessionTransfer[];
@@ -33,7 +41,7 @@ export type SessionPlan = {
 
 /** Turns an agreed month into the list of things to do: bills, then cards in the order they get extra money, then transfers. */
 export function sessionPlanFrom(
-  allocation: Allocation, bills: Bill[], cards: Card[], funds: Fund[], settings: PlanSettings, session: Month, billDay: number, cardOrder?: CardOrder,
+  allocation: Allocation, bills: Bill[], cards: Card[], funds: Fund[], settings: PlanSettings, session: SessionKey, schedule: PaySchedule, cardOrder?: CardOrder,
 ): SessionPlan {
   const items = allocation.lines.flatMap((l): SessionItem[] => {
     if (l.kind !== 'bill' && l.kind !== 'cardMinimum') return [];
@@ -44,9 +52,14 @@ export function sessionPlanFrom(
     return [{
       key: `${kind}:${l.refId}`, kind, refId: l.refId!, label: l.label, plannedCents: l.neededCents + l.fromSavingsCents + l.outsideCents,
       reservedCents: l.assignedCents, fromSavingsCents: l.fromSavingsCents, outsideCents: l.outsideCents, shortCents: l.unfundedCents,
-      dues: bill ? duesInSession(bill, session, billDay) : [],
+      dues: bill ? duesInSession(bill, session, schedule) : [],
     }];
   });
+  for (const c of cards) {
+    if (c.balanceCents <= 0 || c.notPaying?.mode === 'none' || c.notPaying?.mode === 'part' || isPausedOn(c.notPaying, sessionDay(session, schedule))) continue;
+    if (isCardInSession(c, session, schedule)) continue;
+    items.push({ key: `card:${c.id}`, kind: 'card', refId: c.id, label: c.name, plannedCents: 0, reservedCents: 0, fromSavingsCents: 0, outsideCents: 0, shortCents: 0, dues: [], extraOnly: true });
+  }
   const order = extraCardOrder(cards, cardOrder).map((c) => c.id);
   const rank = (i: SessionItem) => (i.kind === 'bill' ? -1 : order.includes(i.refId) ? order.indexOf(i.refId) : order.length);
 
@@ -61,7 +74,8 @@ export function sessionPlanFrom(
     transfer.lines.push({ fundId: fund.id, label: fund.label, cents: l.assignedCents });
   }
   return {
-    moneyInCents: allocation.moneyInCents, livingCents: allocation.byStep.living, extraCard: settings.extraCard,
+    moneyInCents: allocation.moneyInCents, livingCents: allocation.byStep.living, heldCents: allocation.byStep.nextPayday,
+    heldShortCents: sum(allocation.lines.filter((l) => l.kind === 'hold').map((l) => l.unfundedCents)), extraCard: settings.extraCard,
     items: [...items].sort((a, b) => rank(a) - rank(b)), transfers,
   };
 }
@@ -94,7 +108,7 @@ export function sessionMoney(input: {
     return o.status === 'paid' ? o.fromCheckingCents : o.status === 'notPaying' ? 0 : i.reservedCents;
   }));
   const setAside = sum(plan.transfers.filter((t) => !input.transfersSkipped.includes(t.accountId)).map((t) => t.totalCents));
-  const leftCents = plan.moneyInCents - used - setAside - plan.livingCents - input.otherSpentCents;
+  const leftCents = plan.moneyInCents - used - setAside - plan.livingCents - (plan.heldCents ?? 0) - input.otherSpentCents;
 
   const extraPaid = sum(plan.items.filter((i) => i.kind === 'card' && outcome(i.key).status === 'paid')
     .map((i) => Math.max(0, outcome(i.key).paidCents - i.plannedCents)));
@@ -105,23 +119,26 @@ export function sessionMoney(input: {
     topUps[i.key] = Math.min(i.shortCents, free);
     free -= topUps[i.key]!;
   }
-  /** Still owed this month, with no money kept for it. */
-  const heldBackCents = sum(plan.items.map((i) => {
+  /** Still owed now, or needed by a later payday, with no money kept for it. */
+  const heldBackCents = (plan.heldShortCents ?? 0) + sum(plan.items.map((i) => {
     const o = outcome(i.key);
     if (o.status === 'part') return Math.max(0, i.reservedCents + i.shortCents - Math.max(o.fromCheckingCents, i.reservedCents));
     return o.status === 'skipped' || (o.status === 'pending' && i.kind === 'bill') ? i.shortCents : 0;
   }));
   free = Math.max(0, free - heldBackCents);
   const extra = Math.max(0, plan.extraCard.mode === 'rest' ? free : Math.min(free, plan.extraCard.cents - extraPaid));
-  const extras = extraForCards(pending.flatMap((i) => input.cards.find((c) => c.id === i.refId && c.notPaying?.mode !== 'part') ?? []), extra);
+  const extras = extraForCards(pending.flatMap((i) => {
+    const card = input.cards.find((c) => c.id === i.refId && c.notPaying?.mode !== 'part');
+    return card ? [i.extraOnly ? withoutMinimum(card) : card] : [];
+  }), extra);
   const suggested: Record<string, Cents> = Object.fromEntries(pending.map((i) => [i.key, i.reservedCents + topUps[i.key]! + (extras[i.refId] ?? 0)]));
   return { leftCents, heldBackCents, suggested };
 }
 
 /** What checking must still cover before the next deposit: bills already due, less what is saved for them. */
-export function stillOwed(bills: Bill[], funds: Fund[], through: Month, billDay: number): Cents {
+export function stillOwed(bills: Bill[], funds: Fund[], through: SessionKey, schedule: PaySchedule): Cents {
   return sum(bills.map((b) => {
     if (b.paidFrom === 'other' || activeDue(b) === null) return 0;
-    return Math.max(0, owedFor(b, duesInSession(b, through, billDay).length) - (funds.find((f) => f.billId === b.id)?.balanceCents ?? 0));
+    return Math.max(0, owedFor(b, duesInSession(b, through, schedule).length) - (funds.find((f) => f.billId === b.id)?.balanceCents ?? 0));
   }));
 }

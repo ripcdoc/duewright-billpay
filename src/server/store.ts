@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sum, todayIn } from '../money/index.ts';
-import type { Bill, Card, CardOrder, DebtItem, Fund, Month, NotPaying, PlanSettings, PricePaid, PriceRise, Reminder, Snooze, Task } from '../money/index.ts';
+import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
+import type { Bill, Card, CardOrder, DebtItem, Fund, NotPaying, PaySchedule, PlanSettings, PricePaid, PriceRise, Reminder, SessionKey, Snooze, Task } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
@@ -32,7 +32,7 @@ export type FollowUp = { id: string; note: string; addedOn: string; addedBy: str
 /** What a bill's own payments say about its price. `recentCents` is only for monthly bills. */
 export type Price = { billId: string; rise: PriceRise | null; recentCents: number | null };
 export type Plan = { id: string; name: string; settings: PlanSettings };
-export type MonthPlan = { month: Month; planId: string; overrides: Partial<PlanSettings> };
+export type MonthPlan = { month: SessionKey; planId: string; overrides: Partial<PlanSettings> };
 
 export type AppState = {
   version: string;
@@ -50,7 +50,7 @@ export type AppState = {
   /** Null unless this person signs in with a second step. */
   twoStep: { backupCodesLeft: number } | null;
   people: Array<{ id: string; name: string; canSignIn: boolean }>;
-  settings: { billDay: number; billDaySet: boolean; timeZone: string; legacyImported: boolean; setupDone: boolean; sampleData: boolean;
+  settings: { billDay: number; billDaySet: boolean; schedule: PaySchedule; paycheckCents: number | null; timeZone: string; legacyImported: boolean; setupDone: boolean; sampleData: boolean;
     /** Usual reminder days for new bills. */
     leadDays: { monthly: number[]; other: number[] };
     cardOrder: CardOrder;
@@ -72,9 +72,12 @@ export type AppState = {
   unclearedCents: number;
   /** Those payments one by one, so they can be ticked off. */
   uncleared: Array<{ id: string; label: string; cents: number; paidOn: string }>;
-  completedMonths: Month[];
+  /** Months, or paydays when there are several a month. */
+  completedMonths: SessionKey[];
   /** The session still to do, or the one that is open. */
-  nextSession: Month;
+  nextSession: SessionKey;
+  /** What the last session left in checking for later paydays, until the next one comes. */
+  heldCents: number;
   session: SessionState | null;
   reminders: Reminder[];
   debtItems: DebtItem[];
@@ -99,6 +102,13 @@ export const setSetting = (db: Db, key: string, value: string) =>
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value);
 
 export const readCardOrder = (db: Db): CardOrder => (getSetting(db, 'cardOrder') === 'smallest' ? 'smallest' : 'apr');
+/** Once a month on the bill day, unless the household entered several paydays. */
+export function scheduleOf(db: Db): PaySchedule {
+  const paydays = JSON.parse(getSetting(db, 'paydays') ?? 'null') as PaySchedule | null;
+  return paydays ?? Number(getSetting(db, 'billDay') ?? 1);
+}
+/** What a paycheck usually brings, or null when it was not given. */
+export const paycheckOf = (db: Db): number | null => JSON.parse(getSetting(db, 'paycheckCents') ?? 'null');
 export const timeZoneOf = (db: Db) => getSetting(db, 'timeZone') ?? DEFAULT_TIME_ZONE;
 export const todayFor = (db: Db) => todayIn(new Date(), timeZoneOf(db));
 
@@ -201,6 +211,7 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
 export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'selfUpdate' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');
   const billDay = Number(savedBillDay ?? 1);
+  const schedule = scheduleOf(db);
   const today = todayFor(db);
   const bills = readBills(db);
   const cards = readCards(db);
@@ -208,7 +219,9 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
   const accounts = readAccounts(db);
   const completedMonths = (db.prepare("SELECT month FROM sessions WHERE status = 'completed' ORDER BY month").all() as Row[]).map((r) => r.month);
   const session = readSession(db, bills, cards, accounts);
-  const next = session?.month ?? nextSession(today, billDay, completedMonths);
+  const next = session?.month ?? nextSession(today, schedule, completedMonths);
+  const lastPlan = today >= sessionDay(next, schedule) ? undefined
+    : db.prepare("SELECT progress FROM sessions WHERE status = 'completed' ORDER BY month DESC LIMIT 1").get() as { progress: string } | undefined;
   const uncleared = (db.prepare(`SELECT id, label, amount_cents - from_fund_cents AS cents, paid_on AS paidOn FROM payments
     WHERE cleared = 0 AND source <> 'other' AND amount_cents > from_fund_cents ORDER BY paid_on, rowid`).all() as AppState['uncleared']);
   const debtItems = (db.prepare('SELECT * FROM debt_items ORDER BY deadline').all() as Row[])
@@ -229,18 +242,18 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
   const reminders = bySoonest([
     ...remindersFor(bills, debtItems, today),
     ...cardReminders(cards.filter((c) => c.endDate === null), leadDays.monthly, today),
-    ...otherReminders({ today, billDay, session: session || bills.length + cards.length === 0 ? null : next, checkups, tasks, choices }),
+    ...otherReminders({ today, schedule, session: session || bills.length + cards.length === 0 ? null : next, checkups, tasks, choices }),
   ]).filter((r) => !isSnoozed(r, snoozes, today));
   return {
     ...extra, me, today, completedMonths, session, uncleared, debtItems, tasks, checkups, reminders,
-    nextSession: next, emergencyUsedCents: emergencyUsed(db),
+    nextSession: next, heldCents: lastPlan ? JSON.parse(lastPlan.progress).plan?.heldCents ?? 0 : 0, emergencyUsedCents: emergencyUsed(db),
     twoStep: hasTwoStep(db, me.id) ? { backupCodesLeft: backupCodesLeft(db, me.id) } : null,
     people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
       .map((r) => ({ id: r.id, name: r.name, canSignIn: bool(r.can) })),
     followUps: db.prepare(`SELECT f.id, f.note, f.added_on AS addedOn, p.name AS addedBy FROM follow_ups f JOIN people p ON p.id = f.added_by
       WHERE f.done_on IS NULL ORDER BY f.rowid`).all() as FollowUp[],
     settings: {
-      billDay, billDaySet: savedBillDay !== undefined, timeZone: timeZoneOf(db),
+      billDay, billDaySet: savedBillDay !== undefined, schedule, paycheckCents: paycheckOf(db), timeZone: timeZoneOf(db),
       legacyImported: getSetting(db, 'legacyImportedOn') !== undefined,
       setupDone: getSetting(db, 'setupDone') !== undefined, sampleData: getSetting(db, 'sampleData') !== undefined,
       leadDays, cardOrder: readCardOrder(db), cardDebtStart: JSON.parse(getSetting(db, 'cardDebtStart') ?? 'null'),

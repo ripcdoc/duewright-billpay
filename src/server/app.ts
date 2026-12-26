@@ -6,10 +6,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calendarEvents, isCalendarKey, newCalendarKey, stopCalendar, toIcs } from './calendar.ts';
 import { isBillList, readLegacy } from '../import/legacy.ts';
 import {
-  assertDate, assertMonth, assignDifference, cardDuePaid, dateInMonth, effectivePlan, formatMoney, heldFor, markPaidOutside, monthOf, reconcile, resumePaying,
+  assertDate, assertSchedule, assertSession, assignDifference, cardDuePaid, dateInMonth, describePaydays, effectivePlan, formatMoney, heldFor, markPaidOutside, monthOf, reconcile, resumePaying,
   retireBill, setNotPaying, sum, taskDone,
 } from '../money/index.ts';
-import type { CardOrder, NotPaying, PlanSettings } from '../money/index.ts';
+import type { CardOrder, NotPaying, PlanSettings, SeveralPaydays } from '../money/index.ts';
 import { confirmPassword, endLogin, hashPassword, personFor, signIn, startLogin } from './auth.ts';
 import type { Person } from './auth.ts';
 import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
@@ -26,7 +26,7 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, refreshCardDue, saveFundBalances, setSetting, todayFor, writeBill,
+  audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -281,17 +281,33 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   };
 
   // ---- Settings, accounts and cards
-  app.put<{ Body: { billDay: number; timeZone: string } }>('/api/settings', body({ billDay: dueDay, timeZone: words(60) }), (req) =>
+  type SettingsInput = { billDay: number; timeZone: string; paydays?: SeveralPaydays | null; paycheckCents?: number | null };
+  app.put<{ Body: SettingsInput }>('/api/settings', body({
+    billDay: dueDay, timeZone: words(60), paycheckCents: orNull(money),
+    paydays: orNull({ anyOf: [
+      exactly({ days: { type: 'array', items: dueDay, minItems: 2, maxItems: 2 } }), exactly({ everyWeeks: { type: 'integer', enum: [1, 2] }, from: { type: 'string' } }),
+    ] }),
+  }, ['paydays', 'paycheckCents']), (req) =>
     change(req, (p) => {
-      const { billDay, timeZone } = req.body;
+      const { billDay, timeZone, paydays, paycheckCents } = req.body;
       try {
         new Intl.DateTimeFormat('en-US', { timeZone });
       } catch {
         throw new UserError('That time zone was not recognized');
       }
+      if (paydays !== undefined) {
+        if (paydays) orUserError(() => assertSchedule(paydays));
+        const before = getSetting(db, 'paydays') ?? 'null';
+        if (JSON.stringify(paydays) !== before) {
+          // An open session has already worked out which bills belong to it.
+          if (db.prepare("SELECT 1 FROM sessions WHERE status = 'active'").get()) throw new UserError('Finish the bill session that is open first. Then change the paydays.', 409);
+          setSetting(db, 'paydays', JSON.stringify(paydays));
+        }
+      }
+      if (paycheckCents !== undefined) setSetting(db, 'paycheckCents', JSON.stringify(paycheckCents));
       setSetting(db, 'billDay', String(billDay));
       setSetting(db, 'timeZone', timeZone);
-      audit(db, p, 'settings', `Set bill day to ${billDay} and time zone to ${timeZone}`);
+      audit(db, p, 'settings', `Set ${paydays ? `paydays to ${describePaydays(paydays)}` : `bill day to ${billDay}`} and time zone to ${timeZone}`);
     }));
 
   app.post<{ Body: AccountInput }>('/api/accounts', accountBody, (req) => change(req, (p) => {
@@ -675,7 +691,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   }));
   app.put<{ Params: { month: string }; Body: { planId: string; overrides: Partial<PlanSettings> } }>('/api/months/:month',
     body({ planId: words(), overrides: exactly(planFields, Object.keys(planFields)) }), (req) => change(req, (p) => {
-      orUserError(() => assertMonth(req.params.month));
+      orUserError(() => assertSession(req.params.month, scheduleOf(db)));
       const plan = db.prepare('SELECT name FROM plans WHERE id = ?').get(req.body.planId) as { name: string } | undefined;
       if (!plan) throw new UserError('That plan was not found', 404);
       db.prepare(`INSERT INTO month_plans (month, plan_id, overrides) VALUES (?, ?, ?)

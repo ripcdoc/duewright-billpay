@@ -1,6 +1,6 @@
 import { createContext, useContext, useId, useState } from 'react';
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
-import { amountDue, formatMoney } from '../money/index.ts';
+import { amountDue, formatMoney, isMonthKey, isMonthly } from '../money/index.ts';
 import type { Bill } from '../money/index.ts';
 import type { AppState } from '../server/store.ts';
 import { api, ApiError } from './api.ts';
@@ -49,6 +49,10 @@ export function useSave() {
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const showDate = (date: string) => dateFormat.format(new Date(`${date}T00:00:00Z`));
+/** A session's name: "January 2027", or its payday when there are several a month. */
+export const showSession = (key: string) => (isMonthKey(key) ? showMonth(key) : showDate(key));
+/** What one session covers, for a sentence: "this month" or "this payday". */
+export const period = (state: AppState) => (isMonthly(state.settings.schedule) ? 'month' : 'payday');
 export const showMonth = (month: string) => monthFormat.format(new Date(`${month}-01T00:00:00Z`));
 
 /** For a bill paid in part: "$200.00 of $900.00 paid". */

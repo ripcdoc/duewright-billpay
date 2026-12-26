@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { activeCardDue, activeDue, amountDue, cardMinimum, formatMoney, owedFor } from '../../money/index.ts';
+import { activeCardDue, activeDue, amountDue, cardMinimum, describePaydays, formatMoney, isMonthly, owedFor } from '../../money/index.ts';
 import type { BillRecord, CardRecord } from '../../server/store.ts';
 import { branding } from '../branding.ts';
 import { Form, Notice, partPaid, Screen, showDate, TextArea, useApp, useSave } from '../ui.tsx';
@@ -66,7 +66,7 @@ export function Handover() {
       {settings.handoverNote && <section><h2>Read this first</h2><p className="card notes">{settings.handoverNote}</p></section>}
       <section>
         <h2>How it works</h2>
-        <p>Bills are paid once a month, around day {settings.billDay}. Nothing is paid by Duewright itself. Each bill is paid on the company's own website or by phone, unless it says autopay.</p>
+        <p>{isMonthly(settings.schedule) ? `Bills are paid once a month, around day ${settings.billDay}.` : `Bills are paid on each payday, ${describePaydays(settings.schedule)}. Each bill is paid on the last payday before it is due.`} Nothing is paid by Duewright itself. Each bill is paid on the company's own website or by phone, unless it says autopay.</p>
       </section>
       {groups.filter(([, list]) => list.length).map(([title, list]) => (
         <section key={title}>

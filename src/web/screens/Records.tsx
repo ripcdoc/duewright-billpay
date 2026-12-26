@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatMoney, sum } from '../../money/index.ts';
+import { formatMoney, sum, isMonthKey } from '../../money/index.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
 import { downloadCsv } from '../csv.ts';
@@ -36,7 +36,7 @@ export function Payments() {
   const [words, setWords] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const monthOfRow = (p: Paid) => p.month ?? p.paidOn.slice(0, 7);
+  const monthOfRow = (p: Paid) => (p.month ?? p.paidOn).slice(0, 7);
   const totals = new Map<string, number>();
   for (const p of rows ?? []) totals.set(monthOfRow(p), (totals.get(monthOfRow(p)) ?? 0) + p.amountCents);
   const compare = (month: string, back: number, name: string) => {
@@ -93,7 +93,7 @@ export function Payments() {
         <details key={month} open={i === 0}>
           <summary>{showMonth(month)}: {formatMoney(total)}</summary>
           <p className="hint">{[compare(month, 1, 'the month before'), compare(month, 12, 'a year earlier')].filter(Boolean).join(' · ')}</p>
-          {state.completedMonths.includes(month) && <a className="button compact" href={`#/report/${month}`}>Report to print</a>}
+          {state.completedMonths.filter((m) => m.startsWith(month)).map((m) => <a key={m} className="button compact" href={`#/report/${m}`}>{isMonthKey(m) ? 'Report to print' : `Report for ${showDate(m)}`}</a>)}
           {rows!.filter((p) => monthOfRow(p) === month).map(payment)}
         </details>
       ))}

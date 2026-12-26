@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatMoney, parseMoney, payoff, payoffCards } from '../../money/index.ts';
+import { formatMoney, parseMoney, payoff, payoffCards, monthOf } from '../../money/index.ts';
 import type { AppState, CardRecord } from '../../server/store.ts';
 import { Icon } from '../icons.tsx';
 import { backTo } from '../nav.ts';
@@ -55,7 +55,7 @@ export function Cards() {
   const cards = state.cards.filter((c) => c.endDate === null);
   const { counted, noApr } = payoffCards(cards, state.today);
   // The date is only shown when nothing is missing from it.
-  const done = noApr.length > 0 || counted.length === 0 ? null : payoff(counted, startingExtra(state), state.settings.cardOrder, state.nextSession).paidOffIn;
+  const done = noApr.length > 0 || counted.length === 0 ? null : payoff(counted, startingExtra(state), state.settings.cardOrder, monthOf(state.nextSession)).paidOffIn;
   return (
     <Screen title="Credit cards">
       <CardSwitch at="cards" />

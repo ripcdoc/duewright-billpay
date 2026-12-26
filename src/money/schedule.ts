@@ -1,7 +1,9 @@
 import type { Bill, NotPaying } from './model.ts';
 import type { Cents } from './cents.ts';
-import { addMonths, dateInMonth, dayOf, monthOf } from './dates.ts';
-import type { ISODate, Month } from './dates.ts';
+import { addMonths, dateInMonth, monthOf } from './dates.ts';
+import type { ISODate } from './dates.ts';
+import { payingSession } from './paydays.ts';
+import type { PaySchedule, SessionKey } from './paydays.ts';
 
 /** The due date after `due`, or null for a one-time bill. */
 export function dueAfter(bill: Pick<Bill, 'everyMonths' | 'dueDay'>, due: ISODate): ISODate | null {
@@ -55,17 +57,11 @@ export const usualRoom = (usualCents: Cents): Cents => Math.max(10_00, Math.floo
 export const isUnusual = (usualCents: Cents, actualCents: Cents): boolean =>
   usualCents > 0 && actualCents > 0 && Math.abs(actualCents - usualCents) > usualRoom(usualCents);
 
-/** The month whose session pays a bill: the last session on or before its due date. */
-export function payingMonth(due: ISODate, billDay: number): Month {
-  const month = monthOf(due);
-  return dayOf(due) >= dayOf(dateInMonth(month, billDay)) ? month : addMonths(month, -1);
-}
-
 /** Every due date this session has to deal with, oldest first. More than one if earlier ones were missed. */
-export function duesInSession(bill: Bill, session: Month, billDay: number): ISODate[] {
+export function duesInSession(bill: Bill, session: SessionKey, schedule: PaySchedule): ISODate[] {
   const dues: ISODate[] = [];
   let due = activeDue(bill);
-  while (due !== null && payingMonth(due, billDay) <= session && (bill.endDate === null || due <= bill.endDate)) {
+  while (due !== null && payingSession(due, schedule) <= session && (bill.endDate === null || due <= bill.endDate)) {
     dues.push(due);
     due = dueAfter(bill, due);
   }
@@ -73,11 +69,11 @@ export function duesInSession(bill: Bill, session: Month, billDay: number): ISOD
 }
 
 /** Due before the next session, or already overdue. */
-export function isDueInSession(bill: Bill, session: Month, billDay: number): boolean {
-  return duesInSession(bill, session, billDay).length > 0;
+export function isDueInSession(bill: Bill, session: SessionKey, schedule: PaySchedule): boolean {
+  return duesInSession(bill, session, schedule).length > 0;
 }
 
-export const billsDueInSession = (bills: Bill[], session: Month, billDay: number): Bill[] =>
+export const billsDueInSession = (bills: Bill[], session: SessionKey, schedule: PaySchedule): Bill[] =>
   bills
-    .filter((b) => isDueInSession(b, session, billDay))
+    .filter((b) => isDueInSession(b, session, schedule))
     .sort((a, b) => (activeDue(a)! < activeDue(b)! ? -1 : activeDue(a)! > activeDue(b)! ? 1 : 0));

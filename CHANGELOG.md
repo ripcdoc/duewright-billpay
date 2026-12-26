@@ -6,6 +6,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.15.1, restore that copy or a snapshot.
 
+- **More than one payday a month.** Under Settings, Paydays, choose twice a month, every two weeks or every week. Each payday gets its own short session, which pays what is due before the next one. Living money and savings are shared out between the paydays. Enter what a paycheck usually brings, and money is kept back when a later payday's bills need more than that. Once a month stays the normal setting, and nothing changes for you if you keep it.
 - **Living money is part of setup.** Until an amount is entered, every plan says that nothing is kept back for groceries and gas.
 - **Paying part of a bill no longer closes it.** When you record less than the bill, Duewright asks whether the rest is still owed. If it is, the rest stays on your list with the same due date, and you can pay it in as many parts as you need.
 - **Unpaid bills come before extra card payments.** When money frees up during a session, cards are still offered their minimum, but nothing extra while bills on the list are not covered.

@@ -2,6 +2,8 @@ import type { Cents } from './cents.ts';
 import { addDays, addMonths, dateInMonth, monthOf } from './dates.ts';
 import type { ISODate } from './dates.ts';
 import type { Card } from './model.ts';
+import { isFirstOfMonth, isMonthly, payingSession } from './paydays.ts';
+import type { PaySchedule, SessionKey } from './paydays.ts';
 import { cardMinimum } from './plan.ts';
 
 /** The first day on or after `date` that a card with this due day is due. */
@@ -35,3 +37,13 @@ export function cardDueAfterPayment(card: Card, amountCents: Cents, paidOn: ISOD
   const dealtWith = dateInMonth(addMonths(monthOf(due), -1), card.dueDay);
   return paidOn > dealtWith ? cardDuePaid(card, paidOn) : card.nextDue;
 }
+
+/** Whether this session pays the card's minimum. Once a month, every card is. With more paydays, each is paid at the last one on or before its due date. */
+export function isCardInSession(card: Card, session: SessionKey, schedule: PaySchedule): boolean {
+  if (isMonthly(schedule)) return true;
+  if (card.dueDay === null) return isFirstOfMonth(session, schedule);
+  const due = activeCardDue(card);
+  return due !== null && payingSession(due, schedule) <= session;
+}
+/** For a payday that does not pay this card's minimum: it can still get extra money. */
+export const withoutMinimum = (card: Card): Card => ({ ...card, minimumCents: 0 });

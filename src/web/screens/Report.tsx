@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { formatMoney, isUnusual, sum } from '../../money/index.ts';
+import { formatMoney, isMonthKey, isUnusual, sum } from '../../money/index.ts';
 import type { Report } from '../../server/report.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
-import { Goal, Problem, Screen, showDate, showMonth, useApp, useSave } from '../ui.tsx';
+import { Goal, Problem, Screen, showDate, showSession, useApp, useSave } from '../ui.tsx';
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h2>{title}</h2>{children}</section>;
 export const Line = ({ title, amount, detail }: { title: string; amount: string; detail?: string }) => (
@@ -35,7 +35,7 @@ export function MonthReport({ month }: { month: string }) {
   const planned = (p: Paid) => {
     const item = s?.items.find((i) => i.key === p.key);
     if (!item) return undefined;
-    if (item.kind === 'card') return `minimum ${formatMoney(item.plannedCents)}`;
+    if (item.kind === 'card') return item.plannedCents === 0 ? 'extra payment' : `minimum ${formatMoney(item.plannedCents)}`;
     if (item.status === 'part' || payments.filter((x) => x.key === p.key).length > 1) return `part of ${formatMoney(item.plannedCents)}`;
     const apart = p.amountCents - item.plannedCents;
     return `estimate ${formatMoney(item.plannedCents)}${isUnusual(item.plannedCents, p.amountCents) ? `, ${formatMoney(Math.abs(apart))} ${apart > 0 ? 'more' : 'less'} than usual` : ''}`;
@@ -45,7 +45,7 @@ export function MonthReport({ month }: { month: string }) {
   const moved = s?.transfers.filter((t) => t.done) ?? [];
   const notMoved = s?.transfers.filter((t) => !t.done) ?? [];
   return (
-    <Screen title={`${showMonth(month)} report`} back="/payments">
+    <Screen title={`${showSession(month)} report`} back="/payments">
       <img className="logo print-only" src={branding.logo.full} alt={branding.fullName} />
       {(state.practice || state.settings.sampleData) && <p className="notice"><strong>{state.practice ? 'Practice.' : 'Sample data.'}</strong> These are not real records.</p>}
       {s
@@ -56,6 +56,7 @@ export function MonthReport({ month }: { month: string }) {
         <div className="rows">
           <Line title="Money in" amount={formatMoney(s.moneyInCents)} />
           <Line title="Living money" amount={formatMoney(s.livingCents + Math.min(0, s.leftCents))} />
+          {(s.heldCents ?? 0) > 0 && <Line title="Kept for later paydays" amount={formatMoney(s.heldCents!)} />}
           <Line title="Not assigned" amount={formatMoney(Math.max(0, s.leftCents))} />
         </div>
       )}
@@ -94,7 +95,7 @@ export function MonthReport({ month }: { month: string }) {
         <Part title="Not paying"><div className="rows">{having('notPaying').map((i) => <Line key={i.key} title={i.label} amount={formatMoney(i.plannedCents)} />)}</div></Part>
       )}
       {otherPayments.length > 0 && (
-        <Part title={`Also paid in ${showMonth(month)}`}>
+        <Part title={isMonthKey(month) ? `Also paid in ${showSession(month)}` : 'Also paid before the next payday'}>
           <div className="rows">
             {otherPayments.map((p, i) => <Line key={i} title={p.label} amount={formatMoney(p.amountCents)} detail={describe(p)} />)}
             <Total cents={sum(otherPayments.map((p) => p.amountCents))} />

@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import {
-  allocate, assertDate, cardDueAfterPayment, assertMonth, addMonths, dateInMonth, duesInSession, effectivePlan, isPausedOn, formatMoney, monthOf, recordBillPayment, recordContribution, recordOneOff,
-  sessionMoney, sessionPlanFrom, sum,
+  allocate, assertDate, assertSession, cardDueAfterPayment, duesInSession, effectivePlan, isMonthly, isPausedOn, formatMoney, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
+  sessionAfter, sessionBefore, sessionDay, sessionMoney, sessionPlanFrom, sum,
 } from '../money/index.ts';
-import type { Cents, Fund, Household, ISODate, Month, Outcome, PlanSettings, SessionItem, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
+import type { Cents, Fund, Household, ISODate, Outcome, PlanSettings, SessionItem, SessionKey, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
-import { audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, refreshCardDue, todayFor } from './store.ts';
+import { audit, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, refreshCardDue, scheduleOf, todayFor } from './store.ts';
 import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
 /** What is needed to take one payment back exactly. */
-type Before = { nextDue: ISODate | null; owedCents: Cents | null; contributedThrough: Month | null; cardCents: Cents | null; statementCents?: Cents | null; partPaidCents?: Cents };
+type Before = { nextDue: ISODate | null; owedCents: Cents | null; contributedThrough: SessionKey | null; cardCents: Cents | null; statementCents?: Cents | null; partPaidCents?: Cents };
 /** Saved after every step, so a session can stop and carry on later. */
 type Progress = {
   payerId: string;
@@ -30,17 +30,19 @@ type Progress = {
   /** Kept for the printed report. */
   finished?: FinishedMonth;
 };
-type SessionRow = { id: string; month: Month; startedBy: string; progress: Progress };
+type SessionRow = { id: string; month: SessionKey; startedBy: string; progress: Progress };
 
 export type SessionState = {
-  id: string; month: Month; startedBy: string; payer: Person; step: string; checkingCents: Cents | null; addedCents: Cents;
+  id: string; month: SessionKey; startedBy: string; payer: Person; step: string; checkingCents: Cents | null; addedCents: Cents;
   /** null until this month's plan is agreed. */
   items: Array<SessionItem & Outcome & { reason: string | null; suggestedCents: Cents }> | null;
   transfers: Array<SessionTransfer & { accountName: string; status: 'pending' | 'done' | 'skipped' }>;
   planId: string | null;
   livingCents: Cents;
+  /** Left in checking for later paydays. */
+  heldCents: Cents;
   leftCents: Cents;
-  /** Unpaid bills that no money is kept for. They come before extra card payments. */
+  /** Unpaid bills, and later paydays, that no money is kept for. They come before extra card payments. */
   heldBackCents: Cents;
   /** Nothing is recorded yet, so the plan can still change or the session can be dropped. */
   canChangePlan: boolean;
@@ -59,10 +61,9 @@ function active(db: Db): SessionRow {
 const saveProgress = (db: Db, row: SessionRow) => db.prepare('UPDATE sessions SET progress = ? WHERE id = ?').run(JSON.stringify(row.progress), row.id);
 
 type PaidRow = { bill_id: string | null; card_id: string | null; amount_cents: number; from_fund_cents: number; source: string };
-const billDayOf = (db: Db) => Number(getSetting(db, 'billDay') ?? 1);
 function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRecord[]) {
-  const billDay = billDayOf(db);
-  const stillDue = (id: string) => bills.some((b) => b.id === id && duesInSession(b, row.month, billDay).length > 0);
+  const schedule = scheduleOf(db);
+  const stillDue = (id: string) => bills.some((b) => b.id === id && duesInSession(b, row.month, schedule).length > 0);
   const outcomes: Record<string, Outcome> = {};
   const reasons: Record<string, string> = {};
   const keyOf = (r: { bill_id: string | null; card_id: string | null }) => (r.bill_id ? `bill:${r.bill_id}` : `card:${r.card_id}`);
@@ -83,7 +84,7 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
     const now = item.kind === 'bill' ? bills.find((b) => b.id === item.refId) : cards.find((c) => c.id === item.refId);
     // A pause drops an item only while it hides what is due. One that has ended, or ends before the due date, does not.
     const paused = now?.notPaying?.mode === 'paused'
-      && (item.kind === 'bill' ? !stillDue(item.refId) : isPausedOn(now.notPaying, dateInMonth(row.month, billDay)));
+      && (item.kind === 'bill' ? !stillDue(item.refId) : isPausedOn(now.notPaying, sessionDay(row.month, schedule)));
     const dropped = !now || now.endDate !== null || now.notPaying?.mode === 'none' || paused;
     outcomes[item.key] = { status: dropped ? 'notPaying' : 'pending', paidCents: 0, fromCheckingCents: 0 };
   }
@@ -102,14 +103,16 @@ export function readSession(db: Db, bills: BillRecord[], cards: CardRecord[], ac
     id: row.id, month: row.month, startedBy: row.startedBy, payer, step: p.step, checkingCents: p.checkingCents, addedCents: p.addedCents,
     planId: p.planId, canChangePlan: nothingRecorded(db, row),
   };
-  if (!plan) return { ...base, items: null, transfers: [], livingCents: 0, leftCents: 0, heldBackCents: 0 };
+  if (!plan) return { ...base, items: null, transfers: [], livingCents: 0, heldCents: 0, leftCents: 0, heldBackCents: 0 };
   const { outcomes, reasons } = outcomesOf(db, row, bills, cards);
   const { leftCents, heldBackCents, suggested } = sessionMoney({
     plan, outcomes, cards, otherSpentCents: p.otherSpentCents, transfersSkipped: Object.keys(p.transfers).filter((a) => p.transfers[a] === 'skipped'),
   });
   return {
-    ...base, leftCents, heldBackCents, livingCents: plan.livingCents,
-    items: plan.items.map((i) => ({ ...i, ...outcomes[i.key]!, reason: reasons[i.key] ?? null, suggestedCents: suggested[i.key] ?? i.plannedCents })),
+    ...base, leftCents, heldBackCents, livingCents: plan.livingCents, heldCents: plan.heldCents ?? 0,
+    items: plan.items.map((i) => ({ ...i, ...outcomes[i.key]!, reason: reasons[i.key] ?? null, suggestedCents: suggested[i.key] ?? i.plannedCents }))
+      // A card that belongs to another payday is only a step when there is extra money for it.
+      .filter((i) => !i.extraOnly || i.status === 'paid' || i.status === 'skipped' || (i.status === 'pending' && i.suggestedCents > 0)),
     transfers: plan.transfers.map((t) => ({ ...t, accountName: accounts.find((a) => a.id === t.accountId)?.name ?? '', status: p.transfers[t.accountId] ?? 'pending' })),
   };
 }
@@ -120,16 +123,17 @@ const personById = (db: Db, id: string): Person => {
   return p;
 };
 
-export function startSession(db: Db, me: Person, month: Month, payerId: string): void {
-  orUserError(() => assertMonth(month));
+export function startSession(db: Db, me: Person, month: SessionKey, payerId: string): void {
+  const schedule = scheduleOf(db);
+  orUserError(() => assertSession(month, schedule));
   const payer = personById(db, payerId);
   if (activeRow(db)) throw new UserError('A bill session is already open. Carry on with that one.', 409);
-  if (db.prepare('SELECT 1 FROM sessions WHERE month = ?').get(month)) throw new UserError('That month is already done. To pay something else, use "Something came up" on the home screen.', 409);
-  const thisMonth = monthOf(todayFor(db));
-  const done = db.prepare("SELECT max(month) AS month FROM sessions WHERE status = 'completed'").get() as { month: Month | null };
-  // Someone who finished next month early can carry on to the month after it.
-  const latest = addMonths(done.month !== null && done.month > thisMonth ? done.month : thisMonth, 1);
-  if (month < addMonths(thisMonth, -1) || month > latest) throw new UserError('That month is too far away for a session');
+  if (db.prepare('SELECT 1 FROM sessions WHERE month = ?').get(month)) throw new UserError(`That ${isMonthly(schedule) ? 'month' : 'payday'} is already done. To pay something else, use "Something came up" on the home screen.`, 409);
+  const current = isMonthly(schedule) ? todayFor(db).slice(0, 7) : payingSession(todayFor(db), schedule);
+  const done = db.prepare("SELECT max(month) AS month FROM sessions WHERE status = 'completed'").get() as { month: SessionKey | null };
+  // Someone who finished the next one early can carry on to the one after it.
+  const latest = sessionAfter(done.month !== null && done.month > current ? done.month : current, schedule);
+  if (month < sessionBefore(current, schedule) || month > latest) throw new UserError(`That ${isMonthly(schedule) ? 'month' : 'payday'} is too far away for a session`);
   const progress: Progress = {
     payerId, step: 'checking', checkingCents: null, addedCents: 0, plan: null, planId: null, transfers: {}, otherSpentCents: 0, before: {},
   };
@@ -193,8 +197,8 @@ export function agreePlan(db: Db, me: Person, input: AgreeInput): void {
   if (!nothingRecorded(db, row)) throw new UserError('Payments are already recorded, so this plan can no longer change');
   const plan = readPlans(db).find((p) => p.id === input.planId);
   if (!plan) throw new UserError('That plan was not found', 404);
-  const settings = orUserError(() => effectivePlan(plan.settings, input.overrides));
-  const billDay = billDayOf(db);
+  const schedule = scheduleOf(db);
+  const settings = orUserError(() => effectivePlan(planForSession(plan.settings, schedule), input.overrides));
   const bills = readBills(db);
   const cards = readCards(db).filter((c) => c.endDate === null);
   const funds = readFunds(db);
@@ -202,13 +206,13 @@ export function agreePlan(db: Db, me: Person, input: AgreeInput): void {
   const { n: unclearedCents } = db.prepare(`SELECT coalesce(sum(amount_cents - from_fund_cents), 0) AS n FROM payments
     WHERE cleared = 0 AND source <> 'other'`).get() as { n: number };
   const result = orUserError(() => allocate({
-    session: month, billDay, checkingCents: progress.checkingCents! + progress.addedCents, unclearedCents, bills, cards, funds, plan: settings, cardOrder,
+    session: month, schedule, paycheckCents: paycheckOf(db), checkingCents: progress.checkingCents! + progress.addedCents, unclearedCents, bills, cards, funds, plan: settings, cardOrder,
     confirmedSaveAhead: input.saveAhead,
   }));
   if ((result.shortfallCents > 0 || result.savingLess.length > 0) && !input.acceptShort) {
     throw new UserError('This plan does not cover everything. Look at what is short, then confirm it.', 409);
   }
-  progress.plan = sessionPlanFrom(result, bills, cards, funds, settings, month, billDay, cardOrder);
+  progress.plan = sessionPlanFrom(result, bills, cards, funds, settings, month, schedule, cardOrder);
   progress.planId = plan.id;
   progress.step = 'pay';
   progress.otherSpentCents = 0;
@@ -266,8 +270,10 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     label = card.name;
     before = { nextDue: card.nextDue, owedCents: null, contributedThrough: null, cardCents: card.balanceCents, statementCents: card.statementCents ?? null };
     insert({ cardId: id, label, due: null, fromFund: 0, fundId: null, source: 'checking' });
+    // Extra on an earlier payday may arrive before the statement does, so it never counts as the minimum.
+    const nextDue = item?.extraOnly ? card.nextDue : cardDueAfterPayment(card, input.amountCents, input.paidOn);
     db.prepare('UPDATE cards SET balance_cents = ?, statement_cents = max(0, statement_cents - ?), next_due = ? WHERE id = ?')
-      .run(Math.max(0, card.balanceCents - input.amountCents), input.amountCents, cardDueAfterPayment(card, input.amountCents, input.paidOn), id);
+      .run(Math.max(0, card.balanceCents - input.amountCents), input.amountCents, nextDue, id);
   } else {
     const bill = bills.find((b) => b.id === id);
     if (!bill) throw new UserError('That bill was not found', 404);
@@ -367,10 +373,10 @@ export function transfer(db: Db, me: Person, accountId: string, done: boolean): 
 /** The month as it stands at the moment it is finished. */
 function summarize(db: Db, row: SessionRow): FinishedMonth {
   const [bills, cards, accounts] = [readBills(db), readCards(db), readAccounts(db)];
-  const { items, transfers, payer, livingCents, leftCents } = readSession(db, bills, cards, accounts)!;
+  const { items, transfers, payer, livingCents, heldCents, leftCents } = readSession(db, bills, cards, accounts)!;
   return {
     finishedOn: todayFor(db), payer: payer.name, planName: readPlans(db).find((p) => p.id === row.progress.planId)?.name ?? '',
-    moneyInCents: row.progress.plan!.moneyInCents, livingCents, leftCents,
+    moneyInCents: row.progress.plan!.moneyInCents, livingCents, heldCents, leftCents,
     items: items!.flatMap(({ key, label, kind, status, plannedCents, reason }) => (status === 'pending' ? [] : [{ key, label, kind, status, plannedCents, reason }])),
     transfers: transfers.map(({ status, ...t }) => ({ ...t, done: status === 'done' })),
     goals: readFunds(db).flatMap((f) => {
@@ -387,7 +393,7 @@ export function finishSession(db: Db, me: Person, skipRest: boolean): void {
   const plan = row.progress.plan;
   if (!plan) throw new UserError('Agree the plan first');
   const { outcomes } = outcomesOf(db, row, readBills(db), readCards(db));
-  const items = plan.items.filter((i) => outcomes[i.key]!.status === 'pending');
+  const items = plan.items.filter((i) => outcomes[i.key]!.status === 'pending' && !i.extraOnly);
   const transfers = plan.transfers.filter((t) => !row.progress.transfers[t.accountId]);
   if (items.length + transfers.length > 0 && !skipRest) {
     throw new UserError(`Not finished yet: ${[...items.map((i) => i.label), ...(transfers.length ? ['the savings transfer'] : [])].join(', ')}`, 409);

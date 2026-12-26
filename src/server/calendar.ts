@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { activeCardDue, activeDue, addDays, addMonths, cardDueFrom, dateInMonth, dueAfter, monthOf } from '../money/index.ts';
+import { activeCardDue, activeDue, addDays, addMonths, cardDueFrom, dateInMonth, dueAfter, monthOf, sessionAfter, sessionDay } from '../money/index.ts';
 import type { ISODate } from '../money/index.ts';
 import type { Db } from './db.ts';
 import { getSetting, setSetting } from './store.ts';
@@ -9,7 +9,7 @@ const MONTHS_AHEAD = 12;
 type CalendarEvent = { id: string; date: ISODate; title: string };
 
 /** Due dates from what is owed now to a year ahead. Names and dates only, never an amount: this text is copied to phones and calendar services. */
-export function calendarEvents(s: Pick<AppState, 'today' | 'bills' | 'cards' | 'tasks' | 'debtItems' | 'nextSession'> & { settings: Pick<AppState['settings'], 'billDay'> }): CalendarEvent[] {
+export function calendarEvents(s: Pick<AppState, 'today' | 'bills' | 'cards' | 'tasks' | 'debtItems' | 'nextSession'> & { settings: Pick<AppState['settings'], 'schedule'> }): CalendarEvent[] {
   const last = dateInMonth(addMonths(monthOf(s.today), MONTHS_AHEAD), 31);
   const events: CalendarEvent[] = [];
   const repeat = (id: string, title: string, first: ISODate | null, next: (due: ISODate) => ISODate | null, end = last) => {
@@ -23,7 +23,9 @@ export function calendarEvents(s: Pick<AppState, 'today' | 'bills' | 'cards' | '
     if (!d.done && debt) events.push({ id: `deadline-${d.id}`, date: d.deadline, title: `Deadline on ${debt.name}` });
   }
   if (s.bills.length + s.cards.length > 0) {
-    repeat('billday', 'Bill day', dateInMonth(s.nextSession, s.settings.billDay), (due) => dateInMonth(addMonths(monthOf(due), 1), s.settings.billDay));
+    const { schedule } = s.settings;
+    let key = s.nextSession;
+    repeat('billday', 'Bill day', sessionDay(key, schedule), () => sessionDay(key = sessionAfter(key, schedule), schedule));
   }
   return events.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
