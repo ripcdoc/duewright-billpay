@@ -338,4 +338,14 @@ ALTER TABLE accounts ADD COLUMN closed_on TEXT;
 ALTER TABLE bills ADD COLUMN part_paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (part_paid_cents >= 0);
 `,
   },
+  {
+    version: 12,
+    name: 'part payments on cards, and correcting payments',
+    sql: `
+-- Already paid toward a card's minimum, when the rest of that minimum is still owed.
+ALTER TABLE cards ADD COLUMN part_paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (part_paid_cents >= 0);
+-- What recording this payment changed, as JSON, so that it can be taken back without touching later corrections. null for older payments.
+ALTER TABLE payments ADD COLUMN changed TEXT;
+`,
+  },
 ];
