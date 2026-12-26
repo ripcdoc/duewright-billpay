@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  addMonths, dateInMonth, dayOf, effectivePlan, formatMoney, parseMoney, sourcesFor, stillOwed, sum,
+  dayOf, effectivePlan, formatMoney, parseMoney, planForSession, sessionBefore, sessionDay, sourcesFor, stillOwed, sum,
 } from '../../money/index.ts';
 import type { SourceKind } from '../../money/index.ts';
 import type { AppState, BillInput } from '../../server/store.ts';
@@ -15,13 +15,13 @@ function protectedMoney(state: AppState) {
   if (session?.items) {
     const items = session.items.map((i) => (i.status === 'pending' || i.status === 'skipped' ? i.reservedCents
       : i.status === 'part' ? Math.max(0, i.reservedCents - i.fromCheckingCents) : 0));
-    return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)), livingCents: session.livingCents };
+    return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)) + session.heldCents, livingCents: session.livingCents };
   }
   // Until the next bill day arrives, its bills wait for that deposit. Only older ones need covering now.
-  const month = today >= dateInMonth(state.nextSession, settings.billDay) ? state.nextSession : addMonths(state.nextSession, -1);
+  const month = today >= sessionDay(state.nextSession, settings.schedule) ? state.nextSession : sessionBefore(state.nextSession, settings.schedule);
   const chosen = state.monthPlans.find((m) => m.month === month);
   const plan = state.plans.find((p) => p.id === (chosen?.planId ?? 'normal')) ?? state.plans[0]!;
-  return { unpaidCents: stillOwed(state.bills, state.funds, month, settings.billDay), livingCents: effectivePlan(plan.settings, chosen?.overrides).livingCents };
+  return { unpaidCents: stillOwed(state.bills, state.funds, month, settings.schedule) + state.heldCents, livingCents: effectivePlan(planForSession(plan.settings, settings.schedule), chosen?.overrides).livingCents };
 }
 
 export function OneOff() {
@@ -56,11 +56,11 @@ export function OneOff() {
     );
   }
   if (stage === 'wait') {
-    const sessionDay = dateInMonth(state.nextSession, state.settings.billDay);
+    const nextDay = sessionDay(state.nextSession, state.settings.schedule);
     return (
       <Screen title={`Can ${label.trim()} wait?`}>
-        <p>{state.session ? 'A bill session is open now.' : `The next bill session is around ${showDate(sessionDay)}.`} This is due {showDate(due)}.</p>
-        {!state.session && due < sessionDay && <Notice>That is before the next session, so it may be late if it waits.</Notice>}
+        <p>{state.session ? 'A bill session is open now.' : `The next bill session is around ${showDate(nextDay)}.`} This is due {showDate(due)}.</p>
+        {!state.session && due < nextDay && <Notice>That is before the next session, so it may be late if it waits.</Notice>}
         <button className="primary" onClick={() => next('source')}>No, pay it now</button>
         <button onClick={() => next('later')}>Yes, add it to the next session</button>
         <button onClick={() => next('what')}>Go back</button>

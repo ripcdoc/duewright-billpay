@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { activeDue, addDays, formatMoney, isPausedOn, owedFor } from '../../money/index.ts';
+import { activeDue, addDays, describePaydays, formatMoney, isPausedOn, owedFor } from '../../money/index.ts';
 import { branding } from '../branding.ts';
 import { comeBackTo } from '../nav.ts';
 import { Field, Form, Notice, Problem, Row, Screen, showDate, useApp, useSave } from '../ui.tsx';
+
+const sentence = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 export function Setup() {
   const { state } = useApp();
@@ -22,7 +24,7 @@ export function Setup() {
         </div>
       )}
       <nav className="rows" aria-label="Setup steps">
-        <Row href="/settings" title="Bill day and time zone" detail={mark(settings.billDaySet, settings.billDaySet ? `Day ${settings.billDay} of the month` : 'When the money usually arrives')} />
+        <Row href="/settings" title="Paydays and time zone" detail={mark(settings.billDaySet, settings.billDaySet ? sentence(describePaydays(settings.schedule)) : 'When the money usually arrives')} />
         <Row href="/settings" title="The other person" detail={mark(canSignIn > 1, canSignIn > 1 ? `${canSignIn} people can sign in` : 'Give them their own sign-in')} />
         <Row href={state.accounts.length ? '/savings' : '/accounts/new'} title="Savings and accounts" detail={mark(state.accounts.length > 0, state.accounts.length ? `${state.accounts.length} added` : 'Where money for big bills is held')} />
         <Row href="/bills/new" title="Bills and debts" detail={mark(state.bills.length > 0, state.bills.length ? `${state.bills.length} added. Add another` : 'Add them one at a time')} />

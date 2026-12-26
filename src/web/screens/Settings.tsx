@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { isMonthly, parseMoney } from '../../money/index.ts';
 import type { SelfUpdate } from '../../server/self-update.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
 import { backTo } from '../nav.ts';
-import { count, Field, Form, Notice, Problem, Row, Screen, Select, useApp, useSave } from '../ui.tsx';
+import { asText, count, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, useApp, useSave } from '../ui.tsx';
 
 export const showTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
@@ -14,6 +15,11 @@ export function Settings() {
   const person = useSave();
   const password = useSave();
   const [billDay, setBillDay] = useState(String(settings.billDay));
+  const { schedule } = settings;
+  const [often, setOften] = useState(isMonthly(schedule) ? 'month' : 'days' in schedule ? 'twice' : String(schedule.everyWeeks));
+  const [days, setDays] = useState<[string, string]>(!isMonthly(schedule) && 'days' in schedule ? [String(schedule.days[0]), String(schedule.days[1])] : ['1', '15']);
+  const [from, setFrom] = useState(!isMonthly(schedule) && 'from' in schedule ? schedule.from : '');
+  const [paycheck, setPaycheck] = useState(asText(settings.paycheckCents));
   const [timeZone, setTimeZone] = useState(settings.timeZone);
   const [name, setName] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -29,17 +35,39 @@ export function Settings() {
         <Row href="/calendar" title="Due dates in your calendar" detail={state.settings.calendarOn ? 'On' : 'Off'} />
         <Row href="/import-bills" title="Add bills from a spreadsheet" />
         {!settings.legacyImported && <Row href="/import" title="Import from the old app" />}
-        <Row href="/setup" title="Setup steps" detail="Bill day, accounts, bills, cards and reminders" />
+        <Row href="/setup" title="Setup steps" detail="Paydays, accounts, bills, cards and reminders" />
         <Row href="/about" title="About Duewright" detail={state.update?.newer ? `Version ${state.version}. Version ${state.update.newer} is available.` : `Version ${state.version}`} />
       </nav>
       <section>
-        <h2>Bill day</h2>
+        <h2>Paydays</h2>
         <Form busy={main.busy} error={main.error} action="Save" onSubmit={() => {
+          setDone('');
+          const isDay = (day: number) => Number.isInteger(day) && day >= 1 && day <= 31;
           const day = Number(billDay);
-          if (!Number.isInteger(day) || day < 1 || day > 31) return main.setError('Enter a day from 1 to 31.');
-          void main.save('PUT', '/api/settings', { billDay: day, timeZone }, () => setDone('settings'));
+          const two = days.map(Number) as [number, number];
+          if (often === 'month' && !isDay(day)) return main.setError('Enter a day from 1 to 31.');
+          if (often === 'twice' && !two.every(isDay)) return main.setError('Enter both paydays as days from 1 to 31.');
+          if ((often === '1' || often === '2') && !from) return main.setError('Enter the date of your last or next payday.');
+          const cents = paycheck.trim() === '' ? null : parseMoney(paycheck);
+          if (often !== 'month' && paycheck.trim() !== '' && (cents === null || cents < 0)) return main.setError('Enter the usual paycheck, like 1200.00, or leave it empty.');
+          void main.save('PUT', '/api/settings', {
+            billDay: isDay(day) ? day : settings.billDay, timeZone, paydays: often === 'month' ? null : often === 'twice' ? { days: two } : { everyWeeks: Number(often), from },
+            ...(often !== 'month' && { paycheckCents: cents }),
+          }, () => setDone('settings'));
         }}>
-          <Field label="Day of the month you usually pay bills" hint="Usually the day your deposit arrives." inputMode="numeric" value={billDay} onValue={setBillDay} />
+          <Select label="How often does money come in?" value={often} onValue={setOften} options={[
+            ['month', 'Once a month'], ['twice', 'Twice a month, on set days'], ['2', 'Every two weeks'], ['1', 'Every week']]} />
+          {often === 'month' && <Field label="Day of the month you usually pay bills" hint="Usually the day your deposit arrives." inputMode="numeric" value={billDay} onValue={setBillDay} />}
+          {often === 'twice' && <>
+            <Field label="First payday of the month" hint="The day, from 1 to 31." inputMode="numeric" value={days[0]} onValue={(v) => setDays([v, days[1]])} />
+            <Field label="Second payday of the month" hint="Use 31 for the last day of the month." inputMode="numeric" value={days[1]} onValue={(v) => setDays([days[0], v])} />
+          </>}
+          {(often === '1' || often === '2') && <Field label="Date of your last or next payday" type="date" value={from} onValue={setFrom} />}
+          {often !== 'month' && <>
+            <MoneyField label="What one paycheck usually brings (optional)" value={paycheck} onValue={setPaycheck}
+              hint="With this, money is kept back when the bills on a later payday need more than that paycheck. Use the lower amount if it varies." />
+            <p className="hint">Each payday gets its own short session. It pays what is due before the next payday. A card with no due day is paid on the first payday of the month.</p>
+          </>}
           <Select label="Time zone" value={timeZone} onValue={setTimeZone} options={zones.map((z) => [z, z.replaceAll('_', ' ')])} />
         </Form>
         <p role="status">{done === 'settings' && '✓ Saved.'}</p>

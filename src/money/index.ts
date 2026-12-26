@@ -2,6 +2,7 @@
 export * from './cents.ts';
 export * from './dates.ts';
 export * from './model.ts';
+export * from './paydays.ts';
 export * from './schedule.ts';
 export * from './savings.ts';
 export * from './plan.ts';

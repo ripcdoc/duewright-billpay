@@ -95,7 +95,7 @@ it('13: an empty install is set up on screen and runs a session', async () => {
   await createAccount();
   expect(await page.getByRole('img', { name: /Dewey Hoot/ }).count()).toBe(1);
   await fits();
-  await follow('Bill day and time zone');
+  await follow('Paydays and time zone');
   await type('Day of the month', String(Number(day(0).slice(8))));
   await press('Save');
   await page.getByText('✓ Saved.').waitFor();
@@ -201,7 +201,8 @@ it('practices on sample data, handles a one-off, and leaves real records alone',
   await follow(/^Print this month's report/);
   await heading(/ report$/);
   await page.emulateMedia({ media: 'print' });
-  expect(await page.getByText('These are not real records.').isVisible()).toBe(true);
+  // The screen has a title ending in "report" while it loads, so wait for the report itself.
+  await page.getByText('These are not real records.').waitFor();
   await page.emulateMedia({ media: null });
   await page.getByText('Session finished early').first().waitFor();
   await fits();
@@ -728,5 +729,43 @@ it('warns about missing living money, and keeps the rest of a part payment on th
   await fits();
   await open('/bills');
   await page.getByText('$200.00 of $900.00 paid').waitFor();
+  await fits();
+});
+
+it('runs a session for one of two paydays and shows what is kept for later ones', async () => {
+  await createAccount();
+  await open('/settings');
+  await page.getByLabel('How often does money come in?').selectOption('2');
+  await type('Date of your last or next payday', day(0));
+  await type(/What one paycheck usually brings/, '500');
+  await press('Save');
+  await page.getByText('✓ Saved.').waitFor();
+  await fits();
+  await open('/bills/new');
+  await type('Who is it from?', 'Rent');
+  await page.getByLabel('How often does it come?').selectOption('once');
+  await type('Next due date', day(16));
+  await type('Expected amount', '900');
+  await press('Save this bill');
+  await heading('Set up');
+  await open('/session');
+  await page.getByLabel('Which payday is it for?').waitFor();
+  await press('Start for real');
+  await type('Checking balance', '1000');
+  await press('Next');
+  await press("That's everything");
+  await heading("Choose this payday's plan");
+  // The rent is due on the next payday, which brings $500 of the $900.
+  await page.getByText('Stays in checking.').waitFor();
+  await page.getByText('$400.00').first().waitFor();
+  await fits();
+  await press('Use this plan and start paying');
+  await heading('No bills are due');
+  await press('Next');
+  await page.getByText('Kept in checking for later paydays:').waitFor();
+  await press('Finish the session');
+  await page.getByText('Everything is saved.').waitFor();
+  await open('/');
+  await page.getByText('$400.00 in checking is kept for later paydays.').waitFor();
   await fits();
 });

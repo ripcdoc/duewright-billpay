@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { addMonths, allocate, differenceByStep, effectivePlan, formatMoney, parseMoney, projectTo, STEPS, sum } from '../../money/index.ts';
+import { allocate, differenceByStep, effectivePlan, formatMoney, isMonthly, parseMoney, planForSession, projectTo, sessionAfter, STEPS, sum } from '../../money/index.ts';
 import type { Allocation, PlanSettings, Step } from '../../money/index.ts';
 import { Icon } from '../icons.tsx';
 import { backTo } from '../nav.ts';
-import { asText, Bar, Field, Form, MoneyField, Notice, Problem, readAmounts, Row, Screen, Select, showMonth, useApp, useSave } from '../ui.tsx';
+import { asText, Bar, Field, Form, MoneyField, Notice, Problem, period, readAmounts, Row, Screen, Select, showSession, useApp, useSave } from '../ui.tsx';
 
 const NAMES = { living: 'Living money', holiday: 'Holiday or special set-aside', unexpected: 'Unexpected expenses', emergency: 'Emergency fund', extra: 'Extra card payment' };
 export type Texts = Record<keyof typeof NAMES, string> & { mode: 'rest' | 'fixed' };
@@ -50,11 +50,17 @@ const summary = (s: PlanSettings) => [
   s.extraCard.mode === 'rest' ? 'the rest to cards' : `${formatMoney(s.extraCard.cents)} extra to cards`,
 ].filter(Boolean).join(' · ');
 
+function WholeMonth() {
+  const { schedule } = useApp().state.settings;
+  return isMonthly(schedule) ? null : <Notice>These amounts are for a whole month. You are paid more often, so each payday takes its share.</Notice>;
+}
+
 export function Plans() {
   const { state } = useApp();
   return (
     <Screen title="Monthly plans">
       <p>A plan decides what happens to money left after bills, card minimums and save-ahead. It can never reduce those.</p>
+      <WholeMonth />
       <div className="rows">{state.plans.map((p) => <Row key={p.id} href={`/plans/${p.id}`} title={p.name} detail={summary(p.settings)} />)}</div>
       <a className="button primary" href="#/plans/new">Create a plan</a>
     </Screen>
@@ -75,6 +81,7 @@ export function PlanForm({ id, copyOf }: { id: string | null; copyOf: string | n
         const settings = toSettings(texts, setError);
         if (settings) void save(id ? 'PUT' : 'POST', id ? `/api/plans/${id}` : '/api/plans', { name, settings }, backTo('/plans'));
       }}>
+        <WholeMonth />
         <Field label="Plan name" value={name} onValue={setName} />
         <PlanFields texts={texts} onChange={setTexts} />
         <LivingNote settings={toSettings(texts, () => {})}>Enter what an ordinary month needs above.</LivingNote>
@@ -86,7 +93,7 @@ export function PlanForm({ id, copyOf }: { id: string | null; copyOf: string | n
 
 const STEP_NAMES: Record<Step, string> = {
   survival: 'Bills that come first', required: 'Required bills and card minimums', saveAhead: 'Saving ahead for big bills', flexible: 'Flexible bills',
-  living: 'Living money', holiday: 'Holiday or special set-aside', unexpected: 'Unexpected expenses and emergency fund', extraCard: 'Extra card payments',
+  living: 'Living money', nextPayday: 'Kept for later paydays', holiday: 'Holiday or special set-aside', unexpected: 'Unexpected expenses and emergency fund', extraCard: 'Extra card payments',
 };
 
 /** Keeps only what differs from the saved plan, so later edits to the plan still count. */
@@ -97,7 +104,7 @@ export function changesFrom(plan: PlanSettings, month: PlanSettings): Partial<Pl
 
 /** The answer first: is the month covered, and what is left. */
 export function MonthSummary({ month, plan, result }: { month: string; plan: { name: string }; result: Allocation }) {
-  const title = `${showMonth(month)} with ${plan.name}`;
+  const title = `${showSession(month)} with ${plan.name}`;
   if (result.shortfallCents > 0) {
     return (
       <section className="card" aria-live="polite">
@@ -142,6 +149,7 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
                 <span className="row-main">
                   <span className="row-top"><span>{l.label}{l.kind === 'cardMinimum' && ' (minimum)'}</span><span className="amount">{formatMoney(l.assignedCents)}</span></span>
                   {l.fromSavingsCents > 0 && <small>{formatMoney(l.fromSavingsCents)} comes from its savings</small>}
+                  {l.kind === 'hold' && <small>Stays in checking. Bills on the paydays ahead need more than those paychecks usually bring.</small>}
                   {l.outsideCents > 0 && <small>{formatMoney(l.outsideCents)} is paid from somewhere else</small>}
                   {l.unfundedCents > 0 && <small className="short">⚠ Short by {formatMoney(l.unfundedCents)} of {formatMoney(l.neededCents)}</small>}
                 </span>
@@ -163,7 +171,7 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
           <><h3>Compared with {normalName}</h3>
             <ul>{differs.map((s) => <li key={s}>{STEP_NAMES[s]}: {diff[s] > 0 ? 'up' : 'down'} {formatMoney(Math.abs(diff[s]))}</li>)}</ul></>
         )}
-        <p className="hint">Bill amounts are estimates.{isLater && ' This assumes every month before it goes to plan, with card balances as they are today.'}</p>
+        <p className="hint">Bill amounts are estimates.{isLater && ' This assumes everything before it goes to plan, with card balances as they are today.'}</p>
       </section>
     </>
   );
@@ -171,13 +179,15 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
 
 export function MonthScreen() {
   const { state } = useApp();
-  const { billDay } = state.settings;
+  const { schedule, paycheckCents } = state.settings;
   const { busy, error, setError, save } = useSave();
   const first = state.nextSession;
   const [month, setMonth] = useState(first);
   const saved = (m: string) => state.monthPlans.find((p) => p.month === m);
   const planFor = (id: string | undefined) => state.plans.find((p) => p.id === id) ?? state.plans.find((p) => p.id === 'normal') ?? state.plans[0]!;
-  const textsFor = (m: string) => toTexts(effectivePlan(planFor(saved(m)?.planId).settings, saved(m)?.overrides));
+  const share = (s: PlanSettings) => planForSession(s, schedule);
+  const sessions = Array.from({ length: 12 }).reduce<string[]>((all) => [...all, sessionAfter(all.at(-1)!, schedule)], [first]);
+  const textsFor = (m: string) => toTexts(effectivePlan(share(planFor(saved(m)?.planId).settings), saved(m)?.overrides));
   const [planId, setPlanId] = useState(planFor(saved(first)?.planId).id);
   const [texts, setTexts] = useState(() => textsFor(first));
   const [startsAtZero] = useState(() => parseMoney(texts.living) === 0);
@@ -189,10 +199,10 @@ export function MonthScreen() {
   const settings = toSettings(texts, (m) => { invalid ??= m; });
   const checkingCents = parseMoney(money);
   const normal = planFor('normal');
-  const ahead = projectTo(state.bills, state.funds, first, month, billDay);
+  const ahead = projectTo(state.bills, state.funds, first, month, schedule);
   const cards = state.cards.filter((c) => c.endDate === null);
   const work = (s: PlanSettings) => allocate({
-    session: month, billDay, checkingCents: checkingCents!, unclearedCents: 0, bills: ahead.bills, funds: ahead.funds, cards, plan: s, cardOrder: state.settings.cardOrder,
+    session: month, schedule, paycheckCents, checkingCents: checkingCents!, unclearedCents: 0, bills: ahead.bills, funds: ahead.funds, cards, plan: s, cardOrder: state.settings.cardOrder,
   });
   const result = settings && checkingCents !== null ? work(settings) : null;
 
@@ -200,14 +210,14 @@ export function MonthScreen() {
     <Screen title="Plan a month" wide>
       <div className="page-grid">
         <div className="stack">
-          <Select label="Which month?" value={month} options={Array.from({ length: 13 }, (_, i) => [addMonths(first, i), showMonth(addMonths(first, i))])}
+          <Select label={`Which ${period(state)}?`} value={month} options={sessions.map((m) => [m, showSession(m)])}
             onValue={(m) => { setMonth(m); setPlanId(planFor(saved(m)?.planId).id); setTexts(textsFor(m)); setIsSaved(false); setError(null); }} />
           <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])}
-            onValue={(id) => { setPlanId(id); setTexts(toTexts(planFor(id).settings)); setIsSaved(false); }} />
-          <MoneyField label="Money in checking on bill day" hint="Your best guess, after earlier payments have cleared. It is only used for this preview and is not saved." value={money} onValue={setMoney} />
+            onValue={(id) => { setPlanId(id); setTexts(toTexts(share(planFor(id).settings))); setIsSaved(false); }} />
+          <MoneyField label={isMonthly(schedule) ? 'Money in checking on bill day' : 'Money in checking on that payday'} hint="Your best guess, after earlier payments have cleared. It is only used for this preview and is not saved." value={money} onValue={setMoney} />
           <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
           <details open={startsAtZero}>
-            <summary>Change amounts for this month only</summary>
+            <summary>Change amounts for this {period(state)} only</summary>
             <PlanFields texts={texts} onChange={(t) => { setTexts(t); setIsSaved(false); }} />
           </details>
           {money.trim() === '' && <p className="hint">Enter an amount to see where the money would go.</p>}
@@ -215,13 +225,13 @@ export function MonthScreen() {
           {result && <MonthSummary month={month} plan={plan} result={result} />}
         </div>
         <div className="stack">
-          {result && <MonthResult result={result} baseline={work(normal.settings)} normalName={normal.name} isLater={month !== first} />}
+          {result && <MonthResult result={result} baseline={work(share(normal.settings))} normalName={normal.name} isLater={month !== first} />}
           <Problem text={error ?? (settings ? null : invalid)} />
           <button className="primary" disabled={busy || !settings} onClick={() => settings && void save('PUT', `/api/months/${month}`,
-            { planId, overrides: changesFrom(plan.settings, settings) }, () => setIsSaved(true))}>
-            Use this plan for {showMonth(month)}
+            { planId, overrides: changesFrom(share(plan.settings), settings) }, () => setIsSaved(true))}>
+            Use this plan for {showSession(month)}
           </button>
-          <p role="status">{isSaved ? `✓ Saved. ${showMonth(month)} will use ${plan.name}.` : ''}</p>
+          <p role="status">{isSaved ? `✓ Saved. ${showSession(month)} will use ${plan.name}.` : ''}</p>
         </div>
       </div>
     </Screen>

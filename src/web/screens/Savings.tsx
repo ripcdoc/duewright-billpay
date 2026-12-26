@@ -24,7 +24,7 @@ function AccountCard({ account: a }: { account: Account }) {
       )}
       {funds.filter((f) => f.balanceCents > 0 || !state.bills.some((b) => b.id === f.billId && b.endDate)).map((f) => {
         const bill = state.bills.find((b) => b.id === f.billId);
-        const c = bill && contributionFor(bill, f, state.nextSession, state.settings.billDay);
+        const c = bill && contributionFor(bill, f, state.nextSession, state.settings.schedule);
         const goal = bill ? bill.expectedCents : f.targetCents;
         return <Goal key={f.id} href={bill ? `/bills/${bill.id}` : `/funds/${f.id}`} title={f.label} amount={formatMoney(f.balanceCents)}
           bar={goal !== null && goal > 0 && { part: f.balanceCents, whole: goal }} detail={[

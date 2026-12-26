@@ -1,7 +1,9 @@
 import { addDays, addMonths, dateInMonth, daysBetween, monthOf } from './dates.ts';
-import type { ISODate, Month } from './dates.ts';
+import type { ISODate } from './dates.ts';
 import { activeCardDue } from './cards.ts';
 import type { Bill, Card, NotPaying } from './model.ts';
+import { sessionDay } from './paydays.ts';
+import type { PaySchedule, SessionKey } from './paydays.ts';
 import { activeDue, dueAfter, isPausedOn } from './schedule.ts';
 
 export const DEFAULT_LEAD_DAYS = { monthly: [7], other: [60, 30, 7] } as const;
@@ -71,9 +73,9 @@ export function checkupDue(today: ISODate): ISODate | null {
 /** Everything to remind about that is not a bill. */
 export function otherReminders(input: {
   today: ISODate;
-  billDay: number;
+  schedule: PaySchedule;
   /** The session still to do, or null when there is nothing to pay yet or one is already open. */
-  session: Month | null;
+  session: SessionKey | null;
   /** Accounts with the twice-a-year checkup, and when each was last checked. */
   checkups: Array<{ accountId: string; name: string; lastDone: ISODate | null }>;
   tasks: Task[];
@@ -86,7 +88,7 @@ export function otherReminders(input: {
     const daysLeft = daysBetween(today, date);
     if (daysLeft <= lead) reminders.push({ kind, refId, label, date, daysLeft, leadDays: lead });
   };
-  if (input.session) add('billDay', 'billDay', 'Bill day', dateInMonth(input.session, input.billDay), BILL_DAY_LEAD);
+  if (input.session) add('billDay', 'billDay', 'Bill day', sessionDay(input.session, input.schedule), BILL_DAY_LEAD);
   const checkup = checkupDue(today);
   for (const a of input.checkups) {
     if (checkup && (a.lastDone === null || a.lastDone < checkup)) add('checkup', a.accountId, `Checkup: ${a.name}`, checkup, 0);

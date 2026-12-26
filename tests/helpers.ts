@@ -31,6 +31,6 @@ export const home = (over: Partial<Household> = {}): Household => ({
 });
 
 export const input = (over: Partial<AllocationInput> = {}): AllocationInput => ({
-  session: '2030-01', billDay: BILL_DAY, checkingCents: 200_000, unclearedCents: 0,
+  session: '2030-01', schedule: BILL_DAY, checkingCents: 200_000, unclearedCents: 0,
   bills: [], cards: [], funds: [], plan: plan(), ...over,
 });

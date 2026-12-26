@@ -1,8 +1,11 @@
 import { assertCents, assertNotNegative, sum } from './cents.ts';
 import type { Cents } from './cents.ts';
-import { dateInMonth } from './dates.ts';
-import type { Month } from './dates.ts';
+import { cardDueFrom, isCardInSession, withoutMinimum } from './cards.ts';
+import { addDays } from './dates.ts';
 import type { Bill, Card, Fund } from './model.ts';
+import { isFirstOfMonth, isMonthly, sessionAfter, sessionDay, shareOfMonth } from './paydays.ts';
+import type { PaySchedule, SessionKey } from './paydays.ts';
+import { projectTo } from './project.ts';
 import { contributionsFor, effectOfSavingLess } from './savings.ts';
 import { duesInSession, billsDueInSession, isPausedOn, owedFor } from './schedule.ts';
 
@@ -15,6 +18,16 @@ export type PlanSettings = {
   /** A fixed amount, or whatever is left. */
   extraCard: { mode: 'fixed'; cents: Cents } | { mode: 'rest' };
 };
+
+/** A plan is written for a whole month. With several paydays, each one gets its share. */
+export function planForSession(plan: PlanSettings, schedule: PaySchedule): PlanSettings {
+  if (isMonthly(schedule)) return plan;
+  const share = (cents: Cents) => shareOfMonth(cents, schedule);
+  return {
+    livingCents: share(plan.livingCents), holidayCents: share(plan.holidayCents), unexpectedCents: share(plan.unexpectedCents), emergencyCents: share(plan.emergencyCents),
+    extraCard: plan.extraCard.mode === 'fixed' ? { mode: 'fixed', cents: share(plan.extraCard.cents) } : plan.extraCard,
+  };
+}
 
 /** Applies one month's changes without touching the saved plan. Unknown settings are ignored. */
 export function effectivePlan(plan: PlanSettings, override: Partial<PlanSettings> = {}): PlanSettings {
@@ -35,7 +48,7 @@ export function effectivePlan(plan: PlanSettings, override: Partial<PlanSettings
 
 /** Steps in the order money is assigned. */
 export const STEPS = [
-  'survival', 'required', 'saveAhead', 'flexible', 'living', 'holiday', 'unexpected', 'extraCard',
+  'survival', 'required', 'saveAhead', 'flexible', 'living', 'nextPayday', 'holiday', 'unexpected', 'extraCard',
 ] as const;
 export type Step = (typeof STEPS)[number];
 
@@ -44,7 +57,7 @@ const MUST_COVER: readonly Step[] = ['survival', 'required', 'saveAhead'];
 
 export type Line = {
   step: Step;
-  kind: 'bill' | 'cardMinimum' | 'cardExtra' | 'fund' | 'living';
+  kind: 'bill' | 'cardMinimum' | 'cardExtra' | 'fund' | 'living' | 'hold';
   refId: string | null;
   label: string;
   /** Needed from this month's money, after savings for the item are used. */
@@ -58,8 +71,10 @@ export type Line = {
 };
 
 export type AllocationInput = {
-  session: Month;
-  billDay: number;
+  session: SessionKey;
+  schedule: PaySchedule;
+  /** What a paycheck usually brings. Only with several paydays. Without it, nothing is held for later ones. */
+  paycheckCents?: Cents | null;
   checkingCents: Cents;
   /** Earlier payments that have not left the account yet. */
   unclearedCents: Cents;
@@ -104,20 +119,50 @@ function billNeed(bill: Bill, funds: Fund[], dues: number): Need {
   return { ...need(bill.priority, 'bill', bill.id, bill.name, rest - outsideCents), fromSavingsCents, outsideCents };
 }
 
-/** Assigns one month's money in order. Every item appears in the result, funded or not. */
+const LOOK_AHEAD_DAYS = 31;
+/**
+ * What to leave in checking because the usual paychecks will not cover the paydays after this one.
+ * It looks a month ahead, since with weekly pay the rent can need more than one paycheck before it.
+ */
+function holdForLater(input: AllocationInput, plan: PlanSettings): Cents {
+  const { session, schedule, paycheckCents } = input;
+  if (isMonthly(schedule) || !paycheckCents) return 0;
+  const end = addDays(sessionDay(session, schedule), LOOK_AHEAD_DAYS);
+  let ahead = { bills: input.bills, funds: input.funds };
+  let [from, needed, most] = [session, 0, 0];
+  let later = sessionAfter(session, schedule);
+  for (let paychecks = 1; later <= end; paychecks++) {
+    const at = later;
+    const after = sessionAfter(at, schedule);
+    ahead = projectTo(ahead.bills, ahead.funds, from, at, schedule);
+    const { bills, funds } = ahead;
+    const cards = input.cards.filter((c) => c.notPaying?.mode !== 'none' && !isPausedOn(c.notPaying, at)
+      && (c.dueDay === null ? isFirstOfMonth(at, schedule) : cardDueFrom(c.dueDay, at) < after));
+    needed += plan.livingCents + sum(cards.map(cardMinimum)) + sum(contributionsFor(bills, funds, at, schedule).map((c) => c.amountCents))
+      + sum(billsDueInSession(bills, at, schedule).map((b) => billNeed(b, funds, duesInSession(b, at, schedule).length).neededCents));
+    most = Math.max(most, needed - paychecks * paycheckCents);
+    [from, later] = [at, after];
+  }
+  return most;
+}
+
+/** Assigns one session's money in order. Every item appears in the result, funded or not. */
 export function allocate(input: AllocationInput): Allocation {
-  const { session, billDay, funds } = input;
+  const { session, schedule, funds } = input;
   assertCents(input.checkingCents, 'Checking balance');
   assertNotNegative(input.unclearedCents, 'Uncleared payments');
   const plan = effectivePlan(input.plan);
   const moneyInCents = input.checkingCents - input.unclearedCents;
-  const sessionDate = dateInMonth(session, billDay);
+  const sessionDate = sessionDay(session, schedule);
 
-  const billNeeds = billsDueInSession(input.bills, session, billDay).map((b) => billNeed(b, funds, duesInSession(b, session, billDay).length));
+  const billNeeds = billsDueInSession(input.bills, session, schedule).map((b) => billNeed(b, funds, duesInSession(b, session, schedule).length));
 
-  const cards = input.cards.filter((c) => c.notPaying?.mode !== 'none' && !isPausedOn(c.notPaying, sessionDate));
+  const paying = input.cards.filter((c) => c.notPaying?.mode !== 'none' && !isPausedOn(c.notPaying, sessionDate));
+  const isDue = (c: Card) => isCardInSession(c, session, schedule);
+  const cardsDue = paying.filter(isDue);
+  const cards = paying.map((c) => (isDue(c) ? c : withoutMinimum(c)));
 
-  const contributions = contributionsFor(input.bills, funds, session, billDay);
+  const contributions = contributionsFor(input.bills, funds, session, schedule);
   const chosenFor = (billId: string, fullCents: Cents) => {
     const chosen = input.confirmedSaveAhead?.[billId];
     if (chosen === undefined) return fullCents;
@@ -131,14 +176,16 @@ export function allocate(input: AllocationInput): Allocation {
     : Math.max(0, emergency.targetCents - emergency.balanceCents);
   const fundId = (kind: Fund['kind']) => funds.find((f) => f.kind === kind)?.id ?? null;
 
+  const held = holdForLater(input, plan);
   const needs: Need[] = [
     ...billNeeds.filter((n) => n.step === 'survival'),
     ...billNeeds.filter((n) => n.step === 'required'),
-    ...cards.map((c) => need('required', 'cardMinimum', c.id, c.name, cardMinimum(c))),
+    ...cardsDue.map((c) => need('required', 'cardMinimum', c.id, c.name, cardMinimum(c))),
     // Soonest due first, so if money runs out the bill furthest away waits.
     ...contributions.map((c) => need('saveAhead', 'fund', c.billId, c.label, chosenFor(c.billId, c.amountCents))),
     ...billNeeds.filter((n) => n.step === 'flexible'),
     need('living', 'living', null, 'Living money', plan.livingCents),
+    ...(held > 0 ? [need('nextPayday', 'hold', null, 'Kept for later paydays', held)] : []),
     need('holiday', 'fund', fundId('holiday'), 'Holiday or special set-aside', plan.holidayCents),
     need('unexpected', 'fund', fundId('unexpected'), 'Unexpected expenses', plan.unexpectedCents),
     need('unexpected', 'fund', fundId('emergency'), 'Emergency fund', Math.min(plan.emergencyCents, emergencyRoom)),

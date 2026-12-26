@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
-  activeDue, addDays, addMonths, allocate, contributionsFor, effectivePlan, formatMoney, monthOf, owedFor, parseMoney,
+  activeDue, addDays, allocate, contributionsFor, effectivePlan, formatMoney, isCardInSession, isMonthly, owedFor, parseMoney, payingSession, planForSession, sessionAfter,
 } from '../../money/index.ts';
+import type { PlanSettings } from '../../money/index.ts';
 import type { SessionState } from '../../server/session.ts';
 import type { AppState, CardRecord } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { comeBackTo, go, setPracticing } from '../nav.ts';
-import { asText, Check, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
+import { asText, Check, Field, Form, MoneyField, Notice, period, Problem, Row, Screen, Select, showDate, showSession, useApp, useSave } from '../ui.tsx';
 import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
 import { changesFrom, LivingNote, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
@@ -36,7 +37,7 @@ function useOthers(isOpen: boolean): string[] {
 /** The questions before paying starts, one per screen. */
 const questionsFor = (state: AppState): string[] => [
   'checking', ...(state.uncleared.length ? ['cleared'] : []),
-  ...state.cards.filter((c) => c.endDate === null && c.notPaying?.mode !== 'none').map((c) => `card:${c.id}`),
+  ...state.cards.filter((c) => c.endDate === null && c.notPaying?.mode !== 'none' && isCardInSession(c, state.nextSession, state.settings.schedule)).map((c) => `card:${c.id}`),
   ...state.accounts.filter((a) => a.type !== 'checking').map((a) => `account:${a.id}`),
   'new', 'plan',
 ];
@@ -54,7 +55,7 @@ export function Session() {
   const step = paying ? session.step : at >= 0 ? session.step : 'new';
   return (
     <div className="stack">
-      <p className="hint">{showMonth(session.month)} bill session · {session.payer.name} is paying{paying ? '' : ` · question ${questions.indexOf(step) + 1} of ${questions.length}`}</p>
+      <p className="hint">{showSession(session.month)} bill session · {session.payer.name} is paying{paying ? '' : ` · question ${questions.indexOf(step) + 1} of ${questions.length}`}</p>
       {others.length > 0 && (
         <Notice><strong>{others.join(' and ')} {others.length > 1 ? 'have' : 'has'} this session open too.</strong> Agree who records the payments, so nothing is paid twice.</Notice>
       )}
@@ -68,8 +69,9 @@ export function Session() {
 function Start() {
   const { state, setState } = useApp();
   const { busy, error, run } = useSave();
-  const thisMonth = monthOf(state.today);
-  const months = [...new Set([state.nextSession, thisMonth, addMonths(thisMonth, 1)])].filter((m) => !state.completedMonths.includes(m)).sort();
+  const { schedule } = state.settings;
+  const current = isMonthly(schedule) ? state.today.slice(0, 7) : payingSession(state.today, schedule);
+  const months = [...new Set([state.nextSession, current, sessionAfter(current, schedule)])].filter((m) => !state.completedMonths.includes(m)).sort();
   const [month, setMonth] = useState(state.nextSession);
   const [payerId, setPayerId] = useState(state.me.id);
   const start = (practice: boolean) => run(async () => {
@@ -82,7 +84,7 @@ function Start() {
   return (
     <Screen title="Start a bill session" back="/">
       <p>It asks one thing at a time and saves as you go. You can stop whenever you like and carry on later.</p>
-      <Select label="Which month is it for?" value={month} onValue={setMonth} options={months.map((m) => [m, showMonth(m)])} />
+      <Select label={`Which ${period(state)} is it for?`} value={month} onValue={setMonth} options={months.map((m) => [m, showSession(m)])} />
       <Select label="Who is paying today?" value={payerId} onValue={setPayerId} options={state.people.map((p) => [p.id, p.name])} />
       <Problem text={error} />
       <button className="primary" disabled={busy} onClick={() => void start(false)}>{state.practice ? 'Start practicing' : 'Start for real'}</button>
@@ -110,7 +112,7 @@ function Question({ step, questions, session }: { step: string; questions: strin
       {kind === 'new' && (
         <>
           <h1>Any new or unexpected bills?</h1>
-          <p>Think about the mail, email and anything that broke. Add it now and it joins this month's list.</p>
+          <p>Think about the mail, email and anything that broke. Add it now, and it joins the list if it is due before the next session.</p>
           <a className="button" href="#/bills/new">Add a bill</a>
           <details>
             <summary>Not sure about something?</summary>
@@ -197,19 +199,21 @@ function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRec
 
 function PlanStep({ session }: { session: SessionState }) {
   const { state } = useApp();
-  const { billDay } = state.settings;
+  const { schedule, paycheckCents } = state.settings;
+  const share = (s: PlanSettings) => planForSession(s, schedule);
+  const word = period(state);
   const { busy, error, setError, save } = useSave();
   const chosen = state.monthPlans.find((m) => m.month === session.month);
   const planById = (id: string | undefined) => state.plans.find((p) => p.id === id) ?? state.plans.find((p) => p.id === 'normal') ?? state.plans[0]!;
   const [planId, setPlanId] = useState(planById(chosen?.planId).id);
-  const [texts, setTexts] = useState(() => toTexts(effectivePlan(planById(chosen?.planId).settings, chosen?.overrides)));
+  const [texts, setTexts] = useState(() => toTexts(effectivePlan(share(planById(chosen?.planId).settings), chosen?.overrides)));
   const [startsAtZero] = useState(() => parseMoney(texts.living) === 0);
   const [less, setLess] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState(false);
   const [extra, setExtra] = useState('');
   const plan = planById(planId);
   const cards = state.cards.filter((c) => c.endDate === null);
-  const contributions = contributionsFor(state.bills, state.funds, session.month, billDay);
+  const contributions = contributionsFor(state.bills, state.funds, session.month, schedule);
   let problem: string | null = null;
   const settings = toSettings(texts, (m) => { problem ??= m; });
   const saveAhead: Record<string, number> = {};
@@ -221,7 +225,7 @@ function PlanStep({ session }: { session: SessionState }) {
     else if (cents < c.amountCents) saveAhead[c.billId] = cents;
   }
   const work = (s: typeof settings, saving: Record<string, number>) => s && allocate({
-    session: session.month, billDay, checkingCents: (session.checkingCents ?? 0) + session.addedCents, unclearedCents: state.unclearedCents,
+    session: session.month, schedule, paycheckCents, checkingCents: (session.checkingCents ?? 0) + session.addedCents, unclearedCents: state.unclearedCents,
     bills: state.bills, funds: state.funds, cards, plan: s, cardOrder: state.settings.cardOrder, confirmedSaveAhead: saving,
   });
   const result = problem ? null : work(settings, saveAhead);
@@ -233,17 +237,17 @@ function PlanStep({ session }: { session: SessionState }) {
 
   return (
     <>
-      <h1>Choose this month's plan</h1>
+      <h1>Choose this {word}'s plan</h1>
       <p>Checking {formatMoney(session.checkingCents ?? 0)}{session.addedCents > 0 && ` + ${formatMoney(session.addedCents)} emergency money`}{state.unclearedCents > 0 && ` − ${formatMoney(state.unclearedCents)} not cleared yet`}</p>
-      <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(planById(id).settings)); change(); }} />
+      <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(share(planById(id).settings))); change(); }} />
       <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
       <details open={startsAtZero}>
-        <summary>Change amounts for this month only</summary>
+        <summary>Change amounts for this {word} only</summary>
         <PlanFields texts={texts} onChange={(t) => { setTexts(t); change(); }} />
       </details>
       {contributions.length > 0 && (
         <details>
-          <summary>Save less for a big bill this month</summary>
+          <summary>Save less for a big bill this {word}</summary>
           {contributions.map((c) => (
             <MoneyField key={c.billId} label={c.label} hint={`Needs ${formatMoney(c.amountCents)} to be ready by ${showDate(c.due)}.`}
               value={less[c.billId] ?? asText(c.amountCents)} onValue={(v) => { setLess((l) => ({ ...l, [c.billId]: v })); change(); }} />
@@ -255,7 +259,7 @@ function PlanStep({ session }: { session: SessionState }) {
           <summary>{close.length === 1 ? `${close[0]!.label} needs` : `${close.length} big bills need`} more than usual</summary>
           {close.map((c) => (
             <div key={c.billId}>
-              <p><strong>{c.label}</strong> is due {showDate(c.due)}, with {formatMoney(c.expectedCents - c.savedCents)} still to save. That is {formatMoney(c.amountCents)} this month.</p>
+              <p><strong>{c.label}</strong> is due {showDate(c.due)}, with {formatMoney(c.expectedCents - c.savedCents)} still to save. That is {formatMoney(c.amountCents)} this {word}.</p>
               {emergency && emergency.balanceCents > 0 && <a className="button" href={`#/move/${emergency.id}/${c.fundId}`}>Use some emergency money for it</a>}
               <a className="button" href={`#/bills/${c.billId}`}>Ask the biller about paying in parts</a>
             </div>
@@ -263,7 +267,7 @@ function PlanStep({ session }: { session: SessionState }) {
         </details>
       )}
       {state.emergencyUsedCents > 0 && settings?.emergencyCents === 0 && (
-        <Notice><strong>{formatMoney(state.emergencyUsedCents)} of emergency money was used and not put back.</strong> This plan adds nothing to the emergency fund. You can add an amount under "Change amounts for this month only".</Notice>
+        <Notice><strong>{formatMoney(state.emergencyUsedCents)} of emergency money was used and not put back.</strong> This plan adds nothing to the emergency fund. You can add an amount under "Change amounts for this {word} only".</Notice>
       )}
       {result && <PlannedAmounts billIds={result.lines.flatMap((l) => (l.kind === 'bill' && l.refId ? [l.refId] : []))} />}
       <LimitNote cards={cards} />
@@ -285,7 +289,7 @@ function PlanStep({ session }: { session: SessionState }) {
           <p className="hint">You can also save less for a big bill above, or carry on and skip an item when you reach it.</p>
         </section>
       )}
-      {result && <MonthResult result={result} baseline={work(normal.settings, {})!} normalName={normal.name} />}
+      {result && <MonthResult result={result} baseline={work(share(normal.settings), {})!} normalName={normal.name} />}
       {result && result.savingLess.length > 0 && (
         <section className="notice">
           <h2>Saving less now means more later</h2>
@@ -293,7 +297,7 @@ function PlanStep({ session }: { session: SessionState }) {
             {result.savingLess.map((s) => (
               <li key={s.billId}>{state.bills.find((b) => b.id === s.billId)?.name}: {formatMoney(s.assignedCents)} instead of {formatMoney(s.neededCents)}.{' '}
                 {s.unsavedAtDueCents > 0 ? `It will be ${formatMoney(s.unsavedAtDueCents)} short when it is due.`
-                  : `Later months go from ${formatMoney(s.laterMonthlyBeforeCents)} to ${formatMoney(s.laterMonthlyAfterCents)}.`}</li>
+                  : `Later ${word}s go from ${formatMoney(s.laterMonthlyBeforeCents)} to ${formatMoney(s.laterMonthlyAfterCents)}.`}</li>
             ))}
           </ul>
         </section>
@@ -301,7 +305,7 @@ function PlanStep({ session }: { session: SessionState }) {
       {needsYes && <Check label="I've seen what is short, and want to go on" checked={accepted} onValue={setAccepted} />}
       <Problem text={error ?? problem} />
       <button className="primary" disabled={busy || !result || (needsYes && !accepted)} onClick={() => settings && void save('POST', '/api/session/plan',
-        { planId, overrides: changesFrom(plan.settings, settings), saveAhead, acceptShort: accepted })}>Use this plan and start paying</button>
+        { planId, overrides: changesFrom(share(plan.settings), settings), saveAhead, acceptShort: accepted })}>Use this plan and start paying</button>
     </>
   );
 }
@@ -334,18 +338,18 @@ function PayStep({ session }: { session: SessionState }) {
             <h1>{item.label}</h1>
             <p className="figure">{formatMoney(item.suggestedCents)}</p>
             <p className="hint">{item.kind === 'card'
-              ? `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}${paysStatement ? '. This pays the whole statement.' : ''}`
+              ? item.extraOnly ? `Extra, from what is left. Its minimum belongs to a later payday.${paysStatement ? ' This pays the whole statement.' : ''}` : `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}${paysStatement ? '. This pays the whole statement.' : ''}`
               : bill?.amountIsEstimate ? 'Estimate. Pay the real amount.' : 'Fixed amount'}</p>
-            {uncovered > 0 && <p className="problem"><strong>{formatMoney(uncovered)} of this is not covered</strong> by this month's money.</p>}
+            {uncovered > 0 && <p className="problem"><strong>{formatMoney(uncovered)} of this is not covered</strong> by this {period(state)}'s money.</p>}
             {item.kind === 'card' && session.heldBackCents > 0 && session.leftCents > 0 && item.suggestedCents <= item.plannedCents && (
-              <Notice><strong>No extra is suggested for this card.</strong> Bills that are not fully paid still need {formatMoney(session.heldBackCents)}.</Notice>
+              <Notice><strong>No extra is suggested for this card.</strong> Unpaid bills{!isMonthly(state.settings.schedule) && ' and the next paydays'} still need {formatMoney(session.heldBackCents)}.</Notice>
             )}
             {session.leftCents < 0 && <Notice>What is left to do needs {formatMoney(-session.leftCents)} more than there is. Real amounts were higher than planned.</Notice>}
             <PayItem item={{ ...item, sure: item.kind === 'card' || !bill?.amountIsEstimate }} payerId={session.payer.id}
               onPaid={(s, cents, covered, inParts) => { if (!inParts && asksToUpdate(s, item.key, cents, covered)) setAsk({ billId: item.refId, cents }); }} />
             <details>
               <summary>Not paying it now</summary>
-              <Form busy={busy} error={error} action="Skip it this month" onSubmit={() => {
+              <Form busy={busy} error={error} action={`Skip it this ${period(state)}`} onSubmit={() => {
                 if (!reason.trim()) return setError('Enter a short reason, so you both know later.');
                 void save('POST', '/api/session/skip', { key: item.key, reason }, () => setReason(''));
               }}>
@@ -373,11 +377,12 @@ function PayStep({ session }: { session: SessionState }) {
 }
 
 function ItemList({ session }: { session: SessionState }) {
+  const { state } = useApp();
   const { busy, error, save } = useSave();
   if (!session.items!.length) return null;
   return (
     <details>
-      <summary>This month's list</summary>
+      <summary>This {period(state)}'s list</summary>
       <Problem text={error} />
       <ul className="log">
         {session.items!.map((i) => (
@@ -393,6 +398,7 @@ function ItemList({ session }: { session: SessionState }) {
 }
 
 function TransferStep({ session }: { session: SessionState }) {
+  const { state } = useApp();
   const { busy, error, save } = useSave();
   const t = session.transfers.find((x) => x.status === 'pending');
   const record = (done: boolean) => void save('POST', '/api/session/transfer', { accountId: t!.accountId, done });
@@ -407,9 +413,9 @@ function TransferStep({ session }: { session: SessionState }) {
           <Problem text={error} />
           <button className="primary" disabled={busy} onClick={() => record(true)}>I've moved it</button>
           <details>
-            <summary>Not this month</summary>
-            <p>Later months will ask for more, so the big bills are still covered.</p>
-            <button disabled={busy} onClick={() => record(false)}>Leave it this month</button>
+            <summary>Not this {period(state)}</summary>
+            <p>Later {period(state)}s will ask for more, so the big bills are still covered.</p>
+            <button disabled={busy} onClick={() => record(false)}>Leave it this {period(state)}</button>
           </details>
         </>
       ) : (
@@ -438,7 +444,7 @@ function FinishStep({ session }: { session: SessionState }) {
   });
   return (
     <>
-      <h1>{showMonth(session.month)}, all together</h1>
+      <h1>{showSession(session.month)}, all together</h1>
       <h2>Paid</h2>
       {by('paid').length ? <ul>{by('paid').map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)}</li>)}</ul> : <p>Nothing.</p>}
       {session.transfers.filter((t) => t.status === 'done').map((t) => <p key={t.accountId}>✓ {formatMoney(t.totalCents)} moved to {t.accountName}</p>)}
@@ -446,8 +452,9 @@ function FinishStep({ session }: { session: SessionState }) {
       {by('skipped').length > 0 && <><h2>Skipped, still owed</h2><ul>{by('skipped').map((i) => <li key={i.key}>{i.label}: {i.reason}</li>)}</ul></>}
       <h2>What is left</h2>
       <p>Living money: <strong>{formatMoney(session.livingCents + Math.min(0, session.leftCents))}</strong></p>
+      {session.heldCents > 0 && <p>Kept in checking for later paydays: <strong>{formatMoney(session.heldCents)}</strong></p>}
       {session.leftCents > 0 && <p>Not assigned: <strong>{formatMoney(session.leftCents)}</strong></p>}
-      {session.leftCents > 0 && session.heldBackCents > 0 && <p>Unpaid bills still need {formatMoney(session.heldBackCents)}, so keep it for those first.</p>}
+      {session.leftCents > 0 && session.heldBackCents > 0 && <p>Unpaid bills{!isMonthly(state.settings.schedule) && ' and the next paydays'} still need {formatMoney(session.heldBackCents)}, so keep it for that first.</p>}
       {big.length > 0 && (
         <><h2>Big bills in the next 90 days</h2>
           <ul>{big.map(({ b, due, saved }) => <li key={b.id}>{b.name}, {showDate(due)}: {formatMoney(owedFor(b))}{saved > 0 && `, ${formatMoney(saved)} saved`}</li>)}</ul></>
@@ -458,7 +465,7 @@ function FinishStep({ session }: { session: SessionState }) {
           <h2>Not done yet</h2>
           <ul>{open.map((o) => <li key={o}>{o}</li>)}</ul>
           <button disabled={busy} onClick={() => void save('PUT', '/api/session/step', { step: by('pending').length ? 'pay' : 'transfer' })}>Go back to these</button>
-          <Check label="Skip these this month" hint="Bills stay owed and will show as due." checked={sure} onValue={setSure} />
+          <Check label={`Skip these this ${period(state)}`} hint="Bills stay owed and will show as due." checked={sure} onValue={setSure} />
         </section>
       )}
       <Problem text={error} />
@@ -472,13 +479,13 @@ export function Done() {
   const { state } = useApp();
   const last = state.completedMonths.at(-1);
   return (
-    <Screen title={last ? `${showMonth(last)} is done` : 'Done'}>
+    <Screen title={last ? `${showSession(last)} is done` : 'Done'}>
       <p className="good"><strong>✓ Everything is saved.</strong></p>
-      <p>The next session is for {showMonth(state.nextSession)}. If something comes up before then, use "Something came up" on the home screen.</p>
+      <p>The next session is for {showSession(state.nextSession)}. If something comes up before then, use "Something came up" on the home screen.</p>
       {state.practice && <p>This was practice. Press "Stop practicing" at the top to go back to your real records.</p>}
       <div className="rows">
-        {last && <Row href={`/report/${last}`} title="Print this month's report" detail="On paper, or saved as a PDF" goes />}
-        {!state.practice && <Row href="/payments" title="See this month's payments" goes />}
+        {last && <Row href={`/report/${last}`} title={`Print this ${period(state)}'s report`} detail="On paper, or saved as a PDF" goes />}
+        {!state.practice && <Row href="/payments" title="See the payments" goes />}
       </div>
       <button className="primary" onClick={() => go('/')}>Done</button>
     </Screen>

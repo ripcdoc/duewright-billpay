@@ -28,7 +28,7 @@ Have these ready:
 
 | Step | What to do |
 |---|---|
-| **Bill day and time zone** | Enter the day of the month you usually pay bills, often the day your income arrives. |
+| **Paydays and time zone** | Choose how often money comes in: once a month, twice a month, every two weeks or every week. For once a month, enter the day you usually pay bills. |
 | **The other person** | Give a second person their own sign-in, if two of you share the bills. |
 | **Savings and accounts** | Add checking first, then the account that holds money for big bills. Never enter a full account number. |
 | **Bills and debts** | Add each one, starting with heat, water and power. For a bill that comes every few months or once a year, tick **Save for it a little each month**. |
@@ -55,6 +55,14 @@ For the real one, choose **Start for real**. Duewright then asks one thing at a 
 6. **Finish the session.** You can then print a report or save it as a PDF.
 
 It saves after every step. Close it whenever you like, and choose **Carry on with** on the home screen later. Even on another device.
+
+## If you are paid more than once a month
+
+Under **More, Settings, Paydays**, choose how often money comes in. Each payday then gets its own short session, with the same steps.
+
+- A bill is paid on the last payday before it is due, or on that day. So is a card's minimum.
+- Enter what one paycheck usually brings. When the bills on a later payday need more than that, some of this paycheck is kept back. The plan shows it as **Kept for later paydays**. Leave that money in checking.
+- Plans still hold amounts for a whole month. Each payday takes its share.
 
 ## In between
 
