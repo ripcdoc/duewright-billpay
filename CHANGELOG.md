@@ -2,9 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Next release
+## 0.13.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.12.1, restore that copy or a snapshot.
+
+To use email reminders, or to turn off the update check, download `docker-compose.yml` again. An older copy does not pass on those settings. Everything else works without it.
 
 - An amount more than 15% and more than $10 away from a bill's usual one is checked before it is saved. If it is right, a short reason is kept with the payment, in the history and in the report. The usual amount is also shown before you pay.
 - Each session can ask for a card's statement balance. When the whole of it fits in the month's leftover money, it is paid in full to avoid interest, before other extra card payments. Bills, savings and living money still come first.
