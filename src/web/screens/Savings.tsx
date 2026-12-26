@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { contributionFor, formatMoney, parseMoney, reconcile } from '../../money/index.ts';
+import { contributionFor, formatMoney, heldFor, parseMoney, reconcile } from '../../money/index.ts';
 import type { FundKind } from '../../money/index.ts';
 import type { Account, AccountType } from '../../server/store.ts';
 import { backTo, go } from '../nav.ts';
@@ -67,8 +67,71 @@ export function Savings() {
               <a className="button" href="#/funds/new">Add emergency, unexpected or holiday money</a>
             )}
           </div>
+          {state.closedAccounts.length > 0 && <Closed />}
         </div>
       </div>
+    </Screen>
+  );
+}
+
+function Closed() {
+  const { state } = useApp();
+  const { busy, error, save } = useSave();
+  return (
+    <details>
+      <summary>Closed accounts ({state.closedAccounts.length})</summary>
+      <Problem text={error} />
+      {state.closedAccounts.map((a) => (
+        <div key={a.id}>
+          <p><strong>{a.name}</strong>, closed {showDate(a.closedOn)}</p>
+          <button className="compact" disabled={busy} onClick={() => void save('POST', `/api/accounts/${a.id}/reopen`, undefined)}>Open {a.name} again</button>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+/** For a changed bank, or an account added by mistake. */
+export function CloseAccount({ id }: { id: string }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const old = state.accounts.find((a) => a.id === id);
+  const held = heldFor(state.funds, state.bills, id);
+  const others = state.accounts.filter((a) => a.id !== id && (held.length === 0 || a.type === 'vault' || (a.type === 'savings' && !held.some((f) => f.kind === 'holiday'))));
+  const [target, setTarget] = useState((others.find((a) => a.type === old?.type) ?? others[0])?.id ?? '');
+  const [typed, setTyped] = useState<string | null>(null);
+  if (!old) return <Screen title="Account not found" back="/savings"><p>It may already be closed.</p></Screen>;
+  const to = others.find((a) => a.id === target);
+  const text = typed ?? (to ? asText(to.balanceCents + old.balanceCents) : '');
+  const asks = held.length > 0 || old.balanceCents > 0;
+  const title = `Close ${old.name}?`;
+  if (state.session) return <Screen title={title} back={`/accounts/${id}`}><Notice><a href="#/session">Finish or cancel the open bill session</a> first. It has already worked out what goes to each account.</Notice></Screen>;
+  return (
+    <Screen title={title} back={`/accounts/${id}`}>
+      <p>Use this when you have changed banks, or added an account by mistake. Past records are kept, and you can open it again. Nothing happens at the bank.</p>
+      {held.length > 0 && (
+        <section>
+          <h2>What it holds</h2>
+          <ul>{held.map((f) => <li key={f.id}>{f.label}, {formatMoney(f.balanceCents)}</li>)}</ul>
+        </section>
+      )}
+      {held.length > 0 && others.length === 0
+        ? <Notice>These savings need a new home first. <a href="#/accounts/new">Add {held.some((f) => f.kind === 'holiday') ? 'a vault' : 'the new account'}</a>, then come back here.</Notice>
+        : (
+          <Form busy={busy} error={error} action="Close this account" onSubmit={() => {
+            const cents = parseMoney(text);
+            if (asks && to && (cents === null || cents < 0)) return setError('Enter the balance, like 1200.00.');
+            void save('POST', `/api/accounts/${id}/close`, asks && to ? { moveTo: to.id, newBalanceCents: cents } : { moveTo: null, newBalanceCents: null }, '/savings');
+          }}>
+            {asks && others.length > 0 && (
+              <Select label="Where did the money go?" value={target} onValue={(v) => { setTarget(v); setTyped(null); }}
+                options={[...others.map((a): [string, string] => [a.id, a.name]), ...(held.length === 0 ? [['', 'Somewhere not in Duewright'] as [string, string]] : [])]} />
+            )}
+            {asks && to && <MoneyField label={`What does ${to.name} hold, with that money in it?`} value={text} onValue={setTyped}
+              hint="This adds the two balances in Duewright. If the bank shows something else, enter that." />}
+            {asks && to && <Notice>Duewright does not move money. Move it at the bank yourself.</Notice>}
+          </Form>
+        )}
     </Screen>
   );
 }
@@ -95,6 +158,7 @@ export function AccountForm({ id }: { id: string | null }) {
         <Field label="Last four digits (optional)" hint="Never enter the full account number." inputMode="numeric" maxLength={4} value={lastFour} onValue={setLastFour} />
         {type === 'savings' && <Check label="This is an ABLE account" hint="Turns on the February and August checkup, and counts the two investment changes allowed each year." checked={able} onValue={setAble} />}
       </Form>
+      {old && <a className="button" href={`#/accounts/${old.id}/close`}>Close this account</a>}
     </Screen>
   );
 }

@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calendarEvents, isCalendarKey, newCalendarKey, stopCalendar, toIcs } from './calendar.ts';
 import { isBillList, readLegacy } from '../import/legacy.ts';
 import {
-  assertDate, assertMonth, assignDifference, cardDuePaid, dateInMonth, effectivePlan, formatMoney, markPaidOutside, monthOf, reconcile, resumePaying,
+  assertDate, assertMonth, assignDifference, cardDuePaid, dateInMonth, effectivePlan, formatMoney, heldFor, markPaidOutside, monthOf, reconcile, resumePaying,
   retireBill, setNotPaying, sum, taskDone,
 } from '../money/index.ts';
 import type { CardOrder, NotPaying, PlanSettings } from '../money/index.ts';
@@ -300,6 +300,36 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     db.prepare('UPDATE accounts SET name = ?, type = ?, last_four = ?, able_features = ? WHERE id = ?')
       .run(a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures), old.id);
     audit(db, p, 'account_edited', `Edited the account "${a.name.trim()}"`);
+  }));
+  app.post<{ Params: { id: string }; Body: { moveTo: string | null; newBalanceCents: number | null } }>('/api/accounts/:id/close',
+    body({ moveTo: orNull(words()), newBalanceCents: orNull(money) }), (req) => change(req, (p) => {
+      const { moveTo, newBalanceCents } = req.body;
+      const old = need(readAccounts(db), req.params.id, 'account');
+      // An open session has already worked out what goes to which account.
+      if (db.prepare("SELECT 1 FROM sessions WHERE status = 'active'").get()) throw new UserError('Finish or cancel the open bill session first');
+      const held = heldFor(readFunds(db), readBills(db), old.id);
+      if (moveTo === null) {
+        if (held.length) throw new UserError('Choose where the savings in this account are held from now on');
+      } else {
+        const target = need(readAccounts(db), moveTo, 'account');
+        if (target.id === old.id) throw new UserError('Choose a different account');
+        if (newBalanceCents === null) throw new UserError(`Enter what "${target.name}" holds now`);
+        if (held.length && target.type === 'checking') throw new UserError('Savings cannot be held in checking. Choose a savings or vault account.');
+        for (const f of held) checkFund(f.kind, target.id);
+        // Every label keeps its amount. Only where it is held changes.
+        if (held.length) db.prepare('UPDATE funds SET account_id = ? WHERE account_id = ?').run(target.id, old.id);
+        db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(newBalanceCents, todayFor(db), target.id);
+        audit(db, p, 'balance', `Entered ${formatMoney(newBalanceCents)} as the balance of "${target.name}", which was ${formatMoney(target.balanceCents)}`);
+      }
+      db.prepare('UPDATE accounts SET closed_on = ?, balance_cents = 0, balance_on = NULL WHERE id = ?').run(todayFor(db), old.id);
+      audit(db, p, 'account_closed', `Closed the account "${old.name}", which held ${formatMoney(old.balanceCents)}`);
+    }));
+  app.post<{ Params: { id: string } }>('/api/accounts/:id/reopen', (req) => change(req, (p) => {
+    const account = db.prepare('SELECT id, name FROM accounts WHERE id = ? AND closed_on IS NOT NULL').get(req.params.id) as { id: string; name: string } | undefined;
+    // Pressed twice, or on two phones.
+    if (!account) return;
+    db.prepare('UPDATE accounts SET closed_on = NULL WHERE id = ?').run(account.id);
+    audit(db, p, 'account_reopened', `Opened the account "${account.name}" again`);
   }));
 
   app.post<{ Body: CardInput }>('/api/cards', cardBody, (req) => change(req, (p) => {

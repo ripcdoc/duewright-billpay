@@ -59,6 +59,7 @@ export type AppState = {
     cardDebtStart: { date: string; cents: number } | null;
   };
   accounts: Account[];
+  closedAccounts: Array<{ id: string; name: string; closedOn: string }>;
   bills: BillRecord[];
   cards: CardRecord[];
   funds: Fund[];
@@ -148,8 +149,9 @@ export const readFunds = (db: Db): Fund[] =>
     targetCents: r.target_cents, contributedThrough: r.contributed_through,
   }));
 
+/** The accounts in use. Closed ones are left out. */
 export const readAccounts = (db: Db): Account[] =>
-  (db.prepare('SELECT * FROM accounts ORDER BY rowid').all() as Row[]).map((r) => ({
+  (db.prepare('SELECT * FROM accounts WHERE closed_on IS NULL ORDER BY rowid').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, type: r.type, lastFour: r.last_four, ableFeatures: bool(r.able_features),
     balanceCents: r.balance_cents, balanceOn: r.balance_on,
   }));
@@ -239,6 +241,7 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
       leadDays, cardOrder: readCardOrder(db), cardDebtStart: JSON.parse(getSetting(db, 'cardDebtStart') ?? 'null'),
       handoverNote: getSetting(db, 'handoverNote') ?? null, calendarOn: isCalendarOn(db),
     },
+    closedAccounts: db.prepare('SELECT id, name, closed_on AS closedOn FROM accounts WHERE closed_on IS NOT NULL ORDER BY closed_on DESC, rowid').all() as AppState['closedAccounts'],
     accounts, bills, cards, funds, prices: readPrices(db, bills, today),
     plans: readPlans(db),
     monthPlans: (db.prepare('SELECT * FROM month_plans ORDER BY month').all() as Row[])

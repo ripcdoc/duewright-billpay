@@ -322,4 +322,12 @@ ALTER TABLE bills ADD COLUMN price_seen_cents INTEGER;
 ALTER TABLE bills ADD COLUMN is_subscription INTEGER NOT NULL DEFAULT 0 CHECK (is_subscription IN (0, 1));
 `,
   },
+  {
+    version: 10,
+    name: 'closing accounts',
+    sql: `
+-- A closed account stays, because old records point to it. It is no longer shown or used.
+ALTER TABLE accounts ADD COLUMN closed_on TEXT;
+`,
+  },
 ];

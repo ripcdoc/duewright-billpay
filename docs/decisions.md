@@ -47,6 +47,13 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 
 The owner found it wrong that every regular bill counted as a subscription. A bill is a subscription only when someone marks it as one. Assumed, please confirm: nothing is marked to begin with, and the app does not guess.
 
+## Assumed, please confirm (closing an account)
+
+1. A closed account is hidden, not erased, because old records point to it. It can be opened again, with no balance.
+2. Savings held in it must move to another account first. Each label keeps its amount, so how money is assigned does not change.
+3. The person confirms what the other account holds afterwards. The sum of the two balances is filled in for them.
+4. An account cannot be closed while a session is open, because the session has already worked out what goes to each account.
+
 ## Assumed, please confirm (prices, comparing, handing over and the calendar)
 
 1. A bill has gone up when it costs at least 5% and at least $1 more, in one of three ways: a steady price jumped, the last three payments are higher than at the same time a year ago, or four payments in a row each went up.

@@ -107,7 +107,7 @@ export function BillForm({ id }: { id: string | null }) {
     every: String(old?.everyMonths ?? 4), nextDue: old?.nextDue ?? '', dueDay: old?.dueDay ?? 0,
     expected: asText(old?.expectedCents ?? draft?.cents ?? null), estimate: old?.amountIsEstimate ?? true, balance: asText(old?.balanceCents ?? null),
     paidFrom: old?.paidFrom ?? 'checking', saveAhead: old?.saveAhead ?? false,
-    heldIn: state.funds.find((x) => x.billId === id)?.accountId ?? defaultHeldIn(state),
+    heldIn: state.accounts.find((a) => a.id === state.funds.find((x) => x.billId === id)?.accountId)?.id ?? defaultHeldIn(state),
     leadDays: old ? old.leadDays.join(', ') : null as string | null, consequence: old?.consequence ?? '',
   }));
   const set = <K extends keyof typeof f>(key: K) => (value: (typeof f)[K]) => setF((x) => ({ ...x, [key]: value }));
