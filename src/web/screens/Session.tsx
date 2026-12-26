@@ -10,6 +10,7 @@ import { asText, Check, Field, Form, MoneyField, Notice, Problem, Row, Screen, S
 import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
 import { changesFrom, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
+import { PlannedAmounts } from './Regular.tsx';
 import { FollowUps } from './Reminders.tsx';
 import { BalanceEditor } from './Savings.tsx';
 
@@ -262,6 +263,7 @@ function PlanStep({ session }: { session: SessionState }) {
       {state.emergencyUsedCents > 0 && settings?.emergencyCents === 0 && (
         <Notice><strong>{formatMoney(state.emergencyUsedCents)} of emergency money was used and not put back.</strong> This plan adds nothing to the emergency fund. You can add an amount under "Change amounts for this month only".</Notice>
       )}
+      {result && <PlannedAmounts billIds={result.lines.flatMap((l) => (l.kind === 'bill' && l.refId ? [l.refId] : []))} />}
       <LimitNote cards={cards} />
       {result && <MonthSummary month={session.month} plan={plan} result={result} />}
       {result && result.shortfallCents > 0 && (

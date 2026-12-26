@@ -225,6 +225,13 @@ It says `Sent`, or what went wrong. The connection is always encrypted, except t
 
 An install that started before this version has an older `docker-compose.yml`. Download it again, as in the [install guide](install.md#3-add-the-two-settings-files), or the container never sees these settings.
 
+### Calendar apps
+
+People turn this on in the app, under **Settings**. No server setting is needed. Calendar apps read `/calendar/` followed by a long secret, without signing in. Keep these in mind:
+
+- A proxy that asks for its own password stops calendar apps.
+- A proxy's access log records the whole address. Treat that log as private.
+
 ## 8. When something is wrong
 
 | What you see | Look at |

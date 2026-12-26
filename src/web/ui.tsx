@@ -138,10 +138,10 @@ export const EmptyState = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
-/** How far along something is. The amounts are always in the text beside it, so screen readers skip the bar. */
-export function Bar({ part, whole }: { part: number; whole: number }) {
+/** How far along something is. The amounts are always in the text beside it, so screen readers skip the bar. `plain` is for comparing, where full does not mean done. */
+export function Bar({ part, whole, plain }: { part: number; whole: number; plain?: boolean }) {
   const share = whole > 0 ? Math.floor(Math.min(1, Math.max(0, part / whole)) * 100) : 0;
-  return <span className={share === 100 ? 'progress complete' : 'progress'} aria-hidden="true"><span style={{ width: `${share}%` }} /></span>;
+  return <span className={share === 100 && !plain ? 'progress complete' : 'progress'} aria-hidden="true"><span style={{ width: `${share}%` }} /></span>;
 }
 
 const shortMonth = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' });

@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Next release
+
+The database is upgraded the first time this version starts. The app copies it first. To go back to 0.13.0, restore that copy or a snapshot.
+
+- **If something happens to me:** one page to print for someone who has to take over the bills, with room for a note to them. It has no passwords and no full account numbers.
+- **Subscriptions:** what every regular bill costs in a year, biggest first, with the ones you could drop at the top.
+- The app says when a bill has gone up, on the home screen, on the bill, under Subscriptions and in the plan. It keeps saying so until someone has seen it.
+- The plan points out an expected amount that is far from what a bill has cost lately, and the monthly report says how far a payment was from the usual amount.
+- **Compare months:** what was paid, saved and owed on cards, month by month.
+- **Due dates in your calendar,** off until you turn it on. It shows names and dates, never amounts. There is also a calendar file to download.
+
 ## 0.13.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.12.1, restore that copy or a snapshot.

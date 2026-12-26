@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, isSnoozed, nextSession, otherReminders, remindersFor, sum, todayIn } from '../money/index.ts';
-import type { Bill, Card, CardOrder, DebtItem, Fund, Month, NotPaying, PlanSettings, Reminder, Snooze, Task } from '../money/index.ts';
+import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sum, todayIn } from '../money/index.ts';
+import type { Bill, Card, CardOrder, DebtItem, Fund, Month, NotPaying, PlanSettings, PricePaid, PriceRise, Reminder, Snooze, Task } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
+import { isCalendarOn } from './calendar.ts';
 import { readSession } from './session.ts';
 import type { SessionState } from './session.ts';
 import { backupCodesLeft, hasTwoStep } from './two-step.ts';
@@ -27,6 +28,8 @@ export type CardRecord = Card & {
   limitCents: number | null;
 };
 export type FollowUp = { id: string; note: string; addedOn: string; addedBy: string };
+/** What a bill's own payments say about its price. `recentCents` is only for monthly bills. */
+export type Price = { billId: string; rise: PriceRise | null; recentCents: number | null };
 export type Plan = { id: string; name: string; settings: PlanSettings };
 export type MonthPlan = { month: Month; planId: string; overrides: Partial<PlanSettings> };
 
@@ -48,6 +51,10 @@ export type AppState = {
     /** Usual reminder days for new bills. */
     leadDays: { monthly: number[]; other: number[] };
     cardOrder: CardOrder;
+    /** Written for whoever has to take over the bills. */
+    handoverNote: string | null;
+    /** True when calendar apps can read the due dates from a secret address. */
+    calendarOn: boolean;
     /** What was owed on cards when someone began measuring progress. */
     cardDebtStart: { date: string; cents: number } | null;
   };
@@ -68,6 +75,8 @@ export type AppState = {
   reminders: Reminder[];
   debtItems: DebtItem[];
   tasks: Task[];
+  /** Only for bills paid often enough to tell. */
+  prices: Price[];
   /** Set aside to look into, oldest first. */
   followUps: FollowUp[];
   /** For accounts with the twice-a-year checkup. */
@@ -165,6 +174,23 @@ function emergencyUsed(db: Db): number {
   return rows.reduce((used, r) => Math.max(0, used - r.n), 0);
 }
 
+/** Looks for prices that went up. Bills that ended, or that someone chose not to pay in full, are left out. */
+export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] {
+  const seen = new Map((db.prepare('SELECT id, price_seen_cents AS cents FROM bills').all() as Array<{ id: string; cents: number | null }>).map((r) => [r.id, r.cents ?? 0]));
+  const paid = new Map<string, PricePaid[]>();
+  // Long enough to hold two payments of a bill that comes once a year.
+  const rows = db.prepare(`SELECT bill_id AS id, paid_on AS paidOn, amount_cents AS cents FROM payments
+    WHERE bill_id IS NOT NULL AND paid_on >= ? ORDER BY paid_on, rowid`).all(addDays(today, -800)) as Array<PricePaid & { id: string }>;
+  for (const { id, ...p } of rows) paid.set(id, [...(paid.get(id) ?? []), p]);
+  return bills.flatMap((b) => {
+    const payments = paid.get(b.id);
+    if (!payments || b.everyMonths === null || b.endDate !== null || b.notPaying) return [];
+    const rise = priceRise(payments, b.everyMonths, today);
+    const price = { billId: b.id, rise: rise && rise.toCents > seen.get(b.id)! ? rise : null, recentCents: b.everyMonths === 1 ? recentAmount(payments) : null };
+    return price.rise || price.recentCents !== null ? [price] : [];
+  });
+}
+
 export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');
   const billDay = Number(savedBillDay ?? 1);
@@ -211,8 +237,9 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
       legacyImported: getSetting(db, 'legacyImportedOn') !== undefined,
       setupDone: getSetting(db, 'setupDone') !== undefined, sampleData: getSetting(db, 'sampleData') !== undefined,
       leadDays, cardOrder: readCardOrder(db), cardDebtStart: JSON.parse(getSetting(db, 'cardDebtStart') ?? 'null'),
+      handoverNote: getSetting(db, 'handoverNote') ?? null, calendarOn: isCalendarOn(db),
     },
-    accounts, bills, cards, funds,
+    accounts, bills, cards, funds, prices: readPrices(db, bills, today),
     plans: readPlans(db),
     monthPlans: (db.prepare('SELECT * FROM month_plans ORDER BY month').all() as Row[])
       .map((r) => ({ month: r.month, planId: r.plan_id, overrides: JSON.parse(r.overrides) })),

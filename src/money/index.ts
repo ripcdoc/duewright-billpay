@@ -9,5 +9,6 @@ export * from './cards.ts';
 export * from './payoff.ts';
 export * from './ledger.ts';
 export * from './reminders.ts';
+export * from './prices.ts';
 export * from './project.ts';
 export * from './session.ts';

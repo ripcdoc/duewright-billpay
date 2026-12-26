@@ -17,14 +17,14 @@ function usePayments() {
   return { rows, setRows, error, busy, save };
 }
 /** Browsers suggest the page title as the name of a PDF. */
-function useTitle(title: string) {
+export function useTitle(title: string) {
   useEffect(() => {
     const before = document.title;
     document.title = `${branding.shortName} ${title}`;
     return () => { document.title = before; };
   }, [title]);
 }
-function NotReal() {
+export function NotReal() {
   const { state } = useApp();
   if (!state.practice && !state.settings.sampleData) return null;
   return <p className="notice"><strong>{state.practice ? 'Practice.' : 'Sample data.'}</strong> These are not real records.</p>;
@@ -83,7 +83,12 @@ export function Payments() {
           {found.length > 0 && <div className="card">{found.map(payment)}</div>}
         </section>
       )}
-      {!searching && years.length > 0 && <div className="rows">{years.map((y) => <Row key={y} href={`/year/${y}`} title={`Year report for ${y}`} goes />)}</div>}
+      {!searching && years.length > 0 && (
+        <div className="rows">
+          <Row href="/compare" title="Compare months" detail="Paid, saved and owed on cards" goes />
+          {years.map((y) => <Row key={y} href={`/year/${y}`} title={`Year report for ${y}`} goes />)}
+        </div>
+      )}
       {!searching && [...totals].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([month, total], i) => (
         <details key={month} open={i === 0}>
           <summary>{showMonth(month)}: {formatMoney(total)}</summary>

@@ -204,6 +204,11 @@ th, td { padding: var(--s2) 0; border-bottom: 1px solid var(--line); text-align:
 th:first-child { text-align: left; }
 thead th, tfoot th, tfoot td { font-weight: 700; }
 tfoot th, tfoot td { border-bottom: 0; }
+table.card { display: table; }
+.bars { table-layout: fixed; }
+.bars td:nth-child(2) { width: 38%; padding-inline: var(--s3); }
+.bars tr:last-child > * { border-bottom: 0; }
+.bars .progress { background: none; }
 .logo { display: block; width: 100%; height: auto; }
 .welcome img, .empty img { display: block; width: 10rem; height: auto; margin: 0 auto var(--s4); }
 .empty { padding: var(--s4) 0; text-align: center; }
@@ -254,6 +259,7 @@ main { flex: 1; width: 100%; max-width: 36rem; margin: 0 auto; padding: var(--s5
   body { background: #fff; }
   .top, .side, .tabs, .bar, .back, main button, main .button { display: none !important; }
   .print-only { display: block; }
+  .no-print { display: none !important; }
   .logo.print-only { width: 5cm; }
   .app, .page { display: block; min-height: 0; }
   main, .with-menu main, .with-menu main > :not(.wide) { max-width: none; padding: 0; }

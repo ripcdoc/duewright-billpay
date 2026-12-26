@@ -1,4 +1,5 @@
 import type { Cents, ISODate, Month, SessionTransfer } from '../money/index.ts';
+import { sum } from '../money/index.ts';
 import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
 
@@ -20,6 +21,22 @@ export type FinishedMonth = {
 type Paid = { key: string | null; label: string; amountCents: Cents; fromFundCents: Cents; source: string; paidOn: ISODate; paidBy: string; confirmation: string | null; note: string | null };
 /** `summary` is null for a session finished before reports existed. Its payments are still listed. */
 export type Report = { month: Month; summary: FinishedMonth | null; payments: Paid[]; otherPayments: Paid[] };
+
+/** One finished month as totals, for comparing. The last two are null for a month finished before reports existed. */
+export type MonthTotals = { month: Month; paidCents: Cents; savedCents: Cents | null; owedCents: Cents | null };
+/** Oldest first. A month's payments are the same ones its report lists. */
+export function readMonths(db: Db): MonthTotals[] {
+  const rows = db.prepare(`SELECT month, progress,
+    (SELECT coalesce(sum(p.amount_cents), 0) FROM payments p WHERE p.session_id = s.id OR (p.session_id IS NULL AND substr(p.paid_on, 1, 7) = s.month)) AS paidCents
+    FROM sessions s WHERE status = 'completed' ORDER BY month`).all() as Array<{ month: Month; progress: string; paidCents: Cents }>;
+  return rows.map(({ month, progress, paidCents }) => {
+    const { finished } = JSON.parse(progress) as { finished?: FinishedMonth };
+    return {
+      month, paidCents, savedCents: finished ? sum(finished.goals.map((g) => g.balanceCents)) : null,
+      owedCents: finished ? sum(finished.cards.map((c) => c.balanceCents)) : null,
+    };
+  });
+}
 
 export function readReport(db: Db, month: Month): Report {
   const row = db.prepare("SELECT id, progress FROM sessions WHERE month = ? AND status = 'completed'").get(month) as { id: string; progress: string } | undefined;
