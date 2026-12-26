@@ -6,6 +6,7 @@ import { nightlyBackup } from './backup.ts';
 import { openDatabase } from './db.ts';
 import { emailReminders, emailTargetFrom } from './email.ts';
 import { pushTargetFrom, sendReminders } from './push.ts';
+import { selfUpdater } from './self-update.ts';
 import { updateChecker } from './updates.ts';
 
 const dataDir = resolve(process.env.DUEWRIGHT_DATA_DIR ?? 'data');
@@ -20,7 +21,7 @@ const updates = process.env.DUEWRIGHT_UPDATE_CHECK === 'off' ? null : updateChec
 
 const db = openDatabase(join(dataDir, 'duewright.db'));
 const backupFolder = join(dataDir, 'backups');
-const app = buildApp(db, { backupFolder, version, ...(updates && { update: updates.status }), ...(existsSync(webFolder) && { webFolder }) });
+const app = buildApp(db, { backupFolder, version, selfUpdate: selfUpdater(join(dataDir, 'update')), ...(updates && { update: updates.status }), ...(existsSync(webFolder) && { webFolder }) });
 
 function backUp() {
   try {

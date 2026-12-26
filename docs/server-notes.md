@@ -151,7 +151,7 @@ curl http://127.0.0.1:8080/healthz
 
 ## 5. Update
 
-Nothing updates by itself.
+Nothing updates by itself. The Update button in the app is only for a Duewright that [runs without Docker](without-docker.md).
 
 1. Read `CHANGELOG.md` for the new version.
 2. Take a snapshot of the container.

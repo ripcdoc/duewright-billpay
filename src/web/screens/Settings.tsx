@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { SelfUpdate } from '../../server/self-update.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
 import { backTo } from '../nav.ts';
@@ -128,6 +129,44 @@ export function History() {
   );
 }
 
+const ASK_EVERY_MS = 3_000;
+const GIVE_UP_MS = 15 * 60_000;
+
+function UpdateButton({ version, last }: { version: string; last: SelfUpdate['last'] }) {
+  const { state, setState } = useApp();
+  const { busy, error, save } = useSave();
+  const [late, setLate] = useState(false);
+  const running = last?.version === version && (last.state === 'waiting' || last.state === 'running');
+  useEffect(() => {
+    if (!running) return;
+    const started = Date.now();
+    const timer = setInterval(async () => {
+      try {
+        const next = await api('GET', '/api/state');
+        // The page itself is from the old version too.
+        if (next.version === version) window.location.reload();
+        else setState(next);
+      } catch {
+        // It is away for a moment while it switches.
+      }
+      if (Date.now() - started > GIVE_UP_MS) setLate(true);
+    }, ASK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [running, version, setState]);
+  if (running && !late) return <p role="status"><strong>Updating to {version}.</strong> This takes a minute or two. Duewright may be away for a moment, and this page comes back by itself.</p>;
+  return (
+    <>
+      {running && <p className="problem">This is taking too long. Tell whoever looks after the server.</p>}
+      {last?.version === version && last.state === 'failed' && (
+        <p className="problem"><strong>The update did not work.</strong> You are still on version {state.version}, and your records are as they were. Try once more. If it fails again, tell whoever looks after the server.</p>
+      )}
+      <p>Your records are copied first. Finish anything you are typing, and check that nobody else is using Duewright.</p>
+      <Problem text={error} />
+      <button className="primary" disabled={busy} onClick={() => { setLate(false); void save('POST', '/api/update', { version }); }}>Update to {version}</button>
+    </>
+  );
+}
+
 export function About() {
   const { state } = useApp();
   return (
@@ -135,8 +174,9 @@ export function About() {
       <img className="logo" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />
       <p>Version {state.version}</p>
       {state.update?.newer ? (
-        <Notice><strong>Version {state.update.newer} is available.</strong> Whoever looks after the server can install it.{' '}
-          <a href={`${branding.source}/releases/tag/v${state.update.newer}`} target="_blank" rel="noreferrer">See what is new</a></Notice>
+        <Notice><strong>Version {state.update.newer} is available.</strong> {!state.selfUpdate && 'Whoever looks after the server can install it. '}
+          <a href={`${branding.source}/releases/tag/v${state.update.newer}`} target="_blank" rel="noreferrer">See what is new</a>
+          {state.selfUpdate && <UpdateButton version={state.update.newer} last={state.selfUpdate.last} />}</Notice>
       ) : (
         <p className="hint">{!state.update ? 'Looking for updates is turned off on the server.'
           : state.update.checkedAt ? `✓ This is the newest version. Checked ${showTime(state.update.checkedAt)}.` : 'The server has not been able to look for updates yet.'}</p>

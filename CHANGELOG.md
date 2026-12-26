@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.15.0
+
+- **An Update button** under Settings, About, for a Duewright that runs without Docker. Whoever looks after the server turns it on once. It installs only the newest published version, copies the records first, and puts the old version back if the new one does not start.
+- A guide for [running Duewright without Docker](docs/without-docker.md), with the script and service files it needs.
+
 ## 0.14.1
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.14.0, restore that copy or a snapshot.

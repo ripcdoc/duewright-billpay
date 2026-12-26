@@ -1,0 +1,24 @@
+# Runs Duewright as an ordinary user, without Docker.
+# Goes in ~/.config/systemd/user/duewright.service of the account that owns it.
+[Unit]
+Description=Duewright bill planner
+
+[Service]
+WorkingDirectory=%h/duewright
+ExecStart=%h/node/bin/node dist/server/server/main.js
+Environment=NODE_ENV=production
+# Reachable only from inside this server. Apache passes visitors to it.
+Environment=DUEWRIGHT_HOST=127.0.0.1
+Environment=DUEWRIGHT_PORT=8091
+Environment=DUEWRIGHT_DATA_DIR=%h/duewright-data
+UMask=0077
+Restart=on-failure
+RestartSec=5
+# Keep it from using up the server.
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=100
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
