@@ -8,7 +8,7 @@ type Place = { href: string; title: string; icon: IconName; detail?: string; are
 const MAIN: Place[] = [
   { href: '/', title: 'Home', icon: 'home', areas: ['', 'session', 'done', 'one-off', 'setup', 'catch-up'] },
   { href: '/bills', title: 'Bills', icon: 'bills', areas: ['bills', 'not-paying', 'debt-item'] },
-  { href: '/savings', title: 'Savings', icon: 'savings', areas: ['savings', 'accounts', 'funds', 'move'] },
+  { href: '/savings', title: 'Savings', icon: 'savings', areas: ['savings', 'accounts', 'funds', 'move', 'refill', 'transfers'] },
   { href: '/cards', title: 'Cards', icon: 'cards', areas: ['cards', 'payoff'] },
 ];
 const MORE: Place[] = [
@@ -16,7 +16,7 @@ const MORE: Place[] = [
   { href: '/plans', title: 'Monthly plans', icon: 'list', detail: 'Normal, December, Tight Month and your own', areas: ['plans'] },
   { href: '/subscriptions', title: 'Subscriptions', icon: 'repeat', detail: 'What each one costs you in a year', areas: ['subscriptions'] },
   { href: '/reminders', title: 'Reminders and yearly jobs', icon: 'bell', detail: 'And things to look into', areas: ['reminders', 'tasks'] },
-  { href: '/payments', title: 'Payments', icon: 'check', detail: 'Find a payment, compare months, reports and spreadsheets', areas: ['payments', 'compare', 'report', 'year', 'bill-history'] },
+  { href: '/payments', title: 'Payments', icon: 'check', detail: 'Find a payment, compare months, reports and spreadsheets', areas: ['payments', 'payment', 'compare', 'report', 'year', 'bill-history'] },
   { href: '/handover', title: 'If something happens to me', icon: 'shield', detail: 'One page to print for someone who takes over', areas: ['handover'] },
   { href: '/history', title: 'History', icon: 'clock', detail: 'Who changed what', areas: ['history'] },
   { href: '/settings', title: 'Settings', icon: 'settings', detail: 'People, paydays, backup and import', areas: ['settings', 'backup', 'import', 'import-bills', 'reminder-days', 'calendar', 'two-step', 'about'] },
@@ -24,7 +24,7 @@ const MORE: Place[] = [
 
 const isAt = (place: Place, path: string) => {
   const [, area = '', kind] = path.split('/');
-  return place.areas.includes(area === 'pay' ? (kind === 'card' ? 'cards' : 'bills') : area);
+  return place.areas.includes(area === 'pay' || area === 'notes' ? (kind === 'card' ? 'cards' : 'bills') : area);
 };
 // Choosing a place in the menu leaves setup or the session, so forms opened from there no longer lead back to it.
 const leave = () => comeBackTo(null);

@@ -44,7 +44,7 @@ export function commitImport(db: Db, proposal: ImportProposal, choices: Record<s
       }
       orUserError(() => assertDate(choice.nextDue));
       if (dateInMonth(monthOf(choice.nextDue), choice.dueDay) !== choice.nextDue) choice.dueDay = dayOf(choice.nextDue);
-      const id = writeBill(db, null, {
+      const id = writeBill(db, me, null, {
         ...b, priority: choice.priority, nextDue: choice.nextDue, dueDay: choice.dueDay, expectedCents: choice.expectedCents,
         amountIsEstimate: true, balanceCents: null, paidFrom: 'checking', heldIn: b.saveAhead ? savingsId : null,
         leadDays: b.everyMonths === 1 ? [7] : [60, 30, 7], consequence: null,

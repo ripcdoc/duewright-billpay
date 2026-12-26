@@ -3,8 +3,9 @@ import { formatMoney, parseMoney, payoff, payoffCards, monthOf } from '../../mon
 import type { AppState, CardRecord } from '../../server/store.ts';
 import { Icon } from '../icons.tsx';
 import { backTo } from '../nav.ts';
-import { asText, EmptyState, Field, Form, MoneyField, Notice, readAmounts, Row, Screen, showMonth, useApp, useSave } from '../ui.tsx';
+import { asText, EmptyState, Field, Form, minimumPaid, MoneyField, Notice, readAmounts, Row, Screen, showMonth, useApp, useSave } from '../ui.tsx';
 import { describeChoice } from './Bills.tsx';
+import { NotesRow } from './Notes.tsx';
 
 /** What the plan already adds to card minimums each month. "Whatever is left" is not known ahead, so it counts as nothing. */
 export const startingExtra = (state: AppState) => {
@@ -14,7 +15,7 @@ export const startingExtra = (state: AppState) => {
 
 const cardName = (c: CardRecord) => c.name + (c.lastFour ? ` ··${c.lastFour}` : '');
 const cardDetail = (c: CardRecord) => c.notPaying ? describeChoice(c.notPaying)
-  : `Minimum ${formatMoney(c.minimumCents)} · ${c.aprBasisPoints === null ? 'APR not entered' : `${(c.aprBasisPoints / 100).toFixed(2)}% APR`}${c.limitCents ? ` · ${limitUsed(c)}% of limit` : ''}`;
+  : `${minimumPaid(c) || `Minimum ${formatMoney(c.minimumCents)}`} · ${c.aprBasisPoints === null ? 'APR not entered' : `${(c.aprBasisPoints / 100).toFixed(2)}% APR`}${c.limitCents ? ` · ${limitUsed(c)}% of limit` : ''}`;
 
 export const CardRow = ({ card: c }: { card: CardRecord }) => <Row href={`/cards/${c.id}`} icon="cards" title={cardName(c)} amount={formatMoney(c.balanceCents)} detail={cardDetail(c)} />;
 
@@ -106,6 +107,7 @@ export function CardForm({ id }: { id: string | null }) {
           <button disabled={busy} onClick={() => void save('POST', '/api/resume', { cardId: old.id })}>Switch it back on</button>
         </Notice>
       )}
+      {old && <NotesRow kind="card" id={old.id} />}
       <Form onSubmit={submit} busy={busy} error={error} action="Save this card">
         <Field label="Card name" value={f.name} onValue={set('name')} />
         <Field label="Last four digits (optional)" hint="Never enter the full card number." inputMode="numeric" maxLength={4} value={f.lastFour} onValue={set('lastFour')} />

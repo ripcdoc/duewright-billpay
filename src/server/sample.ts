@@ -8,7 +8,7 @@ import type { BillInput } from './store.ts';
 
 /** Every table with household records. People, settings and sign-ins are not touched. Children come before parents. */
 const HOUSEHOLD_TABLES = [
-  'pushes_sent', 'snoozes', 'account_events', 'tasks', 'fund_movements', 'skips', 'payments', 'sessions', 'month_plans', 'funds', 'debt_items', 'not_paying',
+  'pushes_sent', 'snoozes', 'account_events', 'tasks', 'fund_movements', 'transfers', 'bill_notes', 'skips', 'payments', 'sessions', 'month_plans', 'funds', 'debt_items', 'not_paying',
   'bills', 'cards', 'accounts',
 ];
 const isEmpty = (db: Db) => ['bills', 'cards', 'accounts', 'sessions'].every((t) => !db.prepare(`SELECT 1 FROM ${t}`).get());
@@ -29,7 +29,7 @@ export function addSampleData(db: Db, me: Person): void {
     leadDays: [...DEFAULT_LEAD_DAYS.monthly], consequence: null,
   };
   const add = (over: Partial<BillInput>, ahead: number | null, day = 1) =>
-    writeBill(db, null, { ...base, ...over, nextDue: ahead === null ? null : due(ahead, day), dueDay: day });
+    writeBill(db, me, null, { ...base, ...over, nextDue: ahead === null ? null : due(ahead, day), dueDay: day });
   const big = { saveAhead: true, heldIn: savings, leadDays: [...DEFAULT_LEAD_DAYS.other] };
   add({ name: 'Sample power', priority: 'survival', expectedCents: 8_500, consequence: 'shutoff' }, 1, 18);
   add({ name: 'Sample water', priority: 'survival', expectedCents: 4_200, website: null, phone: '555-0100', consequence: 'shutoff' }, 1, 22);
@@ -59,5 +59,5 @@ export function removeSampleData(db: Db): void {
   for (const table of HOUSEHOLD_TABLES) db.prepare(`DELETE FROM ${table}`).run();
   db.prepare("DELETE FROM plans WHERE id NOT IN ('normal', 'december', 'tight')").run();
   db.prepare('UPDATE plans SET living_cents = 0, holiday_cents = 0, unexpected_cents = 0, emergency_cents = 0, extra_card_cents = 0').run();
-  db.prepare("DELETE FROM settings WHERE key IN ('sampleData', 'cardOrder', 'cardDebtStart')").run();
+  db.prepare("DELETE FROM settings WHERE key IN ('sampleData', 'cardOrder', 'cardDebtStart', 'emergencyRefill')").run();
 }

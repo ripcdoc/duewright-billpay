@@ -6,7 +6,7 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 
 1. If a bill has missed several due dates, each one counts as owed. The payment form asks how many the payment covers.
 2. When a bill is skipped, its money stays reserved for it. It is not sent to the cards instead.
-3. After emergency money is used, the plan step points out that the plan puts nothing back. It does not add a refill by itself.
+3. After emergency money is used, the plan step points out that the plan puts nothing back. It does not add a refill by itself. Since 0.17 someone can choose a monthly amount, see below.
 4. The session offered is for the nearest bill day, and never for a month that is already finished. Another month can be chosen at the start.
 5. Recording a card payment lowers that card's recorded balance. The real balance is still asked for at each session.
 6. Replaced on 2026-12-26: the owner asked for card due-date reminders. A card uses the usual reminder days for monthly bills. Recording at least the minimum, or marking it already paid, moves it to the next month. After several missed months it asks once, not once per month.
@@ -30,10 +30,19 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 1. An amount counts as unusual when it is more than 15% and more than $10 away from the usual one, higher or lower, as in the old app. Credit cards, and debts with no due date, have no usual amount, so they are not checked.
 2. The check is about recording. Nothing about how money is assigned changes.
 3. The home screen warns after two days without a good backup.
-4. Looking for updates is on unless the server turns it off. It asks GitHub once a day for the newest version number and sends nothing about the household.
+4. Looking for updates is on unless the server turns it off. It asks GitHub once a day for the newest version number, and whether that version passed its tests, and sends nothing about the household.
 5. Two-factor sign-in is each person's own choice. A code is asked for at every sign-in, and a sign-in lasts 30 days.
 6. Resetting a password on the server also turns off that person's two-factor sign-in, because whoever can run that command can already read the database.
 7. A backup file includes the two-factor keys, so restoring brings back the setting as it was that day.
+
+## Assumed, please confirm (sign-in and updates, after the code review)
+
+1. Five wrong tries from one address lock that name for that address for 15 minutes. Twenty from all addresses together lock it for every device that has not signed in before.
+2. A device that has signed in before keeps a second cookie for up to 400 days. It opens nothing. It only gives that device its own five tries.
+3. So someone with many addresses can still keep a person from signing in on a new device for a while, but not on one they already use.
+4. The address is the last one in `X-Forwarded-For`, which our own web server adds. It is used only when the request comes from the same machine or a private network.
+5. Failed sign-ins within an hour add up in one line of the history. A name that nobody has is not written down, because it could be a password typed in the wrong box.
+6. A release whose tests have not passed is not offered. The app asks again every hour.
 
 ## Assumed, please confirm (records and card statements)
 
@@ -51,6 +60,30 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 4. "Take this back" in a session takes back every part paid in that session.
 5. A bill paid in parts counts once when the app looks for price increases.
 6. Bills still to do in a session count as unpaid too, not only the skipped ones, so an extra card payment is never offered ahead of them.
+
+## Assumed, please confirm (corrections, after the code review)
+
+1. "Nothing more is due now", for a card paid less than its minimum, moves its due date on as if the minimum was paid.
+2. A part payment on a card counts toward the minimum that is due now. Entering a new minimum starts again.
+3. The question is asked only when the payment would count toward the minimum. Extra paid early is just extra.
+4. When savings go to another account, there are two answers: the money was moved, so both balances change, or it was there all along, so only the label changes. An account cannot be changed while an agreed session is open.
+5. More spent from living money than there is comes out of what is left.
+6. Set-aside money with no savings item is kept back in the session it was planned in. The next session starts again from the checking balance.
+7. A bill that is retired, paused or no longer saved for during a session drops out of the savings transfer. The money is then free. What was already moved stays moved.
+8. Correcting an amount changes balances and savings by the difference. It never moves a due date. Removing a payment puts the date back only when nothing has moved it since.
+9. Payments cannot be removed, nor their amounts changed, while an agreed session is open, because it has already counted them. In the session, "Take this back" does it.
+10. Removing a payment from a finished session changes its report: the item is listed as skipped, with the date it was removed. The totals saved with the report stay as they were.
+
+## Assumed, please confirm (notes, transfers and filling the emergency fund)
+
+The owner asked for all four on 2026-12-26: dated notes on every bill, a transfer history, a suggested refill that someone accepts, and clearer spreadsheet help. Receipts are left out on purpose. The smaller choices:
+
+1. Cards get dated notes too. Anyone can correct or remove a note, and the old words go to the History.
+2. The transfer history shows what Duewright was told. It has no form for adding a transfer by hand, and balances entered by hand are not transfers. It starts with version 0.17.
+3. Bills paid from savings are listed too, because that money leaves the savings account at the bank.
+4. The suggested refill is what is missing divided by six months, in $5 steps. "Missing" is what was used and not put back, and never more than the goal has room for.
+5. An accepted refill fills in the emergency amount of each session's plan. The order money is assigned in does not change: it comes after living money and before extra card payments, and gets less when money is short. A plan that already adds more is left alone.
+6. A refill holds for every plan, also a tight month's, and can be changed in the session. It ends when the money is back. The next emergency asks again.
 
 ## Assumed, please confirm (several paydays)
 
@@ -136,6 +169,8 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 - When someone chooses to save less, the suggestion is to cut the bill due furthest away first.
 - For a bill with an early-payment discount, use the discount deadline and amount. Later amounts go in the notes.
 - When less than a bill's amount is recorded, the app asks whether the rest is still owed (2026-12-26). If it is, the rest keeps its due date and importance. The next month's bill is added separately.
+- When a card is paid less than its minimum, the app asks whether the rest is still owed (2026-12-26). If it is, that money is kept back, not offered to another card.
+- Set-aside money with no savings account to go to is kept back, not offered to a card (2026-12-26).
 - Every unpaid bill in a session, flexible ones too, comes before extra card payments (2026-12-26). Card minimums are still offered.
 - With several paydays, some of a paycheck is held back when a later payday's bills need more than the usual paycheck (2026-12-26). Without a usual paycheck amount, each payday only pays what is due before the next one. Once a month stays the normal setting.
 - A card's statement balance is paid in full from leftover money only, after bills, savings and living money (2026-12-26). It comes before other extra card payments.

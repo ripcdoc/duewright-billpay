@@ -34,6 +34,8 @@ export type SessionPlan = {
   /** Left in checking for later paydays, and what of that this money did not reach. Missing in sessions begun before 0.16. */
   heldCents?: Cents;
   heldShortCents?: Cents;
+  /** Set aside for holidays, the unexpected or emergencies, with no savings item to put it in. It stays in checking. Missing in sessions begun before 0.17. */
+  noPlaceCents?: Cents;
   extraCard: PlanSettings['extraCard'];
   items: SessionItem[];
   transfers: SessionTransfer[];
@@ -64,10 +66,14 @@ export function sessionPlanFrom(
   const rank = (i: SessionItem) => (i.kind === 'bill' ? -1 : order.includes(i.refId) ? order.indexOf(i.refId) : order.length);
 
   const transfers: SessionTransfer[] = [];
+  let noPlaceCents = 0;
   for (const l of allocation.lines) {
     if (l.kind !== 'fund' || l.assignedCents === 0) continue;
     const fund = funds.find((f) => (l.step === 'saveAhead' ? f.billId : f.id) === l.refId);
-    if (!fund) continue;
+    if (!fund) {
+      noPlaceCents += l.assignedCents;
+      continue;
+    }
     let transfer = transfers.find((t) => t.accountId === fund.accountId);
     if (!transfer) transfers.push((transfer = { accountId: fund.accountId, totalCents: 0, lines: [] }));
     transfer.totalCents += l.assignedCents;
@@ -75,13 +81,13 @@ export function sessionPlanFrom(
   }
   return {
     moneyInCents: allocation.moneyInCents, livingCents: allocation.byStep.living, heldCents: allocation.byStep.nextPayday,
-    heldShortCents: sum(allocation.lines.filter((l) => l.kind === 'hold').map((l) => l.unfundedCents)), extraCard: settings.extraCard,
+    heldShortCents: sum(allocation.lines.filter((l) => l.kind === 'hold').map((l) => l.unfundedCents)), noPlaceCents, extraCard: settings.extraCard,
     items: [...items].sort((a, b) => rank(a) - rank(b)), transfers,
   };
 }
 
 export type Outcome = {
-  /** 'part' is a bill with something paid and the rest still owed. */
+  /** 'part' is a bill, or a card's minimum, with something paid and the rest still owed. */
   status: 'pending' | 'skipped' | 'paid' | 'part' | 'notPaying';
   paidCents: Cents;
   fromCheckingCents: Cents;
@@ -108,7 +114,7 @@ export function sessionMoney(input: {
     return o.status === 'paid' ? o.fromCheckingCents : o.status === 'notPaying' ? 0 : i.reservedCents;
   }));
   const setAside = sum(plan.transfers.filter((t) => !input.transfersSkipped.includes(t.accountId)).map((t) => t.totalCents));
-  const leftCents = plan.moneyInCents - used - setAside - plan.livingCents - (plan.heldCents ?? 0) - input.otherSpentCents;
+  const leftCents = plan.moneyInCents - used - setAside - plan.livingCents - (plan.heldCents ?? 0) - (plan.noPlaceCents ?? 0) - input.otherSpentCents;
 
   const extraPaid = sum(plan.items.filter((i) => i.kind === 'card' && outcome(i.key).status === 'paid')
     .map((i) => Math.max(0, outcome(i.key).paidCents - i.plannedCents)));
@@ -133,6 +139,20 @@ export function sessionMoney(input: {
   }), extra);
   const suggested: Record<string, Cents> = Object.fromEntries(pending.map((i) => [i.key, i.reservedCents + topUps[i.key]! + (extras[i.refId] ?? 0)]));
   return { leftCents, heldBackCents, suggested };
+}
+
+/** The transfers still worth making. A bill that ended, or is no longer saved for, drops out. What was really moved stays. */
+export function liveTransfers(plan: SessionPlan, done: (accountId: string) => boolean, bills: Bill[], funds: Fund[], day: ISODate): SessionTransfer[] {
+  const isWanted = (fundId: string) => {
+    const billId = funds.find((f) => f.id === fundId)?.billId;
+    const bill = bills.find((b) => b.id === billId);
+    return !bill || (bill.saveAhead && activeDue(bill) !== null && !isPausedOn(bill.notPaying, day));
+  };
+  return plan.transfers.flatMap((t) => {
+    if (done(t.accountId)) return [t];
+    const lines = t.lines.filter((l) => isWanted(l.fundId));
+    return lines.length ? [{ ...t, lines, totalCents: sum(lines.map((l) => l.cents)) }] : [];
+  });
 }
 
 /** What checking must still cover before the next deposit: bills already due, less what is saved for them. */

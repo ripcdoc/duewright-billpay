@@ -416,8 +416,10 @@ it('signs in with a second step, and warns when backups stop', async () => {
   await page.getByText('Backups have stopped.').waitFor();
   await fits();
   await follow('Make one now');
+  // The old date is on screen until the new backup is saved.
+  const before = await page.getByText('Last good backup:').innerText();
   await press('Make a backup now');
-  await page.waitForFunction((year) => document.body.innerText.includes(year), String(new Date().getFullYear()));
+  await page.getByText(before).waitFor({ state: 'detached' });
   await open('/');
   await heading('Hello, Alex');
   expect(await page.getByText('Backups have stopped.').count()).toBe(0);
@@ -801,4 +803,195 @@ it('follows the device into the dark, unless this device is told otherwise, and 
   expect(await back()).toBe(light);
   await page.getByLabel('Colors on this device').selectOption('Same as this device');
   expect(await back()).toBe(dark);
+});
+
+it('keeps the rest of a card minimum back, asks where moved money is, and corrects a payment', async () => {
+  await createAccount();
+  const add = async (path: string, name: string, more: () => Promise<unknown> = async () => {}) => {
+    await open(path);
+    await more();
+    await type(/^(Card name|Account name|Name \(optional\))$/, name);
+    await page.locator('form button.primary').click();
+    await page.waitForFunction(() => !document.querySelector('form'));
+  };
+  const accountType = (label: string) => () => page.getByLabel('What is it for?').selectOption({ label });
+  await add('/accounts/new', 'Savings');
+  await add('/accounts/new', 'Vault', accountType('A vault or other savings, such as holiday money'));
+  await add('/funds/new', 'Rainy day');
+  await add('/cards/new', 'Red card', async () => {
+    await type('Current balance', '500');
+    await type('Minimum payment due', '100');
+  });
+
+  await open('/savings');
+  await page.locator('section', { hasText: 'Rainy day' }).getByRole('link', { name: 'Enter the real balance' }).click();
+  await type('What does the account show right now?', '300');
+  await type('Rainy day', '300');
+  await press('Save');
+  await heading('Savings and accounts');
+  await page.locator('section', { hasText: 'Vault or other savings' }).getByRole('link', { name: 'Enter the real balance' }).click();
+  await type('What does the account show right now?', '0');
+  await press('Save');
+  await heading('Savings and accounts');
+  await follow(/^Rainy day/);
+  await page.getByLabel('Where is it held?').selectOption({ label: 'Vault' });
+  await fits();
+  await press('Save');
+  await page.getByText('Say whether the money has been moved.').waitFor();
+  await page.getByLabel('Have you moved the $300.00 from Savings to Vault?').selectOption('moved');
+  await press('Save');
+  await heading('Savings and accounts');
+  expect(await page.locator('.figure').allInnerTexts()).toEqual(['$0.00', '$300.00']);
+  await fits();
+
+  // Not enough, so emergency money helps, and the checking balance is then entered a second time.
+  await open('/session');
+  await press('Start for real');
+  await answerBalances('50');
+  await type('Move from the emergency fund', '100');
+  await press('Use this much');
+  await page.getByText('Checking $50.00 + $100.00 emergency money').waitFor();
+  await page.getByText('Stop or go back').click();
+  while (await page.locator('h1').innerText() !== 'How much is in checking right now?') {
+    const text = await page.locator('h1').innerText();
+    if (!await page.getByRole('button', { name: 'Back to the last question' }).isVisible()) await page.getByText('Stop or go back').click();
+    await press('Back to the last question');
+    await page.waitForFunction((t) => document.querySelector('h1')?.textContent !== t, text);
+  }
+  await page.getByLabel('Is the $100.00 of emergency money in that balance?').selectOption('no');
+  await answerBalances('50');
+  await page.getByText('Checking $50.00 + $100.00 emergency money').waitFor();
+  await press('Use this plan and start paying');
+
+  await heading('Red card');
+  await press("I've paid it");
+  await type('How much did you really pay?', '40');
+  await press('Save this payment');
+  await heading('Is the rest of the minimum still owed?');
+  await fits();
+  await press('Yes, $60.00 is still owed');
+  await heading('Every bill is dealt with');
+  await page.getByText("This month's list").click();
+  await page.getByText('$40.00 of $100.00. The rest is still owed').waitFor();
+  await follow('Pay more of it');
+  await page.getByText('$40.00 of the $100.00 minimum paid.').waitFor();
+  await fits();
+  await open('/cards');
+  await page.getByText('$40.00 of the $100.00 minimum paid').waitFor();
+  await open('/payments');
+  await follow('Correct or remove Red card');
+  await page.getByText('This payment is in the session that is open now.').waitFor();
+  await fits();
+  await follow('Go to the session');
+  await press('Next');
+  await heading(/all together/);
+  await press('Finish the session');
+  await page.getByText("Print this month's report").waitFor();
+
+  await open('/payments');
+  await heading('Payments');
+  await fits();
+  await follow('Correct or remove Red card');
+  await heading('Correct Red card');
+  await fits();
+  await type('How much was really paid?', '45');
+  await press('Save the correction');
+  await page.locator('.payment .amount', { hasText: '$45.00' }).waitFor();
+  await follow('Correct or remove Red card');
+  await page.getByText('This payment was never made').click();
+  await fits();
+  await press('Remove this payment');
+  await heading('Payment removed');
+  await fits();
+  await open('/cards');
+  await page.getByText('$500.00').first().waitFor();
+});
+
+it('keeps dated notes, lists transfers, offers to fill the emergency fund, and explains spreadsheet titles', async () => {
+  await open('/');
+  await type('Your name', 'Alex');
+  await type('Password', 'correct horse');
+  await press('Create my account');
+  await press('Look around with sample data');
+  await heading('Hello, Alex');
+
+  await open('/bills');
+  await follow('Sample power');
+  await follow('Add a dated note');
+  await heading('Notes on Sample power');
+  await fits();
+  await press('Add this note');
+  await page.getByText('Write the note first.').waitFor();
+  await type('What happened?', 'Called, they waived the fee');
+  await press('Add this note');
+  await page.locator('article', { hasText: 'Called, they waived the fee' }).waitFor();
+  expect(await page.getByLabel('What happened?').first().inputValue()).toBe('');
+  await fits();
+  await page.getByText('Correct or remove').click();
+  await fits();
+  await page.locator('article').getByLabel('What happened?').fill('Called, they waived half the fee');
+  await press('Save the correction');
+  await page.locator('article .notes', { hasText: 'half the fee' }).waitFor();
+  await follow('Back');
+  await page.getByRole('link', { name: /1 dated note.*waived half the fee/ }).waitFor();
+  await fits();
+  await follow('Pay or record a payment');
+  await page.getByRole('link', { name: /1 dated note/ }).waitFor();
+  await fits();
+  await open('/handover');
+  await page.getByText('Called, they waived half the fee').waitFor();
+
+  await open('/savings');
+  await follow('Transfer history');
+  await page.getByText('Nothing has moved yet.').waitFor();
+  await fits();
+  await open('/one-off');
+  await type('What is it?', 'Tow truck');
+  await type('How much?', '120');
+  await press('Next');
+  await press('No, pay it now');
+  await page.getByLabel(/^Emergency fund/).check();
+  await press('Record it as paid');
+  await heading('Will it come back?');
+  await open('/transfers');
+  await page.getByText('Paid from Sample savings').waitFor();
+  await page.getByLabel('Which account?').selectOption({ label: 'Sample savings' });
+  await page.getByText('−$120.00').waitFor();
+  await fits();
+
+  await open('/');
+  await follow('Fill the emergency fund again?');
+  await page.getByText('Full again in about 6 months.').waitFor();
+  expect(await page.getByLabel('How much a month?').inputValue()).toBe('20.00');
+  await fits();
+  await type('How much a month?', '40');
+  await page.getByText('Full again in about 3 months.').waitFor();
+  await press('Put this much back each month');
+  await page.getByRole('link', { name: /Putting back \$40\.00 a month/ }).waitFor();
+  await fits();
+  await open('/month');
+  await type('Money in checking on bill day', '3000');
+  await page.getByText('$40.00 is planned for the emergency fund this month.').waitFor();
+  await page.locator('.row', { hasText: 'Emergency fund' }).getByText('$40.00').waitFor();
+  await fits();
+  await open('/session');
+  await press('Start for real');
+  await answerBalances('3000');
+  await page.getByText('$40.00 is planned for the emergency fund this month.').waitFor();
+  await fits();
+  await press('Use this plan and start paying');
+  await page.getByText("This month's list").waitFor();
+  const { session } = await page.evaluate(() => fetch('/api/state').then((r) => r.json()));
+  expect(session.transfers.flatMap((t: { lines: Array<{ label: string; cents: number }> }) => t.lines).find((l: { label: string }) => l.label === 'Emergency fund').cents).toBe(4_000);
+
+  await open('/import-bills');
+  await heading('The first row must have these titles');
+  await fits();
+  const choose = (text: string) => page.getByLabel('Your CSV file').setInputFiles({ name: 'bills.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+  await choose('Bill,Cost,When\nSample gym,20,2030-01-05');
+  await page.getByText('This column is missing: "Next due date".').waitFor();
+  await fits();
+  await choose('Bill,Cost,Due,Color\nSample gym,20,2030-01-05,red');
+  await page.getByText('Not used from your file:').waitFor();
+  await fits();
 });

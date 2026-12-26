@@ -338,4 +338,44 @@ ALTER TABLE accounts ADD COLUMN closed_on TEXT;
 ALTER TABLE bills ADD COLUMN part_paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (part_paid_cents >= 0);
 `,
   },
+  {
+    version: 12,
+    name: 'part payments on cards, and correcting payments',
+    sql: `
+-- Already paid toward a card's minimum, when the rest of that minimum is still owed.
+ALTER TABLE cards ADD COLUMN part_paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (part_paid_cents >= 0);
+-- What recording this payment changed, as JSON, so that it can be taken back without touching later corrections. null for older payments.
+ALTER TABLE payments ADD COLUMN changed TEXT;
+`,
+  },
+  {
+    version: 13,
+    name: 'dated notes and transfers',
+    sql: `
+-- What happened with a bill or card and when. The notes on the bill itself are for things that are always true.
+CREATE TABLE bill_notes (
+  id TEXT PRIMARY KEY,
+  bill_id TEXT REFERENCES bills(id),
+  card_id TEXT REFERENCES cards(id),
+  note TEXT NOT NULL,
+  noted_on TEXT NOT NULL,
+  noted_by TEXT NOT NULL REFERENCES people(id),
+  CHECK ((bill_id IS NULL) <> (card_id IS NULL))
+) STRICT;
+
+-- Money moved from one account to another. null means checking, where there is not exactly one checking account.
+CREATE TABLE transfers (
+  id TEXT PRIMARY KEY,
+  from_account_id TEXT REFERENCES accounts(id),
+  to_account_id TEXT REFERENCES accounts(id),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  reason TEXT NOT NULL,
+  moved_on TEXT NOT NULL,
+  moved_by TEXT NOT NULL REFERENCES people(id)
+) STRICT;
+
+-- The account that from_fund_cents came out of. null for payments recorded before this.
+ALTER TABLE payments ADD COLUMN from_account_id TEXT REFERENCES accounts(id);
+`,
+  },
 ];

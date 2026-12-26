@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { contributionFor, formatMoney, heldFor, parseMoney, reconcile } from '../../money/index.ts';
 import type { FundKind } from '../../money/index.ts';
-import type { Account, AccountType } from '../../server/store.ts';
+import type { Account, AccountType, SavingsMove } from '../../server/store.ts';
 import { backTo, go } from '../nav.ts';
-import { asText, Check, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { RefillRow } from './Refill.tsx';
+import { asText, Check, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Row, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 const TYPES: Record<AccountType, string> = { savings: 'Big-bill savings', vault: 'Vault or other savings', checking: 'Checking' };
 
@@ -61,6 +62,8 @@ export function Savings() {
         {accounts.length > 0 && <div className="stack">{accounts.slice(0, half).map((a) => <AccountCard key={a.id} account={a} />)}</div>}
         <div className="stack">
           {accounts.slice(half).map((a) => <AccountCard key={a.id} account={a} />)}
+          <RefillRow always />
+          {accounts.length > 1 && <div className="rows"><Row href="/transfers" icon="list" title="Transfer history" detail="Money moved between accounts, to compare with your bank" goes /></div>}
           <div className="buttons">
             <a className="button" href="#/accounts/new">Add an account</a>
             {state.accounts.some((a) => a.type !== 'checking') && state.funds.filter((f) => f.kind !== 'bill').length < 3 && (
@@ -163,6 +166,17 @@ export function AccountForm({ id }: { id: string | null }) {
   );
 }
 
+/** Asked when savings are to be held in another account. Duewright never moves money, so it has to know whether someone did. */
+export function MoveQuestion({ cents, from, to, value, onValue }: { cents: number; from: string; to: string; value: SavingsMove | ''; onValue: (v: SavingsMove | '') => void }) {
+  const { state } = useApp();
+  const name = (id: string) => state.accounts.find((a) => a.id === id)?.name ?? 'the old account';
+  return (
+    <Select label={`Have you moved the ${formatMoney(cents)} from ${name(from)} to ${name(to)}?`} hint="Duewright does not move money. If you have not moved it yet, do that at the bank first, then come back."
+      value={value} onValue={(v) => onValue(v as SavingsMove | '')} options={[['', 'Choose an answer'], ['moved', 'Yes, I moved it at the bank'], ['already', `It was in ${name(to)} all along`]]} />
+  );
+}
+export const MOVE_FIRST = 'Say whether the money has been moved.';
+
 const KINDS: Array<[Exclude<FundKind, 'bill'>, string]> = [['emergency', 'Emergency fund'], ['unexpected', 'Unexpected expenses'], ['holiday', 'Holidays and gifts']];
 
 export function FundForm({ id }: { id: string | null }) {
@@ -174,16 +188,19 @@ export function FundForm({ id }: { id: string | null }) {
   const [label, setLabel] = useState(old?.label ?? '');
   const [target, setTarget] = useState(asText(old?.targetCents ?? null));
   const [chosen, setChosen] = useState(old?.accountId ?? '');
+  const [move, setMove] = useState<SavingsMove | ''>('');
   const holders = state.accounts.filter((a) => a.type === 'vault' || (a.type === 'savings' && kind !== 'holiday'));
   const usual = holders.find((a) => a.type === (kind === 'emergency' ? 'savings' : 'vault')) ?? holders[0];
   const accountId = holders.some((a) => a.id === chosen) ? chosen : usual?.id ?? '';
+  const asks = old !== undefined && accountId !== old.accountId && old.balanceCents > 0;
   return (
     <Screen title={old ? `Edit ${old.label}` : 'Add set-aside money'} back="/savings">
       <Form busy={busy} error={error} action="Save" onSubmit={() => {
         const targetCents = target.trim() === '' ? null : parseMoney(target);
         if (target.trim() !== '' && (targetCents === null || targetCents < 0)) return setError('Enter the goal like 1000.00, or leave it empty.');
         if (!accountId) return setError('Add a vault account first. Holiday and gift money is kept apart from big-bill savings.');
-        const body = { label: label.trim() || KINDS.find(([k]) => k === kind)![1], accountId, targetCents };
+        if (asks && !move) return setError(MOVE_FIRST);
+        const body = { ...(asks && { savingsMove: move }), label: label.trim() || KINDS.find(([k]) => k === kind)![1], accountId, targetCents };
         void save(old ? 'PUT' : 'POST', old ? `/api/funds/${old.id}` : '/api/funds', old ? body : { kind, ...body }, '/savings');
       }}>
         {!old && <Select label="What is it?" value={kind} onValue={(v) => setKind(v as FundKind)} options={free} />}
@@ -191,7 +208,7 @@ export function FundForm({ id }: { id: string | null }) {
         {holders.length > 0
           ? <Select label="Where is it held?" value={accountId} onValue={setChosen} options={holders.map((a) => [a.id, a.name])} />
           : <Notice>You need a vault account for this. <a href="#/accounts/new">Add one</a>.</Notice>}
-        {old && accountId !== old.accountId && old.balanceCents > 0 && <Notice>You will also need to move {formatMoney(old.balanceCents)} yourself.</Notice>}
+        {asks && <MoveQuestion cents={old.balanceCents} from={old.accountId} to={accountId} value={move} onValue={setMove} />}
         <MoneyField label="Goal (optional)" value={target} onValue={setTarget} />
       </Form>
     </Screen>

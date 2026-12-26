@@ -38,12 +38,39 @@ export function readCsv(text: string): Array<{ line: number; cells: string[] }> 
   return rows;
 }
 
-const COLUMNS = {
-  name: ['name', 'bill', 'bill name', 'who is it from'], amount: ['amount', 'expected amount', 'cost'], due: ['next due date', 'due date', 'next due', 'due'],
-  often: ['how often', 'frequency'], importance: ['importance', 'priority'], saveAhead: ['save ahead'], autopay: ['autopay'],
-  website: ['website', 'url', 'web site'], phone: ['phone', 'phone number'], notes: ['notes', 'note'],
+/** The titles that are understood in the first row, in any order and with or without capitals. The first one is what the template uses. */
+export const COLUMNS = {
+  name: { titles: ['Name', 'Bill', 'Bill name', 'Who is it from'], needed: true, holds: 'Who the bill is from' },
+  amount: { titles: ['Amount', 'Expected amount', 'Usual amount', 'Cost'], needed: true, holds: 'Like 45.00' },
+  due: { titles: ['Next due date', 'Due date', 'Next due', 'Due'], needed: true, holds: 'Like 2027-02-18 or 2/18/2027' },
+  often: { titles: ['How often', 'Frequency'], needed: false, holds: 'monthly, quarterly, every 6 months, yearly or once. Empty means monthly' },
+  importance: { titles: ['Importance', 'Priority'], needed: false, holds: 'first, required or flexible. Empty means required' },
+  saveAhead: { titles: ['Save ahead'], needed: false, holds: 'yes or no' },
+  autopay: { titles: ['Autopay'], needed: false, holds: 'yes or no' },
+  website: { titles: ['Website', 'URL', 'Web site'], needed: false, holds: 'Where you pay' },
+  phone: { titles: ['Phone', 'Phone number'], needed: false, holds: 'Their phone number' },
+  notes: { titles: ['Notes', 'Note'], needed: false, holds: 'Anything else. Never a password' },
 };
 type Column = keyof typeof COLUMNS;
+
+const listed = (words: string[], last: string) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} ${last} ${words.at(-1)}`);
+const short = (text: string) => (text.length > 30 ? `${text.slice(0, 29)}…` : text);
+
+/** Says which needed column is missing, what else it may be called, and what the file has instead. */
+function missingColumns(missing: Column[], found: string[]): string {
+  if (found.length === 0) return 'That file is empty. The first row needs these column titles: Name, Amount, Next due date.';
+  const names = missing.map((k) => `"${COLUMNS[k].titles[0]}"`);
+  const also = missing.map((k) => `For "${COLUMNS[k].titles[0]}" you can also write ${listed(COLUMNS[k].titles.slice(1), 'or')}.`);
+  return `${names.length > 1 ? 'These columns are' : 'This column is'} missing: ${listed(names, 'and')}. Add ${names.length > 1 ? 'them' : 'it'} to the first row of the spreadsheet. ${also.join(' ')} `
+    + `The first row of your file says: ${found.slice(0, 12).map(short).join(', ')}${found.length > 12 ? ' and more' : ''}.`;
+}
+
+const titleKey = (title: string) => title.toLowerCase().replace(/[\s:*]+/g, ' ').trim();
+/** Column titles that mean nothing here, so nobody thinks they were read. */
+export function unusedColumns(text: string): string[] {
+  const known = Object.values(COLUMNS).flatMap((c) => c.titles.map(titleKey));
+  return (readCsv(text)[0]?.cells ?? []).filter((t) => t !== '' && !known.includes(titleKey(t)));
+}
 
 /** YYYY-MM-DD, or month/day/year as spreadsheets in the United States write it. */
 function readDate(text: string): ISODate | null {
@@ -73,10 +100,10 @@ const YES_NO: Record<string, boolean> = { '': false, no: false, n: false, false:
 export function readSheet(text: string): SheetRow[] {
   if (text.startsWith('PK')) throw new Error('That is a spreadsheet file. In the spreadsheet, choose Save as or Download, then CSV, and use that file.');
   const [head, ...rows] = readCsv(text);
-  const titles = (head?.cells ?? []).map((c) => c.toLowerCase());
-  const at = Object.fromEntries(Object.entries(COLUMNS).map(([k, names]) => [k, titles.findIndex((t) => names.includes(t))])) as Record<Column, number>;
-  const missing = ([['name', 'Name'], ['amount', 'Amount'], ['due', 'Next due date']] as const).filter(([k]) => at[k] < 0).map(([, title]) => title);
-  if (missing.length) throw new Error(`The first row needs these column titles: ${missing.join(', ')}. The template has them all.`);
+  const titles = (head?.cells ?? []).map(titleKey);
+  const at = Object.fromEntries(Object.entries(COLUMNS).map(([k, c]) => [k, titles.findIndex((t) => c.titles.some((name) => titleKey(name) === t))])) as Record<Column, number>;
+  const missing = (Object.keys(COLUMNS) as Column[]).filter((k) => COLUMNS[k].needed && at[k] < 0);
+  if (missing.length) throw new Error(missingColumns(missing, (head?.cells ?? []).filter(Boolean)));
   const real = rows.filter((r) => !/^example:/i.test(r.cells[at.name] ?? ''));
   if (real.length === 0) throw new Error('There are no bills in that file yet. Rows that start with "Example:" are not imported.');
   if (real.length > MAX_ROWS) throw new Error(`That file has more than ${MAX_ROWS} rows. Split it into smaller files.`);

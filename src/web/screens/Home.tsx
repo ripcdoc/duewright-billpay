@@ -3,8 +3,9 @@ import { activeCardDue, activeDue, cardMinimum, addDays, formatMoney, isPausedOn
 import type { Reminder } from '../../money/index.ts';
 import { comeBackTo } from '../nav.ts';
 import { Icon } from '../icons.tsx';
-import { count, EmptyState, Goal, Notice, partPaid, Row, Screen, showSession, useApp } from '../ui.tsx';
+import { count, EmptyState, Goal, minimumPaid, Notice, partPaid, Row, Screen, showSession, useApp } from '../ui.tsx';
 import { CardRow } from './Cards.tsx';
+import { RefillRow } from './Refill.tsx';
 import { describeReminder } from './Reminders.tsx';
 import { showTime } from './Settings.tsx';
 
@@ -28,7 +29,7 @@ export function Home() {
   const cards = state.cards.filter((c) => c.endDate === null);
   const coming = [
     ...state.bills.map((b) => ({ item: b, due: activeDue(b), href: `/bills/${b.id}`, cents: owedFor(b), partPaid: partPaid(b), autopay: b.autopay })),
-    ...cards.map((c) => ({ item: c, due: activeCardDue(c), href: `/cards/${c.id}`, cents: cardMinimum(c), partPaid: false, autopay: false })),
+    ...cards.map((c) => ({ item: c, due: activeCardDue(c), href: `/cards/${c.id}`, cents: cardMinimum(c), partPaid: minimumPaid(c), autopay: false })),
   ]
     .flatMap((x) => (x.due && x.due >= today && x.due <= addDays(today, 30) && !isPausedOn(x.item.notPaying, today) ? [{ ...x, due: x.due }] : []))
     .sort((a, b) => (a.due < b.due ? -1 : 1));
@@ -82,6 +83,7 @@ export function Home() {
         </div>
         <div className="stack">
           {state.heldCents > 0 && !session && <Notice><strong>{formatMoney(state.heldCents)} in checking is kept for later paydays.</strong> The paychecks before them may not cover their bills.</Notice>}
+          <RefillRow />
           {goals.length > 0 && (
             <section>
               <h2>Savings and accounts</h2>

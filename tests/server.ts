@@ -15,7 +15,8 @@ export function testServer() {
   const send = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, headers: Record<string, string> = {}) => {
     const res = await app.inject({ method, url, headers: { 'x-duewright': '1', cookie, ...headers }, ...(payload && { payload }) });
     const set = res.headers['set-cookie'];
-    if (typeof set === 'string') cookie = set.split(';')[0]!;
+    // Only the sign-in itself, so tests decide for themselves when a device counts as known.
+    if (set) cookie = [set].flat()[0]!.split(';')[0]!;
     return res;
   };
   return {

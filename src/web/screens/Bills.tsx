@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { activeDue, dayOf, daysInMonth, formatMoney, owedFor, parseMoney } from '../../money/index.ts';
 import type { NotPaying } from '../../money/index.ts';
-import type { AppState, BillInput, BillRecord, Consequence } from '../../server/store.ts';
+import type { AppState, BillInput, BillRecord, Consequence, SavingsMove } from '../../server/store.ts';
 import { downloadCsv } from '../csv.ts';
 import { Icon } from '../icons.tsx';
 import { backTo, takeDraft } from '../nav.ts';
 import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, partPaid, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { PayCard } from './Cards.tsx';
 import { PriceRise } from './Regular.tsx';
+import { NotesRow } from './Notes.tsx';
+import { MOVE_FIRST, MoveQuestion } from './Savings.tsx';
 
 const FREQUENCIES: Array<[string, string]> = [
   ['1', 'Every month'], ['2', 'Every 2 months'], ['3', 'Every 3 months'], ['6', 'Every 6 months'], ['12', 'Once a year'],
@@ -111,6 +113,8 @@ export function BillForm({ id }: { id: string | null }) {
     leadDays: old ? old.leadDays.join(', ') : null as string | null, consequence: old?.consequence ?? '',
   }));
   const set = <K extends keyof typeof f>(key: K) => (value: (typeof f)[K]) => setF((x) => ({ ...x, [key]: value }));
+  const [move, setMove] = useState<SavingsMove | ''>('');
+  const held = state.funds.find((x) => x.billId === id);
   if (id !== null && !old) return <Screen title="Bill not found" back="/bills"><p>It may have been removed.</p></Screen>;
 
   const isDebt = f.often === 'debt';
@@ -121,6 +125,7 @@ export function BillForm({ id }: { id: string | null }) {
   const isMonthEnd = f.nextDue !== '' && dayOf(f.nextDue) === lastDay && lastDay < 31 && !['once', 'debt'].includes(f.often);
   const dueDay = isMonthEnd && f.dueDay >= lastDay ? f.dueDay : f.nextDue ? dayOf(f.nextDue) : 1;
   const holders = state.accounts.filter((a) => a.type !== 'checking');
+  const asksMove = canSave && f.saveAhead && held !== undefined && held.balanceCents > 0 && f.heldIn !== held.accountId;
 
   function submit() {
     const expectedCents = f.expected.trim() === '' && isDebt ? 0 : parseMoney(f.expected);
@@ -136,12 +141,14 @@ export function BillForm({ id }: { id: string | null }) {
     if (leadDays.some((d) => !Number.isInteger(d) || d < 0)) return setError('Enter reminder days as numbers, like 60, 30, 7.');
     const site = f.website.trim();
     const saveAhead = canSave && f.saveAhead;
-    const input: BillInput = {
+    if (asksMove && !move) return setError(MOVE_FIRST);
+    const input: BillInput & { savingsMove?: SavingsMove } = {
       name: f.name, category: f.category.trim() || null, website: site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : null,
       phone: f.phone.trim() || null, notes: f.notes.trim() || null, autopay: f.autopay, priority: f.priority, everyMonths,
       nextDue: isDebt ? null : f.nextDue, dueDay, expectedCents, amountIsEstimate: f.estimate, balanceCents,
       paidFrom: f.paidFrom, saveAhead, heldIn: saveAhead ? f.heldIn || null : null, leadDays: [...new Set(leadDays)],
       consequence: (f.consequence || null) as Consequence | null, subscription: repeats && f.subscription,
+      ...(asksMove && move && { savingsMove: move }),
     };
     void save(id ? 'PUT' : 'POST', id ? `/api/bills/${id}` : '/api/bills', input, backTo('/bills'));
   }
@@ -158,6 +165,7 @@ export function BillForm({ id }: { id: string | null }) {
         </Notice>
       )}
       {old && <PriceRise bill={old} />}
+      {old && <NotesRow kind="bill" id={old.id} />}
       <Form onSubmit={submit} busy={busy} error={error} action={old ? 'Save changes' : 'Save this bill'}>
         <Field label="Who is it from?" value={f.name} onValue={set('name')} />
         <Select label="How often does it come?" value={f.often} onValue={set('often')} options={FREQUENCIES} />
@@ -182,6 +190,7 @@ export function BillForm({ id }: { id: string | null }) {
           ? <>
             <Check label="Save for it a little each month" checked={f.saveAhead} onValue={set('saveAhead')} />
             {f.saveAhead && <Select label="Where are the savings held?" value={f.heldIn} onValue={set('heldIn')} options={holders.map((a) => [a.id, a.name])} />}
+            {asksMove && <MoveQuestion cents={held.balanceCents} from={held.accountId} to={f.heldIn} value={move} onValue={setMove} />}
           </>
           : <Notice>To save ahead for this bill, first <a href="#/accounts/new">add a savings account</a>.</Notice>)}
         <details open={Boolean(old)}>
@@ -195,7 +204,7 @@ export function BillForm({ id }: { id: string | null }) {
           <Select label="If it is not paid, what could happen?" value={f.consequence} onValue={set('consequence')} options={[
             ['', 'Nothing serious'], ['shutoff', 'A utility could be shut off'], ['taxClaim', 'A tax claim on the home']]} />
           <Field label="Category" value={f.category} onValue={set('category')} />
-          <TextArea label="Notes" value={f.notes} onValue={set('notes')} />
+          <TextArea label="Notes" hint="For what is always true of this bill. For calls and changes, add a dated note." value={f.notes} onValue={set('notes')} />
         </details>
       </Form>
       {old && old.balanceCents !== null && (
@@ -220,6 +229,7 @@ export function RetireBill({ id }: { id: string }) {
   const { state } = useApp();
   const { busy, error, setError, save } = useSave();
   const [endDate, setEndDate] = useState(state.today);
+  const [move, setMove] = useState<SavingsMove | ''>('');
   const bill = state.bills.find((b) => b.id === id);
   const fund = state.funds.find((f) => f.billId === id);
   const others = state.funds.filter((f) => f.id !== fund?.id && !state.bills.some((b) => b.id === f.billId && b.endDate));
@@ -227,19 +237,19 @@ export function RetireBill({ id }: { id: string }) {
   if (!bill) return <Screen title="Bill not found" back="/bills"><p>It may have been removed.</p></Screen>;
   const saved = fund?.balanceCents ?? 0;
   const goesTo = others.find((f) => f.id === target);
+  const asksMove = saved > 0 && fund !== undefined && goesTo !== undefined && goesTo.accountId !== fund.accountId;
   return (
     <Screen title={`Retire ${bill.name}?`} back={`/bills/${id}`}>
       <p>Use this when a bill has ended for good. Its history is kept, and it stops appearing after its last day.</p>
       <p>If you still owe it but have decided not to pay, use <a href={`#/not-paying/${id}`}>Not paying</a> instead.</p>
       <Form busy={busy} error={error} action="Retire this bill" onSubmit={() => {
         if (saved > 0 && !target) return setError('Add another savings item first, so the saved money has somewhere to go.');
-        void save('POST', `/api/bills/${id}/retire`, { endDate, moveSavingsTo: saved > 0 ? target : null }, '/bills');
+        if (asksMove && !move) return setError(MOVE_FIRST);
+        void save('POST', `/api/bills/${id}/retire`, { endDate, moveSavingsTo: saved > 0 ? target : null, ...(asksMove && { savingsMove: move }) }, '/bills');
       }}>
         <Field label="Last day of this bill" type="date" value={endDate} onValue={setEndDate} />
         {saved > 0 && <Select label={`${formatMoney(saved)} is saved for it. Where should that go?`} value={target} onValue={setTarget} options={others.map((f) => [f.id, f.label])} />}
-        {saved > 0 && goesTo && goesTo.accountId !== fund?.accountId && (
-          <Notice>That is held in a different account. You will also need to move {formatMoney(saved)} yourself.</Notice>
-        )}
+        {asksMove && <MoveQuestion cents={saved} from={fund.accountId} to={goesTo.accountId} value={move} onValue={setMove} />}
       </Form>
     </Screen>
   );
