@@ -232,6 +232,11 @@ async function takeAll(size: string, port: number, view: { width: number; height
     });
     await open('/about');
     await shot('update');
+    await page.unroute('**/api/state');
+    const water = state.bills.find((b) => b.name === 'Water')!.id;
+    await send('POST', '/api/bill-notes', { key: `bill:${water}`, note: 'Called about the late fee. They took it off.', notedOn: today });
+    await open(`/notes/bill/${water}`);
+    await shot('dated-notes');
     console.log(`${size}: ${count} pictures`);
   } finally {
     await context.close();
