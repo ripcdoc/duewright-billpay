@@ -73,6 +73,8 @@ async function answerBalances(checking: string) {
   await fits();
   await type('Checking balance', checking);
   await press('Next');
+  // The answer is saved first. Reading the title too early would leave this one screen behind.
+  await page.waitForFunction(() => document.querySelector('h1')?.textContent !== 'How much is in checking right now?');
   for (;;) {
     const title = page.locator('h1');
     await title.waitFor();
