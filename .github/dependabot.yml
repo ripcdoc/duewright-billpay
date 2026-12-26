@@ -1,0 +1,23 @@
+# Suggests updates once a month as pull requests. Nothing is merged or released by itself.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+    ignore:
+      # Follows the Node version in the Dockerfile.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    ignore:
+      # Moving to a new major Node version is a decision, not a routine update.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
