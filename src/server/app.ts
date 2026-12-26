@@ -86,6 +86,9 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
 };
 
+const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password']);
+const PASSWORD_CHECKS_A_MINUTE = 20;
+
 export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const app = Fastify({ ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
   const changed = (who: Person) => readState(db, who, { version: options.version, lastBackup: lastBackup(options.backupFolder), practice: options.practice ?? false });
@@ -98,12 +101,25 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     reply.header('set-cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
   }
 
+  /**
+   * Checking or storing a password is slow on purpose, so only so many a minute are allowed, whoever asks and whatever name they give.
+   * It counts for the whole server: behind Tailscale every request comes from the same address.
+   */
+  let passwordChecks: number[] = [];
+  const limitPasswordChecks = () => {
+    const now = Date.now();
+    passwordChecks = passwordChecks.filter((at) => at > now - 60_000);
+    if (passwordChecks.length >= PASSWORD_CHECKS_A_MINUTE) throw new UserError('Too many sign-in tries at once. Wait a minute, then try again.', 429);
+    passwordChecks.push(now);
+  };
+
   app.addHook('onRequest', async (req, reply) => {
     reply.headers(SECURITY_HEADERS);
     if (!req.url.startsWith('/api/')) return;
     reply.header('cache-control', 'no-store');
     // Other sites cannot add this header, so they cannot make a signed-in browser change anything.
     if (req.method !== 'GET' && req.headers['x-duewright'] !== '1') throw new UserError('Request refused', 403);
+    if (PASSWORD_ROUTES.has(req.routeOptions.url ?? '')) limitPasswordChecks();
     if (['/api/status', '/api/setup', '/api/login'].includes(req.url)) return;
     const token = tokenOf(req);
     const person = token && personFor(db, token);
