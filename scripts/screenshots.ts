@@ -194,6 +194,44 @@ async function takeAll(size: string, port: number, view: { width: number; height
     await heading(/ with Normal$/);
     await page.getByRole('heading', { name: / with Normal$/ }).evaluate((e) => e.scrollIntoView());
     await page.screenshot({ path: join(out, size, `${String(++count).padStart(2, '0')}-short-month.png`) });
+
+    // More screens, for the user manual.
+    await press('Stop practicing');
+    await page.getByText('Nothing here changes your real records.').waitFor({ state: 'hidden' });
+    await bill('Movie streaming', 1_599, 2, 11, { priority: 'flexible', subscription: true, amountIsEstimate: false });
+    await bill('Music app', 1_099, 2, 21, { priority: 'flexible', subscription: true, amountIsEstimate: false });
+    await card('Green card', 120_000, 4_000, 1_999);
+    await open('/more');
+    await shot('more');
+    await open('/accounts/new');
+    await shot('add-an-account');
+    await open('/bills/new');
+    await type('Who is it from?', 'Water');
+    await type('Expected amount', '48.00');
+    await shot('add-a-bill');
+    await open('/cards/new');
+    await shot('add-a-card');
+    await open('/cards');
+    await shot('cards');
+    await open('/payoff');
+    await type('Extra to pay each month', '50.00');
+    await shot('pay-off-my-cards');
+    await open('/plans/normal');
+    await shot('monthly-plan');
+    await open('/subscriptions');
+    await shot('subscriptions');
+    await open('/settings');
+    await shot('settings');
+    await open('/two-step');
+    await shot('two-factor');
+    await open('/handover');
+    await shot('if-something-happens');
+    await page.route('**/api/state', async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, json: { ...await res.json(), update: { checkedAt: null, newer: '9.9.9' }, selfUpdate: { last: null } } });
+    });
+    await open('/about');
+    await shot('update');
     console.log(`${size}: ${count} pictures`);
   } finally {
     await context.close();
