@@ -32,6 +32,7 @@ function fillEverything(db: Db) {
   `);
   // An older database does not have these tables yet.
   if (versionOf(db) >= 4) db.exec("INSERT INTO pushes_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z')");
+  if (versionOf(db) >= 8) db.exec("UPDATE bills SET price_seen_cents = 60000 WHERE id = 'tax'");
   if (versionOf(db) >= 7) db.exec("INSERT INTO follow_ups VALUES ('u', 'Odd letter', '2030-01-03', 'a', NULL)");
   if (versionOf(db) >= 6) db.exec(`
     INSERT INTO emails_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z');

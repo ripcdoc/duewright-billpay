@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Db } from './db.ts';
 
 /** What would reach beyond the practice copy, or makes no sense inside it. */
-const NOT_IN_PRACTICE = /^\/api\/(setup$|login|logout|people|password|two-step|backup|restore|export|import|sample)/;
+const NOT_IN_PRACTICE = /^\/api\/(setup$|login|logout|people|password|two-step|backup|restore|export|calendar|import|sample)/;
 
 /**
  * Practice runs the real app on a throwaway copy of the database held in memory.

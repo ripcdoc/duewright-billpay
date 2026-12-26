@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { calendarEvents, isCalendarKey, newCalendarKey, stopCalendar, toIcs } from './calendar.ts';
 import { isBillList, readLegacy } from '../import/legacy.ts';
 import {
   assertDate, assertMonth, assignDifference, cardDuePaid, dateInMonth, effectivePlan, formatMoney, markPaidOutside, monthOf, reconcile, resumePaying,
@@ -18,14 +19,14 @@ import { orUserError, UserError } from './errors.ts';
 import { commitImport } from './import.ts';
 import type { ImportChoice } from './import.ts';
 import { practiceRooms } from './practice.ts';
-import { readReport } from './report.ts';
+import { readMonths, readReport } from './report.ts';
 import { addSampleData, removeSampleData } from './sample.ts';
 import {
   addFromEmergency, agreePlan, cancelSession, finishSession, oneOff, pay, saveStep, setCleared, skip, startSession, transfer, undo,
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readState, readTasks, refreshCardDue, saveFundBalances, setSetting, todayFor, writeBill,
+  audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, refreshCardDue, saveFundBalances, setSetting, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -487,6 +488,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     p.note, p.cleared, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
 
   app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
+  app.get('/api/months', () => readMonths(db));
 
   // Who has the session open right now. Only a warning, so it is kept in memory.
   const openedAt = new Map<string, { name: string; at: number }>();
@@ -521,6 +523,40 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     db.prepare('UPDATE follow_ups SET done_on = ? WHERE id = ?').run(todayFor(db), req.params.id);
     audit(db, p, 'follow_up', `Looked into: ${item.note}`);
   }));
+  app.post<{ Params: { id: string } }>('/api/bills/:id/price-seen', (req) => change(req, (p) => {
+    const bill = need(readBills(db), req.params.id, 'bill');
+    const rise = readPrices(db, [bill], todayFor(db))[0]?.rise;
+    // Pressed twice, or on two phones.
+    if (!rise) return;
+    db.prepare('UPDATE bills SET price_seen_cents = ? WHERE id = ?').run(rise.toCents, bill.id);
+    audit(db, p, 'bill', `Saw that ${bill.name} went from ${formatMoney(rise.fromCents)} to ${formatMoney(rise.toCents)}`);
+  }));
+  app.put<{ Body: { note: string | null } }>('/api/handover-note', body({ note: orNull(words(5000)) }), (req) => change(req, (p) => {
+    if (req.body.note) setSetting(db, 'handoverNote', req.body.note.trim());
+    else db.prepare("DELETE FROM settings WHERE key = 'handoverNote'").run();
+    audit(db, p, 'settings', 'Changed the note for whoever takes over the bills');
+  }));
+
+  // ---- Calendar. Calendar apps cannot sign in, so the long secret in the address is what lets them read it.
+  const calendarFile = (person: Person, reply: FastifyReply) => reply.headers({ 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'private, no-store' })
+    // Invented bills stay out of real calendars.
+    .send(toIcs(getSetting(db, 'sampleData') === undefined ? calendarEvents(changed(person)) : []));
+  app.get('/api/calendar.ics', (req, reply) => calendarFile(me(req), reply.header('content-disposition', 'attachment; filename="duewright-due-dates.ics"')));
+  app.get<{ Params: { key: string } }>('/calendar/:key.ics', (req, reply) => {
+    const person = db.prepare('SELECT id, name FROM people ORDER BY rowid').get() as Person | undefined;
+    if (!person || !isCalendarKey(db, req.params.key)) throw new UserError('Not found', 404);
+    return calendarFile(person, reply);
+  });
+  app.post<{ Body: { on: boolean } }>('/api/calendar', body({ on: flag }), (req) => {
+    let key: string | null = null;
+    const state = change(req, (p) => {
+      if (req.body.on) key = newCalendarKey(db);
+      else stopCalendar(db);
+      audit(db, p, 'settings', req.body.on ? 'Made a new calendar address' : 'Turned off the calendar address');
+    });
+    return { key, state };
+  });
+
   type TaskInput = { name: string; notes: string | null; nextDue: string; dueDay: number; everyMonths: number | null; leadDays: number };
   const taskBody = body({
     name: words(), notes: orNull(words(5000)), nextDue: { type: 'string' }, dueDay, everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }),

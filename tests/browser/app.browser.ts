@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import type { Browser, Page } from 'playwright-core';
+import Database from 'better-sqlite3';
+import { addMonths, monthOf } from '../../src/money/index.ts';
 import { codeAt, stepOf } from '../../src/server/two-step.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 
@@ -71,6 +73,8 @@ async function answerBalances(checking: string) {
   await fits();
   await type('Checking balance', checking);
   await press('Next');
+  // The answer is saved first. Reading the title too early would leave this one screen behind.
+  await page.waitForFunction(() => document.querySelector('h1')?.textContent !== 'How much is in checking right now?');
   for (;;) {
     const title = page.locator('h1');
     await title.waitFor();
@@ -494,6 +498,86 @@ it('finds payments, reports a year, compares months, and keeps things to look in
   await heading('Blue card');
   await page.getByText('This pays the whole statement.').waitFor();
   await fits();
+});
+
+it('points out a price increase, compares months, prints the page for someone else, and shares due dates', async () => {
+  await createAccount();
+  for (const [name, amount, often] of [['Sample music', '12', 'flexible'], ['Sample power', '200', 'survival']] as const) {
+    await open('/bills/new');
+    await type('Who is it from?', name);
+    await type('Next due date', day(5));
+    await type('Expected amount', amount);
+    await page.getByLabel('How important is it?').selectOption(often);
+    await press('Save this bill');
+    await heading('Set up');
+  }
+  // A year of history, written straight into this throwaway database.
+  const db = new Database(join(folder, 'duewright.db'));
+  const who = (db.prepare('SELECT id FROM people').get() as { id: string }).id;
+  const id = (name: string) => (db.prepare('SELECT id FROM bills WHERE name = ?').get(name) as { id: string }).id;
+  const [music, power] = [id('Sample music'), id('Sample power')];
+  for (let ago = 14; ago >= 1; ago--) {
+    const month = addMonths(monthOf(day(0)), -ago);
+    db.prepare(`INSERT INTO sessions (id, month, status, started_by, started_at, completed_at, progress) VALUES (?, ?, 'completed', ?, ?, ?, ?)`).run(month, month, who, `${month}-03`, `${month}-03`,
+      ago > 12 ? '{}' : JSON.stringify({ finished: { goals: [{ balanceCents: 100_000 - ago * 5_000 }], cards: [{ balanceCents: 60_000 + ago * 7_000 }] } }));
+    const pay = db.prepare(`INSERT INTO payments (id, bill_id, session_id, label, amount_cents, from_fund_cents, source, paid_on, paid_by, cleared) VALUES (?, ?, ?, 'Sample', ?, 0, 'checking', ?, ?, 1)`);
+    pay.run(`m${month}`, music, month, ago > 2 ? 1_000 : 1_200, `${month}-03`, who);
+    pay.run(`p${month}`, power, month, 8_000 + (ago % 5) * 300, `${month}-03`, who);
+  }
+  db.close();
+
+  await open('/');
+  await page.reload();
+  await follow(/^Sample music has gone up/);
+  await heading('Subscriptions and regular bills');
+  await page.getByText('from $10.00 to $12.00 since').waitFor();
+  await page.getByText('$144.00 a year').waitFor();
+  await fits();
+  await open('/compare');
+  await heading('Owed on cards');
+  await page.getByText('not kept').first().waitFor();
+  await fits();
+
+  await open('/session');
+  await press('Start for real');
+  await heading('How much is in checking right now?');
+  await type('Checking balance', '1000');
+  await press('Next');
+  await press("That's everything");
+  await heading("Choose this month's plan");
+  await page.getByText('planned at $200.00, but lately it has been about').waitFor();
+  await fits();
+
+  await open('/subscriptions');
+  await press("OK, I've seen it");
+  await page.getByText('has gone up').waitFor({ state: 'detached' });
+
+  await open('/handover');
+  await page.getByText('Add a note for them').click();
+  await type('What else should they know?', 'Call Sam first.\nThe papers are in the blue box.');
+  await fits();
+  await press('Save this note');
+  await heading('Read this first');
+  await page.getByText('✓ Saved.').waitFor();
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.getByText('Change your note').isVisible()).toBe(false);
+  expect(await page.getByRole('button').count()).toBe(0);
+  await page.getByText('The papers are in the blue box.').last().waitFor();
+  await fits();
+  await page.emulateMedia({ media: 'screen' });
+
+  await open('/calendar');
+  await press('Turn it on');
+  await page.getByText('Your calendar address is ready.').waitFor();
+  const address = await page.getByLabel('Calendar address').inputValue();
+  await fits();
+  const feed = await fetch(address);
+  expect(await feed.text()).toContain('SUMMARY:Sample music due');
+  await open('/settings');
+  await follow(/^Due dates in your calendar/);
+  await press('Turn it off');
+  await page.getByRole('button', { name: 'Turn it on' }).waitFor();
+  expect((await fetch(address)).status).toBe(404);
 });
 
 it('14: can be installed, stores no household data, and says when the server is stopped', async () => {

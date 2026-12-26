@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { formatMoney, sum } from '../../money/index.ts';
+import { formatMoney, isUnusual, sum } from '../../money/index.ts';
 import type { Report } from '../../server/report.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
@@ -34,7 +34,10 @@ export function MonthReport({ month }: { month: string }) {
   const { summary: s, payments, otherPayments } = report;
   const planned = (p: Paid) => {
     const item = s?.items.find((i) => i.key === p.key);
-    return item && `${item.kind === 'card' ? 'minimum' : 'estimate'} ${formatMoney(item.plannedCents)}`;
+    if (!item) return undefined;
+    if (item.kind === 'card') return `minimum ${formatMoney(item.plannedCents)}`;
+    const apart = p.amountCents - item.plannedCents;
+    return `estimate ${formatMoney(item.plannedCents)}${isUnusual(item.plannedCents, p.amountCents) ? `, ${formatMoney(Math.abs(apart))} ${apart > 0 ? 'more' : 'less'} than usual` : ''}`;
   };
   const having = (status: string) => s?.items.filter((i) => i.status === status) ?? [];
   const moved = s?.transfers.filter((t) => t.done) ?? [];

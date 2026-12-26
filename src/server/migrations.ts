@@ -307,4 +307,12 @@ CREATE TABLE follow_ups (
 ) STRICT;
 `,
   },
+  {
+    version: 8,
+    name: 'price increases already seen',
+    sql: `
+-- The higher price someone has seen. The app speaks up again only if it goes above this.
+ALTER TABLE bills ADD COLUMN price_seen_cents INTEGER;
+`,
+  },
 ];

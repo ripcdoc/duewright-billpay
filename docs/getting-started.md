@@ -64,12 +64,23 @@ It saves after every step. Close it whenever you like, and choose **Carry on wit
 | You need to know if something was paid | **More, Payments**, then type a name or amount |
 | You want the year's totals, for taxes or records | **More, Payments**, then the year report |
 | You want to see if a bill has gone up | Open the bill, then **What was paid each month** |
+| You wonder which subscriptions are worth keeping | **More, Subscriptions** |
+| You want to see if you are spending less or owing less | **More, Payments, Compare months** |
 | A letter arrives and nobody is sure about it | **More, Reminders and yearly jobs**, then **Things to look into** |
+| Someone else may have to take over the bills one day | **More, If something happens to me**. Add a note, print it, and keep it with your important papers. |
 | You want to see who changed what | **More, History** |
 
 ## Protect your sign-in
 
 Under **More, Settings, Two-factor sign-in**, Duewright can ask for a six-digit code from an app on your phone as well as your password. Save the backup codes it shows, because they are shown only once. Each person turns it on for their own account.
+
+## Due dates in your calendar
+
+Under **More, Settings, Due dates in your calendar**, turn it on and paste the address into your calendar app. It shows names and dates, never amounts.
+
+- The address is shown only once. Anyone who has it and can reach your server can see the due dates. **Make a new address** ends the old one.
+- Your phone has to be able to reach the server when it looks for changes, so keep Tailscale on.
+- Google Calendar cannot reach a private server. Download the calendar file there instead. The file does not update itself.
 
 ## Good to know
 

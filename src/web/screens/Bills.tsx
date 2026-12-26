@@ -7,12 +7,13 @@ import { Icon } from '../icons.tsx';
 import { backTo, takeDraft } from '../nav.ts';
 import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { PayCard } from './Cards.tsx';
+import { PriceRise } from './Regular.tsx';
 
 const FREQUENCIES: Array<[string, string]> = [
   ['1', 'Every month'], ['2', 'Every 2 months'], ['3', 'Every 3 months'], ['6', 'Every 6 months'], ['12', 'Once a year'],
   ['custom', 'Every so many months'], ['once', 'One time only'], ['debt', 'A debt with no due date'],
 ];
-const often = (b: BillRecord) => b.everyMonths === null
+export const often = (b: BillRecord) => b.everyMonths === null
   ? (b.nextDue ? 'One time' : 'No due date')
   : FREQUENCIES.find(([v]) => v === String(b.everyMonths))?.[1] ?? `Every ${b.everyMonths} months`;
 
@@ -153,6 +154,7 @@ export function BillForm({ id }: { id: string | null }) {
           <button disabled={busy} onClick={() => void save('POST', '/api/resume', { billId: old.id })}>Switch it back on</button>
         </Notice>
       )}
+      {old && <PriceRise bill={old} />}
       <Form onSubmit={submit} busy={busy} error={error} action={old ? 'Save changes' : 'Save this bill'}>
         <Field label="Who is it from?" value={f.name} onValue={set('name')} />
         <Select label="How often does it come?" value={f.often} onValue={set('often')} options={FREQUENCIES} />
