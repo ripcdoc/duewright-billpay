@@ -35,7 +35,7 @@ Have these ready:
 | **Credit cards** | Add each card. The APR is needed for the payoff plan. Never enter a full card number. |
 | **Living money** | What an ordinary month of groceries, gas and everyday spending costs. Without it, everything left after the bills goes to your cards. |
 | **Reminders** | Choose how early to be reminded. |
-| **Add bills from a spreadsheet** | Quicker if you have many. Download the template, fill it in, and check it on screen before anything is saved. |
+| **Add bills from a spreadsheet** | Quicker if you have many. Download the template, fill it in, and check it on screen before anything is saved. The page lists the column titles it needs. |
 
 Skip **Import from the old app**. It is for people who used an earlier program.
 
@@ -74,6 +74,9 @@ Under **More, Settings, Paydays**, choose how often money comes in. Each payday 
 | Money is tight and you choose not to pay something | **Bills, Mark some as Not paying**. Nothing is forgotten, and you can switch it back. |
 | You need to know if something was paid | **More, Payments**, then type a name or amount |
 | You recorded a payment wrong, or one that was never made | **More, Payments**, then **Correct or remove** under that payment. In an open session, use **Take this back** on its list. |
+| You called about a bill, or something changed | Open the bill or card, then **Add a dated note** |
+| You want to compare savings with your bank | **Savings, Transfer history** |
+| You used emergency money and want to put it back | **Fill the emergency fund again?** on the home screen |
 | You want the year's totals, for taxes or records | **More, Payments**, then the year report |
 | You want to see if a bill has gone up | Open the bill, then **What was paid each month** |
 | You change banks, or added an account by mistake | **Savings**, **Edit this account**, then **Close this account**. Add the new account first. |

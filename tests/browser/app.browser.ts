@@ -941,7 +941,13 @@ it('keeps dated notes, lists transfers, offers to fill the emergency fund, and e
   await fits();
   await open('/session');
   await press('Start for real');
-  await page.getByLabel('How much is in checking right now?').or(page.locator('h1')).first().waitFor();
+  await answerBalances('3000');
+  await page.getByText('$40.00 is planned for the emergency fund this month.').waitFor();
+  await fits();
+  await press('Use this plan and start paying');
+  await page.getByText("This month's list").waitFor();
+  const { session } = await page.evaluate(() => fetch('/api/state').then((r) => r.json()));
+  expect(session.transfers.flatMap((t: { lines: Array<{ label: string; cents: number }> }) => t.lines).find((l: { label: string }) => l.label === 'Emergency fund').cents).toBe(4_000);
 
   await open('/import-bills');
   await heading('The first row must have these titles');
