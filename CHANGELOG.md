@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Unreleased
+## 0.16.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back, restore that copy or a snapshot.
 
