@@ -125,14 +125,21 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     passwordChecks.push(now);
   };
 
+  /**
+   * The route that will answer, not the address as it was typed: the router also reads /%61pi/ as /api/.
+   * Every check on where a request goes must use this. The typed address only counts when no route matches.
+   */
+  const routeOf = (req: FastifyRequest) => req.routeOptions.url ?? req.url;
+  const isApi = (req: FastifyRequest) => routeOf(req).startsWith('/api/') || req.url.startsWith('/api/');
+
   app.addHook('onRequest', async (req, reply) => {
     reply.headers(SECURITY_HEADERS);
-    if (!req.url.startsWith('/api/')) return;
+    if (!isApi(req)) return;
     reply.header('cache-control', 'no-store');
     // Other sites cannot add this header, so they cannot make a signed-in browser change anything.
     if (req.method !== 'GET' && req.headers['x-duewright'] !== '1') throw new UserError('Request refused', 403);
-    if (PASSWORD_ROUTES.has(req.routeOptions.url ?? '')) limitPasswordChecks();
-    if (['/api/status', '/api/setup', '/api/login'].includes(req.url)) return;
+    if (PASSWORD_ROUTES.has(routeOf(req))) limitPasswordChecks();
+    if (['/api/status', '/api/setup', '/api/login'].includes(routeOf(req))) return;
     const token = tokenOf(req);
     const person = token && personFor(db, token);
     if (!person) throw new UserError('Please sign in', 401);
@@ -143,10 +150,10 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const practice = practiceRooms(db, (copy) => buildApp(copy, { backupFolder: options.backupFolder, version: options.version, practice: true }));
   if (!options.practice) {
     app.addHook('preHandler', async (req, reply) => {
-      if (!req.headers['x-duewright-practice'] || !req.url.startsWith('/api/') || req.url.startsWith('/api/practice')) return;
+      if (!req.headers['x-duewright-practice'] || !isApi(req) || routeOf(req).startsWith('/api/practice')) return;
       const room = who.has(req) && practice.get(me(req).id);
       if (!room) throw new UserError('Practice has ended. Your real records are unchanged.', 410);
-      if (!practice.allows(req.url)) throw new UserError('This is not available while practicing');
+      if (!practice.allows(routeOf(req))) throw new UserError('This is not available while practicing');
       const { cookie = '' } = req.headers;
       const res = await room.inject({
         method: req.method as 'GET', url: req.url, headers: { cookie, 'x-duewright': '1' }, ...(req.body !== undefined && { payload: req.body as object }),

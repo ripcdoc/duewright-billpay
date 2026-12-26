@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.15.1
+
+**Security fix. Update as soon as you can.**
+
+- In earlier versions, someone who could reach Duewright could get around the sign-in, read the records and add an account. Every request is now checked, however its address is written.
+- After updating, look at the names under Settings, People. If one should not be there, tell whoever looks after the server.
+- There is no database change.
+
 ## 0.15.0
 
 - **An Update button** under Settings, About, for a Duewright that runs without Docker. Whoever looks after the server turns it on once. It installs only the newest published version, copies the records first, and puts the old version back if the new one does not start.
