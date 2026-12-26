@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
+import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
 import type { Bill, Card, CardOrder, DebtItem, Fund, NotPaying, PaySchedule, PlanSettings, PricePaid, PriceRise, Reminder, SessionKey, Snooze, Task } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
@@ -144,7 +144,7 @@ export function readCards(db: Db): CardRecord[] {
   return (db.prepare('SELECT * FROM cards ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, lastFour: r.last_four, website: r.website, phone: r.phone, balanceCents: r.balance_cents,
     minimumCents: r.minimum_cents, aprBasisPoints: r.apr_basis_points, dueDay: r.due_day, nextDue: r.next_due, endDate: r.end_date,
-    statementCents: r.statement_cents, limitCents: r.limit_cents,
+    partPaidCents: r.part_paid_cents, statementCents: r.statement_cents, limitCents: r.limit_cents,
     notPaying: notPaying.get(r.id) ?? null,
   }));
 }
@@ -153,7 +153,7 @@ export function readCards(db: Db): CardRecord[] {
 export function refreshCardDue(db: Db, id: string, old?: CardRecord): void {
   const card = readCards(db).find((c) => c.id === id)!;
   const keep = old && card.nextDue !== null && old.dueDay === card.dueDay && old.balanceCents > 0;
-  if (!keep) db.prepare('UPDATE cards SET next_due = ? WHERE id = ?').run(card.dueDay === null ? null : cardDueFrom(card.dueDay, todayFor(db)), id);
+  if (!keep) db.prepare('UPDATE cards SET next_due = ?, part_paid_cents = 0 WHERE id = ?').run(card.dueDay === null ? null : cardDueFrom(card.dueDay, todayFor(db)), id);
 }
 
 export const readFunds = (db: Db): Fund[] =>
@@ -303,7 +303,30 @@ export type BillInput = {
   subscription?: boolean;
 };
 
-export function writeBill(db: Db, id: string | null, b: BillInput): string {
+/** What someone said about savings that are to be held in another account: they moved the money at the bank, or it was there all along. */
+export type SavingsMove = 'moved' | 'already';
+
+/** Holds a savings item in another account. Its money must be accounted for, so this never leaves an account with more labels than money without asking. */
+export function holdFundIn(db: Db, who: Person, fund: Fund, accountId: string, savingsMove: SavingsMove | undefined): void {
+  if (fund.accountId === accountId) return;
+  const { progress } = (db.prepare("SELECT progress FROM sessions WHERE status = 'active'").get() ?? {}) as { progress?: string };
+  if (progress && JSON.parse(progress).plan) throw new UserError('Finish the open bill session first. It has already worked out what goes to each account.', 409);
+  moveBetweenAccounts(db, who, fund.accountId, accountId, fund.balanceCents, savingsMove);
+  db.prepare('UPDATE funds SET account_id = ? WHERE id = ?').run(accountId, fund.id);
+}
+/** Changes both balances when the money was really moved. */
+export function moveBetweenAccounts(db: Db, who: Person, from: string, to: string, cents: number, savingsMove: SavingsMove | undefined): void {
+  if (from === to || cents === 0) return;
+  const name = (id: string) => (db.prepare('SELECT name FROM accounts WHERE id = ?').get(id) as { name: string }).name;
+  if (!savingsMove) throw new UserError(`Say whether the ${formatMoney(cents)} has been moved from "${name(from)}" to "${name(to)}"`);
+  if (savingsMove === 'already') return;
+  db.prepare('UPDATE accounts SET balance_cents = balance_cents - ? WHERE id = ?').run(cents, from);
+  db.prepare('UPDATE accounts SET balance_cents = balance_cents + ? WHERE id = ?').run(cents, to);
+  audit(db, who, 'savings_moved', `Moved ${formatMoney(cents)} from the account "${name(from)}" to "${name(to)}"`);
+}
+
+/** `savingsMove` is needed only when savings that hold money go to another account. */
+export function writeBill(db: Db, who: Person, id: string | null, b: BillInput, savingsMove?: SavingsMove): string {
   const billId = id ?? randomUUID();
   const values = {
     id: billId, name: b.name, category: b.category, website: b.website, phone: b.phone, notes: b.notes, autopay: Number(b.autopay),
@@ -322,11 +345,13 @@ export function writeBill(db: Db, id: string | null, b: BillInput): string {
       part_paid_cents = CASE WHEN next_due IS @next_due THEN part_paid_cents ELSE 0 END,
       start_date = min(start_date, coalesce(@next_due, start_date)) WHERE id = @id`).run(values);
   }
-  const fund = db.prepare('SELECT id FROM funds WHERE bill_id = ?').get(billId) as { id: string } | undefined;
+  const fund = readFunds(db).find((f) => f.billId === billId);
   if (b.saveAhead) {
     if (b.heldIn === null) throw new UserError('Choose where the savings for this bill are held');
-    if (fund) db.prepare('UPDATE funds SET account_id = ?, label = ? WHERE id = ?').run(b.heldIn, b.name, fund.id);
-    else db.prepare("INSERT INTO funds (id, label, kind, bill_id, account_id) VALUES (?, ?, 'bill', ?, ?)").run(randomUUID(), b.name, billId, b.heldIn);
+    if (fund) {
+      holdFundIn(db, who, fund, b.heldIn, savingsMove);
+      db.prepare('UPDATE funds SET label = ? WHERE id = ?').run(b.name, fund.id);
+    } else db.prepare("INSERT INTO funds (id, label, kind, bill_id, account_id) VALUES (?, ?, 'bill', ?, ?)").run(randomUUID(), b.name, billId, b.heldIn);
   }
   return billId;
 }

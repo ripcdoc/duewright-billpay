@@ -14,6 +14,8 @@ import { confirmPassword, endLogin, hashPassword, personFor, signIn, startLogin 
 import type { Person } from './auth.ts';
 import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
 import type { Export } from './backup.ts';
+import { fixPayment, removePayment } from './corrections.ts';
+import type { FixInput } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
 import { commitImport } from './import.ts';
@@ -26,9 +28,9 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
+  audit, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
 } from './store.ts';
-import type { AccountType, BillInput, CardRecord } from './store.ts';
+import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
 import type { selfUpdater } from './self-update.ts';
 import type { UpdateStatus } from './updates.ts';
@@ -372,6 +374,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       ? `INSERT INTO cards (name, last_four, website, phone, balance_cents, minimum_cents, apr_basis_points, due_day, limit_cents, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       : `UPDATE cards SET name = ?, last_four = ?, website = ?, phone = ?, balance_cents = ?, minimum_cents = ?, apr_basis_points = ?, due_day = ?, limit_cents = ? WHERE id = ?`)
       .run(...values);
+    // A new minimum is what is due from now on, so a part payment toward the old one no longer counts.
+    if (old && old.minimumCents !== c.minimumCents) db.prepare('UPDATE cards SET part_paid_cents = 0 WHERE id = ?').run(id);
     refreshCardDue(db, id, old);
   }
   app.put<{ Body: { order: CardOrder } }>('/api/settings/card-order', body({ order: oneOf('apr', 'smallest') }), (req) => change(req, (p) => {
@@ -387,7 +391,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Params: { id: string } }>('/api/cards/:id/already-paid', (req) => change(req, (p) => {
     const card = need(readCards(db), req.params.id, 'card');
     if (card.nextDue === null) throw new UserError('Enter the day this card is due first');
-    db.prepare('UPDATE cards SET next_due = ? WHERE id = ?').run(cardDuePaid(card, todayFor(db)), card.id);
+    db.prepare('UPDATE cards SET next_due = ?, part_paid_cents = 0 WHERE id = ?').run(cardDuePaid(card, todayFor(db)), card.id);
     audit(db, p, 'paid_outside', `Marked "${card.name}" as already paid for ${card.nextDue}`);
   }));
   app.post<{ Params: { id: string } }>('/api/cards/:id/retire', (req) => change(req, (p) => {
@@ -413,13 +417,16 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   }
   app.post<{ Body: BillInput }>('/api/bills', billBody, (req) => change(req, (p) => {
     const b = checkBill(req.body);
-    writeBill(db, null, b);
+    writeBill(db, p, null, b);
     audit(db, p, 'bill_added', `Added "${b.name}", expected ${formatMoney(b.expectedCents)}`);
   }));
-  app.put<{ Params: { id: string }; Body: BillInput }>('/api/bills/:id', billBody, (req) => change(req, (p) => {
+  const savingsMove = oneOf('moved', 'already');
+  const editedBill = body({ ...billBody.schema.body.properties, savingsMove }, ['subscription', 'savingsMove']);
+  app.put<{ Params: { id: string }; Body: BillInput & { savingsMove?: SavingsMove } }>('/api/bills/:id', editedBill, (req) => change(req, (p) => {
     const old = need(readBills(db), req.params.id, 'bill');
-    const b = checkBill(req.body);
-    writeBill(db, old.id, b);
+    const { savingsMove: move, ...input } = req.body;
+    const b = checkBill(input);
+    writeBill(db, p, old.id, b, move);
     const same = (key: keyof BillInput) => key === 'heldIn' || JSON.stringify(b[key]) === JSON.stringify(old[key as keyof typeof old]);
     const labels: Partial<Record<keyof BillInput, string>> = {
       expectedCents: `expected amount ${formatMoney(old.expectedCents)} to ${formatMoney(b.expectedCents)}`,
@@ -430,14 +437,18 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     const edits = (Object.keys(b) as Array<keyof BillInput>).filter((k) => !same(k)).map((k) => labels[k] ?? k);
     audit(db, p, 'bill_edited', `Edited "${b.name}": ${edits.join(', ') || 'where savings are held or no change'}`);
   }));
-  app.post<{ Params: { id: string }; Body: { endDate: string; moveSavingsTo: string | null } }>('/api/bills/:id/retire',
-    body({ endDate: { type: 'string' }, moveSavingsTo: orNull(words()) }), (req) => change(req, (p) => {
+  app.post<{ Params: { id: string }; Body: { endDate: string; moveSavingsTo: string | null; savingsMove?: SavingsMove } }>('/api/bills/:id/retire',
+    body({ endDate: { type: 'string' }, moveSavingsTo: orNull(words()), savingsMove }, ['savingsMove']), (req) => change(req, (p) => {
       const bills = readBills(db);
       const funds = readFunds(db);
       const bill = need(bills, req.params.id, 'bill');
       const result = orUserError(() =>
         retireBill({ bills, funds, sessions: [], payments: [] }, bill.id, req.body.endDate, req.body.moveSavingsTo ?? undefined));
       db.prepare('UPDATE bills SET end_date = ? WHERE id = ?').run(req.body.endDate, bill.id);
+      if (result.transferNeeded) {
+        const accountOf = (id: string) => funds.find((f) => f.id === id)!.accountId;
+        moveBetweenAccounts(db, p, funds.find((f) => f.billId === bill.id)!.accountId, accountOf(req.body.moveSavingsTo!), result.movedCents, req.body.savingsMove);
+      }
       saveFundBalances(db, funds, result.household.funds, `Retired "${bill.name}"`, p);
       audit(db, p, 'bill_retired', `Retired "${bill.name}"${result.movedCents ? ` and moved ${formatMoney(result.movedCents)} of its savings` : ''}`);
     }));
@@ -519,9 +530,9 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: { month: string; payerId: string } }>('/api/session', body({ month: { type: 'string' }, payerId: words() }), (req) =>
     change(req, (p) => startSession(db, p, req.body.month, req.body.payerId)));
   app.put<{ Body: ProgressInput }>('/api/session/step', body({
-    step: words(100), checkingCents: { type: 'integer', minimum: -100_000_000_00, maximum: 100_000_000_00 },
+    step: words(100), checkingCents: { type: 'integer', minimum: -100_000_000_00, maximum: 100_000_000_00 }, includesEmergency: flag,
     clearedIds: { type: 'array', items: words(), maxItems: 1000 }, card: exactly({ id: words(), balanceCents: money, minimumCents: money, statementCents: orNull(money) }, ['statementCents']),
-  }, ['checkingCents', 'clearedIds', 'card']), (req) => change(req, () => saveStep(db, req.body)));
+  }, ['checkingCents', 'includesEmergency', 'clearedIds', 'card']), (req) => change(req, () => saveStep(db, req.body)));
   app.post<{ Body: { cents: number } }>('/api/session/emergency', body({ cents: money }), (req) => change(req, (p) => addFromEmergency(db, p, req.body.cents)));
   app.post<{ Body: AgreeInput }>('/api/session/plan', body({
     planId: words(), overrides: exactly(planFields, Object.keys(planFields)), saveAhead: { type: 'object', additionalProperties: money }, acceptShort: flag,
@@ -540,8 +551,11 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));
   app.post<{ Body: { ids: string[]; cleared: boolean } }>('/api/payments/cleared', body({ ids: { type: 'array', items: words(), maxItems: 1000 }, cleared: flag }), (req) =>
     change(req, () => setCleared(db, req.body.ids, req.body.cleared)));
+  app.put<{ Params: { id: string }; Body: FixInput }>('/api/payments/:id', body({ amountCents: money, paidOn: { type: 'string' }, payerId: words(), confirmation: orNull(words()) }), (req) =>
+    change(req, (p) => fixPayment(db, p, req.params.id, req.body)));
+  app.post<{ Params: { id: string } }>('/api/payments/:id/remove', (req) => change(req, (p) => removePayment(db, p, req.params.id)));
   app.get('/api/payments', () => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
-    p.note, p.cleared, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
+    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
 
   app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
   app.get('/api/months', () => readMonths(db));
@@ -716,10 +730,12 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       db.prepare('INSERT INTO funds (id, label, kind, account_id, target_cents) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), f.label.trim(), f.kind, f.accountId, f.targetCents);
       audit(db, p, 'savings_added', `Added the savings item "${f.label.trim()}"`);
     }));
-  app.put<{ Params: { id: string }; Body: FundInput }>('/api/funds/:id', body(fundFields), (req) => change(req, (p) => {
+  app.put<{ Params: { id: string }; Body: FundInput & { savingsMove?: SavingsMove } }>('/api/funds/:id', body({ ...fundFields, savingsMove }, ['savingsMove']), (req) => change(req, (p) => {
     const f = req.body;
-    checkFund(need(readFunds(db), req.params.id, 'savings item').kind, f.accountId);
-    db.prepare('UPDATE funds SET label = ?, account_id = ?, target_cents = ? WHERE id = ?').run(f.label.trim(), f.accountId, f.targetCents, req.params.id);
+    const old = need(readFunds(db), req.params.id, 'savings item');
+    checkFund(old.kind, f.accountId);
+    holdFundIn(db, p, old, f.accountId, f.savingsMove);
+    db.prepare('UPDATE funds SET label = ?, target_cents = ? WHERE id = ?').run(f.label.trim(), f.targetCents, old.id);
     audit(db, p, 'savings_edited', `Edited the savings item "${f.label.trim()}"`);
   }));
   app.post<{ Body: { from: string; to: string; cents: number } }>('/api/funds/move', body({ from: words(), to: words(), cents: money }), (req) => change(req, (p) => {
@@ -789,7 +805,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     }
     createBackup(db, options.backupFolder, `before-import-${stamp()}`);
     return change(req, (p) => {
-      for (const b of bills) writeBill(db, null, b);
+      for (const b of bills) writeBill(db, p, null, b);
       audit(db, p, 'imported', `Added ${bills.length} bill${bills.length > 1 ? 's' : ''} from a spreadsheet: ${bills.map((b) => b.name).join(', ')}`);
     });
   });

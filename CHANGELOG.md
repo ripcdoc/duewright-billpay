@@ -2,6 +2,22 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+The database is upgraded the first time this version starts. The app copies it first. To go back, restore that copy or a snapshot.
+
+These come from a code review of the whole app.
+
+- **A card paid less than its minimum** is no longer treated as finished. Duewright asks whether the rest is still owed. If it is, that money is kept back, not offered to another card, and the due date stays.
+- **A payment can be corrected or removed** under More, Payments, also in a finished session. Savings, balances and the due date go back with it.
+- **Savings that change account:** Duewright asks whether the money was really moved, and then changes both balances. Before, only the label moved.
+- **Holiday, unexpected or emergency money with no savings item** is kept back in checking, not offered to a card.
+- **Fixed:** something paid from living money during a session was taken off twice.
+- **Fixed:** emergency money used for a session was forgotten when the checking balance was entered again.
+- **Fixed:** a bill retired during a session still got its savings transfer.
+- **Fixed:** "Take this back" also undid a balance or due date that someone had corrected since.
+- **Fixed:** savings for an earlier month could not be recorded after a later month was finished.
+
 ## 0.16.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.15.1, restore that copy or a snapshot.

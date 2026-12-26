@@ -161,7 +161,7 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
       <section className="card">
         <p className="row-top"><strong>Left over</strong><span className="amount">{formatMoney(result.leftCents)}</span></p>
         {homeless.length > 0 && (
-          <Notice>{homeless.map((l) => l.label).join(' and ')} {homeless.length > 1 ? 'have' : 'has'} no place to go yet. <a href="#/funds/new">Add it to your savings</a> so it is tracked.</Notice>
+          <Notice>{homeless.map((l) => l.label).join(' and ')} {homeless.length > 1 ? 'have' : 'has'} no place to go yet. <a href="#/funds/new">Add it to your savings</a> so it is tracked. Until then, keep it in checking. It is never offered to a card.</Notice>
         )}
         {Object.keys(result.transfers).length > 0 && (
           <><h3>Move into savings</h3>

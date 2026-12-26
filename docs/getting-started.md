@@ -50,7 +50,7 @@ For the real one, choose **Start for real**. Duewright then asks one thing at a 
 1. **Balances.** Enter what your bank and card sites show right now. For a card, the **statement balance** is the amount its site says to pay to avoid interest. If there is enough left over, Duewright pays all of it.
 2. **New bills.** Add anything that arrived in the mail. If you are not sure what something is, set it aside there to look into later.
 3. **The plan.** See where the money goes. If it is not enough, the exact amount is shown, with ways to cover it. Press **Use this plan and start paying** when it looks right.
-4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid. If it is far from the usual amount, Duewright asks you to check it before it is saved. If you paid only part, say that the rest is still owed, and it stays on your list.
+4. **Paying.** For each bill, pay at the biller's site, press **I've paid it**, and enter the amount you really paid. If it is far from the usual amount, Duewright asks you to check it before it is saved. If you paid only part, say that the rest is still owed, and it stays on your list. The same goes for a card's minimum.
 5. **Saving.** Make one transfer at your bank for the big bills, then press **I've moved it**.
 6. **Finish the session.** You can then print a report or save it as a PDF.
 
@@ -73,6 +73,7 @@ Under **More, Settings, Paydays**, choose how often money comes in. Each payday 
 | You want to be rid of card debt | **Cards, Pay off my cards** |
 | Money is tight and you choose not to pay something | **Bills, Mark some as Not paying**. Nothing is forgotten, and you can switch it back. |
 | You need to know if something was paid | **More, Payments**, then type a name or amount |
+| You recorded a payment wrong, or one that was never made | **More, Payments**, then **Correct or remove** under that payment. In an open session, use **Take this back** on its list. |
 | You want the year's totals, for taxes or records | **More, Payments**, then the year report |
 | You want to see if a bill has gone up | Open the bill, then **What was paid each month** |
 | You change banks, or added an account by mistake | **Savings**, **Edit this account**, then **Close this account**. Add the new account first. |

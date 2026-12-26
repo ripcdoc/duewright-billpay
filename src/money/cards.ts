@@ -32,10 +32,27 @@ export function cardDuePaid(card: Card, on: ISODate): ISODate | null {
  * the minimum, leaves it alone, so paying extra twice in one month cannot hide the next month's date.
  */
 export function cardDueAfterPayment(card: Card, amountCents: Cents, paidOn: ISODate): ISODate | null {
+  return amountCents > 0 && amountCents >= cardMinimum(card) && countsAsMinimum(card, paidOn) ? cardDuePaid(card, paidOn) : card.nextDue;
+}
+/** Whether money paid on this day goes toward the minimum that is due next. Otherwise it is extra. */
+export function countsAsMinimum(card: Card, paidOn: ISODate): boolean {
   const due = activeCardDue(card);
-  if (due === null || card.dueDay === null || amountCents <= 0 || amountCents < cardMinimum(card)) return card.nextDue;
-  const dealtWith = dateInMonth(addMonths(monthOf(due), -1), card.dueDay);
-  return paidOn > dealtWith ? cardDuePaid(card, paidOn) : card.nextDue;
+  return due !== null && card.dueDay !== null && paidOn > dateInMonth(addMonths(monthOf(due), -1), card.dueDay);
+}
+
+/**
+ * A card after a payment. When less than the minimum was paid and the rest is still owed, the due date stays and the payment is noted against it.
+ * `restOwed` false means the smaller amount was all that was due. `inSession` is for a card with no due day: the session asks for its minimum.
+ */
+export function cardAfterPayment(card: Card, amountCents: Cents, paidOn: ISODate, restOwed: boolean | undefined, inSession: boolean) {
+  const least = cardMinimum(card);
+  const part = card.partPaidCents ?? 0;
+  if (amountCents > 0 && amountCents < least && restOwed === true && (inSession || countsAsMinimum(card, paidOn))) {
+    return { nextDue: card.nextDue, partPaidCents: part + amountCents, restIsOwed: true };
+  }
+  const met = amountCents >= least || restOwed === false;
+  const nextDue = met && amountCents > 0 ? cardDueAfterPayment(card, Math.max(amountCents, least), paidOn) : card.nextDue;
+  return { nextDue, partPaidCents: met && (inSession || card.dueDay === null || nextDue !== card.nextDue) ? 0 : part, restIsOwed: false };
 }
 
 /** Whether this session pays the card's minimum. Once a month, every card is. With more paydays, each is paid at the last one on or before its due date. */
@@ -46,4 +63,4 @@ export function isCardInSession(card: Card, session: SessionKey, schedule: PaySc
   return due !== null && payingSession(due, schedule) <= session;
 }
 /** For a payday that does not pay this card's minimum: it can still get extra money. */
-export const withoutMinimum = (card: Card): Card => ({ ...card, minimumCents: 0 });
+export const withoutMinimum = (card: Card): Card => ({ ...card, minimumCents: 0, partPaidCents: 0 });

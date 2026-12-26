@@ -76,12 +76,14 @@ export function recordContribution(home: Household, fundId: string, sessionId: s
   assertNotNegative(amountCents, 'Contribution');
   const fund = find(home.funds, fundId, 'Portion');
   const { month } = find(home.sessions, sessionId, 'Session');
-  if (fund.contributedThrough !== null && fund.contributedThrough >= month) {
+  if (fund.contributedThrough === month) {
     throw new Error(`This month's savings for ${fund.label} are already recorded`);
   }
   return {
     ...home,
-    funds: replace(home.funds, { ...fund, balanceCents: fund.balanceCents + amountCents, contributedThrough: month }),
+    funds: replace(home.funds, { ...fund, balanceCents: fund.balanceCents + amountCents,
+      // An earlier session can be finished after a later one.
+      contributedThrough: fund.contributedThrough !== null && fund.contributedThrough > month ? fund.contributedThrough : month }),
   };
 }
 
