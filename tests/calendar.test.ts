@@ -41,7 +41,8 @@ it('lists a year of due dates with no amounts, and leaves out what is not being 
   expect(payload).toContain('SUMMARY:Sample power due (autopay)');
   expect(payload).toContain('SUMMARY:Rebate form');
   expect(payload).toContain('SUMMARY:Bill day');
-  expect(payload).not.toMatch(/Old clinic|987|\$/);
+  // The random ids are left out of this check, because one can contain these digits by chance.
+  expect(payload.replace(/^UID:.*$/gm, '')).not.toMatch(/Old clinic|987|\$/);
   await s.ok('POST', '/api/practice/start', {});
   expect((await s.send('POST', '/api/calendar', { on: true }, { 'x-duewright-practice': '1' })).statusCode).toBe(400);
 });
