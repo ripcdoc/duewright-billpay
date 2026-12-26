@@ -6,7 +6,14 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 The database is upgraded the first time this version starts. The app copies it first. To go back, restore that copy or a snapshot.
 
-These come from a code review of the whole app.
+New:
+
+- **Dated notes on every bill and card,** such as "called, they waived the fee". Open the bill, or see them while paying. The three newest are on the page for someone who takes over. The notes box on a bill stays as it was.
+- **Transfer history,** under Savings: money moved between accounts and bills paid from savings, by account, to compare with your bank. It starts with this version. Earlier transfers are in the History.
+- **Filling the emergency fund again.** After emergency money is used, Duewright suggests an amount to put back each month until it is full. Nothing changes unless you accept it, and you can change it in any session.
+- **Clearer help with spreadsheets.** The page shows which column titles are needed. If one is missing, it is named, with what your file says instead. Columns that are not used are listed.
+
+From a code review of the whole app:
 
 - **A card paid less than its minimum** is no longer treated as finished. Duewright asks whether the rest is still owed. If it is, that money is kept back, not offered to another card, and the due date stays.
 - **A payment can be corrected or removed** under More, Payments, also in a finished session. Savings, balances and the due date go back with it.

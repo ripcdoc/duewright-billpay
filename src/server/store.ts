@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
+import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, fundUsed, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
 import type { Bill, Card, CardOrder, DebtItem, Fund, NotPaying, PaySchedule, PlanSettings, PricePaid, PriceRise, Reminder, SessionKey, Snooze, Task } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
@@ -28,6 +28,8 @@ export type CardRecord = Card & {
   lastFour: string | null; website: string | null; phone: string | null; endDate: string | null;
   limitCents: number | null;
 };
+/** Dated, newest first. `key` is "bill:" or "card:" and the id. */
+export type BillNote = { id: string; key: string; note: string; notedOn: string; notedBy: string };
 export type FollowUp = { id: string; note: string; addedOn: string; addedBy: string };
 /** What a bill's own payments say about its price. `recentCents` is only for monthly bills. */
 export type Price = { billId: string; rise: PriceRise | null; recentCents: number | null };
@@ -86,10 +88,13 @@ export type AppState = {
   prices: Price[];
   /** Set aside to look into, oldest first. */
   followUps: FollowUp[];
+  billNotes: BillNote[];
   /** For accounts with the twice-a-year checkup. */
   checkups: Array<{ accountId: string; name: string; lastDone: string | null; exchangesThisYear: number }>;
   /** Emergency money used and not yet put back. */
   emergencyUsedCents: number;
+  /** What is still missing from the emergency fund, and what someone chose to put back each month. 0 means they chose not to, null that nobody has chosen. */
+  refill: { dueCents: number; monthlyCents: number | null };
 };
 
 type Row = Record<string, any>;
@@ -182,11 +187,20 @@ export const readTasks = (db: Db): Task[] =>
     id: r.id, name: r.name, notes: r.notes, nextDue: r.next_due, dueDay: r.due_day, everyMonths: r.every_months, leadDays: r.lead_days,
   }));
 
-/** Walks the emergency fund's history: money taken out counts until the same amount has gone back in. */
-function emergencyUsed(db: Db): number {
-  const rows = db.prepare(`SELECT m.amount_cents AS n FROM fund_movements m JOIN funds f ON f.id = m.fund_id
-    WHERE f.kind = 'emergency' ORDER BY m.rowid`).all() as Array<{ n: number }>;
-  return rows.reduce((used, r) => Math.max(0, used - r.n), 0);
+const emergencyUsed = (db: Db) => fundUsed(db.prepare(`SELECT m.id, m.amount_cents AS cents FROM fund_movements m JOIN funds f ON f.id = m.fund_id
+  WHERE f.kind = 'emergency' ORDER BY m.rowid`).all() as Array<{ id: string; cents: number }>);
+function readRefill(db: Db, funds: Fund[]): AppState['refill'] {
+  const fund = funds.find((f) => f.kind === 'emergency');
+  const { usedCents, since } = emergencyUsed(db);
+  const room = fund?.targetCents == null ? Infinity : Math.max(0, fund.targetCents - fund.balanceCents);
+  const saved = JSON.parse(getSetting(db, 'emergencyRefill') ?? 'null') as { monthlyCents: number; since: string } | null;
+  return { dueCents: fund ? Math.min(usedCents, room) : 0, monthlyCents: saved && saved.since === since ? saved.monthlyCents : null };
+}
+/** Saves what to put back each month until the fund is full again. 0 means nothing. Plans themselves stay as they are. */
+export function chooseRefill(db: Db, who: Person, monthlyCents: number): void {
+  if (readRefill(db, readFunds(db)).dueCents === 0) throw new UserError('The emergency fund has nothing missing');
+  setSetting(db, 'emergencyRefill', JSON.stringify({ monthlyCents, since: emergencyUsed(db).since }));
+  audit(db, who, 'emergency_refill', monthlyCents ? `Chose to put ${formatMoney(monthlyCents)} a month back into the emergency fund` : 'Chose not to put emergency money back for now');
 }
 
 /** Looks for prices that went up. Bills that ended, or that someone chose not to pay in full, are left out. */
@@ -246,12 +260,14 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
   ]).filter((r) => !isSnoozed(r, snoozes, today));
   return {
     ...extra, me, today, completedMonths, session, uncleared, debtItems, tasks, checkups, reminders,
-    nextSession: next, heldCents: lastPlan ? JSON.parse(lastPlan.progress).plan?.heldCents ?? 0 : 0, emergencyUsedCents: emergencyUsed(db),
+    nextSession: next, heldCents: lastPlan ? JSON.parse(lastPlan.progress).plan?.heldCents ?? 0 : 0, emergencyUsedCents: emergencyUsed(db).usedCents, refill: readRefill(db, funds),
     twoStep: hasTwoStep(db, me.id) ? { backupCodesLeft: backupCodesLeft(db, me.id) } : null,
     people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
       .map((r) => ({ id: r.id, name: r.name, canSignIn: bool(r.can) })),
     followUps: db.prepare(`SELECT f.id, f.note, f.added_on AS addedOn, p.name AS addedBy FROM follow_ups f JOIN people p ON p.id = f.added_by
       WHERE f.done_on IS NULL ORDER BY f.rowid`).all() as FollowUp[],
+    billNotes: db.prepare(`SELECT n.id, CASE WHEN n.bill_id IS NOT NULL THEN 'bill:' || n.bill_id ELSE 'card:' || n.card_id END AS key, n.note, n.noted_on AS notedOn, p.name AS notedBy
+      FROM bill_notes n JOIN people p ON p.id = n.noted_by ORDER BY n.noted_on DESC, n.rowid DESC`).all() as BillNote[],
     settings: {
       billDay, billDaySet: savedBillDay !== undefined, schedule, paycheckCents: paycheckOf(db), timeZone: timeZoneOf(db),
       legacyImported: getSetting(db, 'legacyImportedOn') !== undefined,
@@ -294,6 +310,30 @@ export function moveFundMoney(db: Db, before: Fund[], after: Fund[], reason: str
   }
 }
 
+/** Notes that money went from one account to another. Leave out an account for checking. */
+export function recordTransfer(db: Db, who: Person, t: { from?: string; to?: string; cents: number; reason: string }): void {
+  const checking = readAccounts(db).filter((a) => a.type === 'checking');
+  const usual = checking.length === 1 ? checking[0]!.id : null;
+  db.prepare('INSERT INTO transfers (id, from_account_id, to_account_id, amount_cents, reason, moved_on, moved_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), t.from ?? usual, t.to ?? usual, t.cents, t.reason, todayFor(db), who.id);
+}
+
+export type Transfer = {
+  id: string; movedOn: string; cents: number; reason: string; movedBy: string;
+  /** null for checking, when there is not exactly one checking account. */
+  fromId: string | null; from: string | null; toId: string | null; to: string | null;
+  /** 1 when savings paid a bill, so the money left the accounts for good. */
+  paid: number;
+};
+/** Everything that left or reached an account other than ordinary payments from checking, newest first. */
+export const readTransfers = (db: Db): Transfer[] => db.prepare(`
+  SELECT t.*, a.name AS "from", b.name AS "to", p.name AS movedBy FROM (
+    SELECT rowid AS n, id, moved_on AS movedOn, amount_cents AS cents, reason, moved_by, from_account_id AS fromId, to_account_id AS toId, 0 AS paid FROM transfers
+    UNION ALL
+    SELECT rowid, id, paid_on, from_fund_cents, label, paid_by, from_account_id, NULL, 1 FROM payments WHERE from_fund_cents > 0 AND from_account_id IS NOT NULL
+  ) t JOIN people p ON p.id = t.moved_by LEFT JOIN accounts a ON a.id = t.fromId LEFT JOIN accounts b ON b.id = t.toId
+  ORDER BY t.movedOn DESC, t.paid, t.n DESC`).all() as Transfer[];
+
 export type BillInput = {
   name: string; category: string | null; website: string | null; phone: string | null; notes: string | null;
   autopay: boolean; priority: Bill['priority']; everyMonths: number | null; nextDue: string | null; dueDay: number;
@@ -311,17 +351,18 @@ export function holdFundIn(db: Db, who: Person, fund: Fund, accountId: string, s
   if (fund.accountId === accountId) return;
   const { progress } = (db.prepare("SELECT progress FROM sessions WHERE status = 'active'").get() ?? {}) as { progress?: string };
   if (progress && JSON.parse(progress).plan) throw new UserError('Finish the open bill session first. It has already worked out what goes to each account.', 409);
-  moveBetweenAccounts(db, who, fund.accountId, accountId, fund.balanceCents, savingsMove);
+  moveBetweenAccounts(db, who, fund.accountId, accountId, fund.balanceCents, savingsMove, `Savings for ${fund.label}`);
   db.prepare('UPDATE funds SET account_id = ? WHERE id = ?').run(accountId, fund.id);
 }
 /** Changes both balances when the money was really moved. */
-export function moveBetweenAccounts(db: Db, who: Person, from: string, to: string, cents: number, savingsMove: SavingsMove | undefined): void {
+export function moveBetweenAccounts(db: Db, who: Person, from: string, to: string, cents: number, savingsMove: SavingsMove | undefined, reason: string): void {
   if (from === to || cents === 0) return;
   const name = (id: string) => (db.prepare('SELECT name FROM accounts WHERE id = ?').get(id) as { name: string }).name;
   if (!savingsMove) throw new UserError(`Say whether the ${formatMoney(cents)} has been moved from "${name(from)}" to "${name(to)}"`);
   if (savingsMove === 'already') return;
   db.prepare('UPDATE accounts SET balance_cents = balance_cents - ? WHERE id = ?').run(cents, from);
   db.prepare('UPDATE accounts SET balance_cents = balance_cents + ? WHERE id = ?').run(cents, to);
+  recordTransfer(db, who, { from, to, cents, reason });
   audit(db, who, 'savings_moved', `Moved ${formatMoney(cents)} from the account "${name(from)}" to "${name(to)}"`);
 }
 

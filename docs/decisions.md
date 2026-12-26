@@ -6,7 +6,7 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 
 1. If a bill has missed several due dates, each one counts as owed. The payment form asks how many the payment covers.
 2. When a bill is skipped, its money stays reserved for it. It is not sent to the cards instead.
-3. After emergency money is used, the plan step points out that the plan puts nothing back. It does not add a refill by itself.
+3. After emergency money is used, the plan step points out that the plan puts nothing back. It does not add a refill by itself. Since 0.17 someone can choose a monthly amount, see below.
 4. The session offered is for the nearest bill day, and never for a month that is already finished. Another month can be chosen at the start.
 5. Recording a card payment lowers that card's recorded balance. The real balance is still asked for at each session.
 6. Replaced on 2026-12-26: the owner asked for card due-date reminders. A card uses the usual reminder days for monthly bills. Recording at least the minimum, or marking it already paid, moves it to the next month. After several missed months it asks once, not once per month.
@@ -73,6 +73,17 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 8. Correcting an amount changes balances and savings by the difference. It never moves a due date. Removing a payment puts the date back only when nothing has moved it since.
 9. Payments cannot be removed, nor their amounts changed, while an agreed session is open, because it has already counted them. In the session, "Take this back" does it.
 10. Removing a payment from a finished session changes its report: the item is listed as skipped, with the date it was removed. The totals saved with the report stay as they were.
+
+## Assumed, please confirm (notes, transfers and filling the emergency fund)
+
+The owner asked for all four on 2026-12-26: dated notes on every bill, a transfer history, a suggested refill that someone accepts, and clearer spreadsheet help. Receipts are left out on purpose. The smaller choices:
+
+1. Cards get dated notes too. Anyone can correct or remove a note, and the old words go to the History.
+2. The transfer history shows what Duewright was told. It has no form for adding a transfer by hand, and balances entered by hand are not transfers. It starts with version 0.17.
+3. Bills paid from savings are listed too, because that money leaves the savings account at the bank.
+4. The suggested refill is what is missing divided by six months, in $5 steps. "Missing" is what was used and not put back, and never more than the goal has room for.
+5. An accepted refill fills in the emergency amount of each session's plan. The order money is assigned in does not change: it comes after living money and before extra card payments, and gets less when money is short. A plan that already adds more is left alone.
+6. A refill holds for every plan, also a tight month's, and can be changed in the session. It ends when the money is back. The next emergency asks again.
 
 ## Assumed, please confirm (several paydays)
 

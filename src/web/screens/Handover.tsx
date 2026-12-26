@@ -51,6 +51,8 @@ export function Handover() {
     const fund = funds.find((f) => f.billId === b.id && f.balanceCents > 0);
     return fund && `${formatMoney(fund.balanceCents)} is saved for it in ${accounts.find((a) => a.id === fund.accountId)?.name}`;
   };
+  /** The newest three, which is enough to know where things stand. */
+  const dated = (key: string) => state.billNotes.filter((n) => n.key === key).slice(0, 3).map((n) => `${showDate(n.notedOn)}: ${n.note}`);
   const deadlines = state.debtItems.filter((d) => !d.done);
   return (
     <Screen title="If something happens to me">
@@ -79,7 +81,7 @@ export function Handover() {
               b.autopay ? 'Paid by autopay. Check that it goes through.' : 'Paid by hand.',
               b.paidFrom === 'savings' ? 'Paid from savings.' : b.paidFrom === 'other' && 'Not paid from checking.', heldFor(b),
               b.consequence === 'shutoff' ? 'The service could be shut off if it is not paid.' : b.consequence === 'taxClaim' && 'Unpaid, it can lead to a claim on the home.',
-              ...contact(b), b.notes && `Notes: ${b.notes}`,
+              ...contact(b), b.notes && `Notes: ${b.notes}`, ...dated(`bill:${b.id}`),
             ]} />;
           })}</div>
         </section>
@@ -90,7 +92,7 @@ export function Handover() {
           <div className="rows">{cards.filter((c) => !isQuiet(c)).map((c) => {
             const due = activeCardDue(c);
             return <Entry key={c.id} title={`${c.name}${four(c)}`} amount={`${formatMoney(c.balanceCents)} owed`} lines={[
-              `Minimum ${formatMoney(cardMinimum(c))}${due ? `, next due ${showDate(due)}` : ''}`, ...contact(c)]} />;
+              `Minimum ${formatMoney(cardMinimum(c))}${due ? `, next due ${showDate(due)}` : ''}`, ...contact(c), ...dated(`card:${c.id}`)]} />;
           })}</div>
         </section>
       )}
@@ -109,7 +111,7 @@ export function Handover() {
         <section><h2>Letters with a deadline</h2><div className="rows">{deadlines.map((d) => <Entry key={d.id} title={bills.find((b) => b.id === d.billId)?.name ?? d.title} lines={[`${d.title}, ${showDate(d.deadline)}`, d.notes]} />)}</div></section>
       )}
       {quiet.length > 0 && (
-        <section><h2>Not being paid, on purpose</h2><div className="rows">{quiet.map((x) => <Entry key={x.id} title={x.name} {...(x.balanceCents !== null && { amount: `${formatMoney(x.balanceCents)} owed` })} lines={[describeChoice(x.notPaying!), ...contact(x)]} />)}</div></section>
+        <section><h2>Not being paid, on purpose</h2><div className="rows">{quiet.map((x) => <Entry key={x.id} title={x.name} {...(x.balanceCents !== null && { amount: `${formatMoney(x.balanceCents)} owed` })} lines={[describeChoice(x.notPaying!), ...contact(x), ...dated(`${'priority' in x ? 'bill' : 'card'}:${x.id}`)]} />)}</div></section>
       )}
     </Screen>
   );

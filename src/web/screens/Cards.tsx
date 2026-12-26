@@ -5,6 +5,7 @@ import { Icon } from '../icons.tsx';
 import { backTo } from '../nav.ts';
 import { asText, EmptyState, Field, Form, minimumPaid, MoneyField, Notice, readAmounts, Row, Screen, showMonth, useApp, useSave } from '../ui.tsx';
 import { describeChoice } from './Bills.tsx';
+import { NotesRow } from './Notes.tsx';
 
 /** What the plan already adds to card minimums each month. "Whatever is left" is not known ahead, so it counts as nothing. */
 export const startingExtra = (state: AppState) => {
@@ -106,6 +107,7 @@ export function CardForm({ id }: { id: string | null }) {
           <button disabled={busy} onClick={() => void save('POST', '/api/resume', { cardId: old.id })}>Switch it back on</button>
         </Notice>
       )}
+      {old && <NotesRow kind="card" id={old.id} />}
       <Form onSubmit={submit} busy={busy} error={error} action="Save this card">
         <Field label="Card name" value={f.name} onValue={set('name')} />
         <Field label="Last four digits (optional)" hint="Never enter the full card number." inputMode="numeric" maxLength={4} value={f.lastFour} onValue={set('lastFour')} />

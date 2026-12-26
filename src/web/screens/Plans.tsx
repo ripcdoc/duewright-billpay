@@ -5,6 +5,7 @@ import type { Allocation, PlanSettings, Step } from '../../money/index.ts';
 import { Icon } from '../icons.tsx';
 import { backTo } from '../nav.ts';
 import { asText, Bar, Field, Form, MoneyField, Notice, Problem, period, readAmounts, Row, Screen, Select, showSession, useApp, useSave } from '../ui.tsx';
+import { refilled, RefillNote } from './Refill.tsx';
 
 const NAMES = { living: 'Living money', holiday: 'Holiday or special set-aside', unexpected: 'Unexpected expenses', emergency: 'Emergency fund', extra: 'Extra card payment' };
 export type Texts = Record<keyof typeof NAMES, string> & { mode: 'rest' | 'fixed' };
@@ -187,7 +188,8 @@ export function MonthScreen() {
   const planFor = (id: string | undefined) => state.plans.find((p) => p.id === id) ?? state.plans.find((p) => p.id === 'normal') ?? state.plans[0]!;
   const share = (s: PlanSettings) => planForSession(s, schedule);
   const sessions = Array.from({ length: 12 }).reduce<string[]>((all) => [...all, sessionAfter(all.at(-1)!, schedule)], [first]);
-  const textsFor = (m: string) => toTexts(effectivePlan(share(planFor(saved(m)?.planId).settings), saved(m)?.overrides));
+  const usual = (m: string, id: string | undefined) => refilled(state, share(planFor(id).settings), sessions.indexOf(m));
+  const textsFor = (m: string) => toTexts(effectivePlan(usual(m, saved(m)?.planId), saved(m)?.overrides));
   const [planId, setPlanId] = useState(planFor(saved(first)?.planId).id);
   const [texts, setTexts] = useState(() => textsFor(first));
   const [startsAtZero] = useState(() => parseMoney(texts.living) === 0);
@@ -213,9 +215,10 @@ export function MonthScreen() {
           <Select label={`Which ${period(state)}?`} value={month} options={sessions.map((m) => [m, showSession(m)])}
             onValue={(m) => { setMonth(m); setPlanId(planFor(saved(m)?.planId).id); setTexts(textsFor(m)); setIsSaved(false); setError(null); }} />
           <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])}
-            onValue={(id) => { setPlanId(id); setTexts(toTexts(share(planFor(id).settings))); setIsSaved(false); }} />
+            onValue={(id) => { setPlanId(id); setTexts(toTexts(usual(month, id))); setIsSaved(false); }} />
           <MoneyField label={isMonthly(schedule) ? 'Money in checking on bill day' : 'Money in checking on that payday'} hint="Your best guess, after earlier payments have cleared. It is only used for this preview and is not saved." value={money} onValue={setMoney} />
           <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
+          <RefillNote settings={settings} />
           <details open={startsAtZero}>
             <summary>Change amounts for this {period(state)} only</summary>
             <PlanFields texts={texts} onChange={(t) => { setTexts(t); setIsSaved(false); }} />
@@ -228,7 +231,7 @@ export function MonthScreen() {
           {result && <MonthResult result={result} baseline={work(share(normal.settings))} normalName={normal.name} isLater={month !== first} />}
           <Problem text={error ?? (settings ? null : invalid)} />
           <button className="primary" disabled={busy || !settings} onClick={() => settings && void save('PUT', `/api/months/${month}`,
-            { planId, overrides: changesFrom(share(plan.settings), settings) }, () => setIsSaved(true))}>
+            { planId, overrides: changesFrom(usual(month, plan.id), settings) }, () => setIsSaved(true))}>
             Use this plan for {showSession(month)}
           </button>
           <p role="status">{isSaved ? `✓ Saved. ${showSession(month)} will use ${plan.name}.` : ''}</p>

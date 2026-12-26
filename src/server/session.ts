@@ -9,7 +9,7 @@ import { reversePayment } from './corrections.ts';
 import type { Changed } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
-import { audit, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, refreshCardDue, scheduleOf, todayFor } from './store.ts';
+import { audit, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, recordTransfer, refreshCardDue, scheduleOf, todayFor } from './store.ts';
 import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
@@ -204,6 +204,7 @@ export function addFromEmergency(db: Db, me: Person, cents: Cents): void {
   const fund = funds.find((f) => f.kind === 'emergency');
   if (!fund || fund.balanceCents < cents || cents === 0) throw new UserError('The emergency fund does not have that much');
   moveFundMoney(db, funds, funds.map((f) => (f === fund ? { ...f, balanceCents: f.balanceCents - cents } : f)), 'Used to help cover a month', me, { sessionId: row.id });
+  recordTransfer(db, me, { from: fund.accountId, cents, reason: 'Emergency money, to help cover the bills' });
   row.progress.emergencyCents = (row.progress.emergencyCents ?? row.progress.addedCents) + cents;
   row.progress.addedCents += cents;
   row.progress.plan = null;
@@ -278,10 +279,10 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   }
   const sessionId = item ? row!.id : null;
   const [kind, id] = [input.key.slice(0, 4), input.key.slice(5)];
-  const insert = (p: { billId?: string; cardId?: string; label: string; due: ISODate | null; fromFund: Cents; fundId: string | null; source: string; changed: Changed }) =>
-    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, note, changed)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
-      p.fundId, p.source, input.paidOn, payer.id, input.confirmation, input.note ?? null, JSON.stringify(p.changed));
+  const insert = (p: { billId?: string; cardId?: string; label: string; due: ISODate | null; fromFund: Cents; fundId: string | null; fromAccount?: string | undefined; source: string; changed: Changed }) =>
+    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, note, changed, from_account_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
+      p.fundId, p.source, input.paidOn, payer.id, input.confirmation, input.note ?? null, JSON.stringify(p.changed), p.fromFund > 0 ? p.fromAccount ?? null : null);
   let fromChecking = input.amountCents;
   let label: string;
   let restIsOwed = false;
@@ -318,7 +319,7 @@ export function pay(db: Db, me: Person, input: PayInput): void {
       const source = bill.paidFrom === 'other' ? 'other' : payment.fromFundCents > 0 && payment.fromFundCents === input.amountCents ? 'savings' : 'checking';
       const after = household.bills.find((b) => b.id === id)!;
       const savedThrough = household.funds.find((f) => f.billId === id)?.contributedThrough ?? null;
-      insert({ billId: id, label, due: bill.nextDue, fromFund: payment.fromFundCents, fundId: payment.fundId, source, changed: {
+      insert({ billId: id, label, due: bill.nextDue, fromFund: payment.fromFundCents, fundId: payment.fundId, fromAccount: fund?.accountId, source, changed: {
         due: [bill.nextDue, after.nextDue], part: [bill.partPaidCents, after.partPaidCents], owedCents, ...(fund && { contributedThrough: [fund.contributedThrough, savedThrough] }),
       } });
       moveFundMoney(db, funds, household.funds, `Paid "${label}"`, me, { sessionId, paymentId: input.id });
@@ -388,6 +389,7 @@ export function transfer(db: Db, me: Person, accountId: string, done: boolean): 
     let home: Household = { bills: [], funds, payments: [], sessions: [{ id: row.id, month: row.month, status: 'active', startedBy: '' }] };
     for (const l of t.lines) home = orUserError(() => recordContribution(home, l.fundId, row.id, l.cents));
     moveFundMoney(db, funds, home.funds, 'Set aside', me, { sessionId: row.id });
+    recordTransfer(db, me, { to: accountId, cents: t.totalCents, reason: `Set aside for ${t.lines.map((l) => l.label).join(', ')}` });
     // What was really moved, whatever happens to those bills later.
     row.progress.plan!.transfers = row.progress.plan!.transfers.map((x) => (x.accountId === accountId ? t : x));
     audit(db, me, 'set_aside', `Moved ${formatMoney(t.totalCents)} to "${name}"`);
@@ -460,8 +462,9 @@ export function oneOff(db: Db, me: Person, input: OneOffInput): void {
   /** Living money is already kept back in the plan, so spending it lowers that and leaves the rest alone. */
   const livingCents = plan && input.source === 'living' ? Math.min(plan.livingCents, input.amountCents) : 0;
   const changed: Changed = livingCents > 0 ? { living: { sessionId: row!.id, cents: livingCents } } : {};
-  db.prepare(`INSERT INTO payments (id, label, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(input.id, input.label, input.amountCents, p.fromFundCents, p.fundId, input.source, input.paidOn, payer.id, input.confirmation, JSON.stringify(changed));
+  db.prepare(`INSERT INTO payments (id, label, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, changed, from_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(input.id, input.label, input.amountCents, p.fromFundCents, p.fundId, input.source, input.paidOn, payer.id, input.confirmation, JSON.stringify(changed),
+      p.fromFundCents > 0 ? funds.find((f) => f.id === p.fundId)?.accountId ?? null : null);
   moveFundMoney(db, funds, home.funds, `Paid "${input.label}"`, me, { paymentId: input.id });
   if (row && plan) {
     row.progress.otherSpentCents += input.amountCents - p.fromFundCents;

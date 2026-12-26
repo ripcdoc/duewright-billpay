@@ -3,6 +3,7 @@ import { activeDue, cardMinimum, countsAsMinimum, formatMoney, isUnusual, owedFo
 import type { AppState } from '../../server/store.ts';
 import { backTo, newPaymentId } from '../nav.ts';
 import { asText, Field, Form, minimumPaid, MoneyField, Notice, partPaid, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { NotesRow } from './Notes.tsx';
 
 export type Payable = {
   key: string; label: string; suggestedCents: number; fromSavingsCents: number; dues: string[];
@@ -137,6 +138,7 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
       {from.website && <a className="button primary" href={from.website} target="_blank" rel="noreferrer" onClick={() => setStage('ask')}>{bill?.autopay ? 'Check on their website' : 'Pay on their website'}</a>}
       {from.phone && <a className={`button${from.website ? '' : ' primary'}`} href={`tel:${from.phone.replace(/[^+\d]/g, '')}`} onClick={() => setStage('ask')}>Call {from.phone}</a>}
       <button className={from.website || from.phone ? '' : 'primary'} onClick={() => setStage('record')}>I've paid it</button>
+      <NotesRow kind={bill ? 'bill' : 'card'} id={refId} />
     </>
   );
 }

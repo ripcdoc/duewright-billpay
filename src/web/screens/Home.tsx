@@ -5,6 +5,7 @@ import { comeBackTo } from '../nav.ts';
 import { Icon } from '../icons.tsx';
 import { count, EmptyState, Goal, minimumPaid, Notice, partPaid, Row, Screen, showSession, useApp } from '../ui.tsx';
 import { CardRow } from './Cards.tsx';
+import { RefillRow } from './Refill.tsx';
 import { describeReminder } from './Reminders.tsx';
 import { showTime } from './Settings.tsx';
 
@@ -82,6 +83,7 @@ export function Home() {
         </div>
         <div className="stack">
           {state.heldCents > 0 && !session && <Notice><strong>{formatMoney(state.heldCents)} in checking is kept for later paydays.</strong> The paychecks before them may not cover their bills.</Notice>}
+          <RefillRow />
           {goals.length > 0 && (
             <section>
               <h2>Savings and accounts</h2>
