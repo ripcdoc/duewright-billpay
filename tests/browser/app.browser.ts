@@ -416,8 +416,10 @@ it('signs in with a second step, and warns when backups stop', async () => {
   await page.getByText('Backups have stopped.').waitFor();
   await fits();
   await follow('Make one now');
+  // The old date is on screen until the new backup is saved.
+  const before = await page.getByText('Last good backup:').innerText();
   await press('Make a backup now');
-  await page.waitForFunction((year) => document.body.innerText.includes(year), String(new Date().getFullYear()));
+  await page.getByText(before).waitFor({ state: 'detached' });
   await open('/');
   await heading('Hello, Alex');
   expect(await page.getByText('Backups have stopped.').count()).toBe(0);
