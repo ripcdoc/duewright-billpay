@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  activeDue, addDays, allocate, assertDate, billsDueInSession, contributionFor, formatMoney, isUnusual, nextSession, parseMoney, payingMonth, projectTo, recordBillPayment,
+  activeDue, addDays, allocate, assertDate, billsDueInSession, contributionFor, extraForCards, formatMoney, isUnusual, nextSession, parseMoney, payingMonth, projectTo, recordBillPayment,
   recordContribution, recordOneOff, remindersFor, retireBill, setNotPaying, sourcesFor, sum, todayIn,
 } from '../src/money/index.ts';
 import type { Bill } from '../src/money/index.ts';
@@ -264,5 +264,32 @@ describe('an amount far from the usual one', () => {
   it('is never nothing due, nor a bill without a usual amount', () => {
     expect(isUnusual(20_000, 0)).toBe(false);
     expect(isUnusual(0, 50_000)).toBe(false);
+  });
+});
+
+describe('card statements', () => {
+  const high = card({ id: 'high', aprBasisPoints: 2_900, balanceCents: 90_000, minimumCents: 3_000 });
+  const low = card({ id: 'low', aprBasisPoints: 1_500, balanceCents: 40_000, minimumCents: 2_500, statementCents: 12_500 });
+  const quiet = plan({ livingCents: 0, unexpectedCents: 0, emergencyCents: 0 });
+  it('pays a statement in full from leftover money before the highest APR gets the rest', () => {
+    expect(cardExtras({ checkingCents: 35_500, cards: [high, low], plan: quiet })).toEqual([['high', 20_000], ['low', 10_000]]);
+  });
+  it('pays only the minimum when the whole statement does not fit', () => {
+    expect(cardExtras({ checkingCents: 15_000, cards: [high, low], plan: quiet })).toEqual([['high', 9_500], ['low', 0]].filter(([, n]) => n));
+  });
+  it('never takes money from living money, and stays within a fixed extra amount', () => {
+    const r = allocate(input({ checkingCents: 25_000, cards: [low], plan: plan({ livingCents: 20_000, unexpectedCents: 0, emergencyCents: 0 }) }));
+    expect(r.byStep).toMatchObject({ required: 2_500, living: 20_000, extraCard: 2_500 });
+    const fixed = plan({ ...quiet, extraCard: { mode: 'fixed', cents: 5_000 } });
+    expect(cardExtras({ checkingCents: 90_000, cards: [high, low], plan: fixed })).toEqual([['high', 5_000]]);
+  });
+  it('gives real money to the statement first when a fixed amount is not fully there', () => {
+    const fixed = plan({ ...quiet, extraCard: { mode: 'fixed', cents: 20_000 } });
+    const r = allocate(input({ checkingCents: 17_500, cards: [high, low], plan: fixed }));
+    expect(r.lines.filter((l) => l.kind === 'cardExtra').map((l) => [l.refId, l.assignedCents, l.unfundedCents])).toEqual([['high', 2_000, 8_000], ['low', 10_000, 0]]);
+    expect(r.leftCents).toBe(0);
+  });
+  it('ignores a statement larger than the balance, as after a payment', () => {
+    expect(extraForCards([card({ balanceCents: 5_000, minimumCents: 2_500, statementCents: 30_000 })], 50_000)).toEqual({ c: 2_500 });
   });
 });

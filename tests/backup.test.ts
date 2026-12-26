@@ -15,7 +15,7 @@ function fillEverything(db: Db) {
     INSERT INTO people VALUES ('a', 'Alex', 'scrypt$x', '2030-01-01'), ('b', 'Zoë "Z" O''Neil', NULL, '2030-01-01');
     INSERT INTO settings VALUES ('billDay', '3');
     INSERT INTO accounts VALUES ('sav', 'Savings', 'savings', '1234', 1, 61000, '2030-01-03');
-    INSERT INTO cards VALUES ('c', 'Card', NULL, NULL, NULL, 30000, 2500, 1999, 12, NULL${versionOf(db) >= 5 ? ", '2030-01-20'" : ''});
+    INSERT INTO cards VALUES ('c', 'Card', NULL, NULL, NULL, 30000, 2500, 1999, 12, NULL${versionOf(db) >= 5 ? ", '2030-01-20'" : ''}${versionOf(db) >= 7 ? ', 9000, 100000' : ''});
     INSERT INTO bills (id, name, priority, every_months, next_due, due_day, expected_cents, paid_from, save_ahead, start_date, notes)
       VALUES ('tax', 'Tax', 'required', 12, '2031-02-28', 31, 60000, 'savings', 1, '2029-01-01', 'Line one' || char(10) || 'Line two');
     INSERT INTO bills (id, name, priority, due_day, expected_cents, balance_cents, paid_from, start_date)
@@ -32,6 +32,7 @@ function fillEverything(db: Db) {
   `);
   // An older database does not have these tables yet.
   if (versionOf(db) >= 4) db.exec("INSERT INTO pushes_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z')");
+  if (versionOf(db) >= 7) db.exec("INSERT INTO follow_ups VALUES ('u', 'Odd letter', '2030-01-03', 'a', NULL)");
   if (versionOf(db) >= 6) db.exec(`
     INSERT INTO emails_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z');
     INSERT INTO two_step VALUES ('a', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 5);

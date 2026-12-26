@@ -12,6 +12,7 @@ data/
 *backup*.json
 *Backup*.json
 *.xlsx
+duewright-*.csv
 
 # Dependencies, builds and tests
 node_modules/

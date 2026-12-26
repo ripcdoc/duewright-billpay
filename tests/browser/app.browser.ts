@@ -418,6 +418,84 @@ it('signs in with a second step, and warns when backups stop', async () => {
   expect(await page.getByText('Backups have stopped.').count()).toBe(0);
 });
 
+it('finds payments, reports a year, compares months, and keeps things to look into', async () => {
+  await createAccount();
+  await open('/cards/new');
+  await type('Card name', 'Blue card');
+  await type('Current balance', '300');
+  await type('Minimum payment due', '25');
+  await type('Credit limit', '900');
+  await press('Save this card');
+  await heading('Set up');
+  await open('/cards');
+  await page.getByText('Blue card is at 33% of its limit.').waitFor();
+  await fits();
+  await open('/bills/new');
+  await type('Who is it from?', 'Sample power');
+  await type('Next due date', day(0));
+  await type('Expected amount', '80');
+  await press('Save this bill');
+  await heading('Set up');
+  await open('/reminders');
+  await follow('Pay it');
+  await press("I've paid it");
+  await type('How much did you really pay?', '80');
+  await press('Save this payment');
+  await page.getByText('✓ Recorded.').waitFor();
+
+  await open('/payments');
+  await type('Find a payment', 'nothing like this');
+  await heading('Nothing found');
+  await type('Find a payment', 'power 80');
+  await heading('1 payment, $80.00');
+  await page.getByText('Choose dates or save a spreadsheet').click();
+  await fits();
+  const [file] = await Promise.all([page.waitForEvent('download'), press('Save 1 payment as a spreadsheet')]);
+  expect(readFileSync(await file.path(), 'utf8')).toContain('Sample power,80,Alex');
+  await type('Find a payment', '');
+  await follow(/^Year report for/);
+  await heading(/^\d{4} report$/);
+  await fits();
+  await follow(/^Sample power/);
+  await page.getByRole('cell', { name: '$80.00' }).first().waitFor();
+  await fits();
+
+  await open('/reminders');
+  await type('A letter or bill you are not sure about', 'Letter from the county');
+  await press('Set it aside');
+  await page.getByRole('button', { name: 'Done' }).waitFor();
+  await fits();
+  await open('/');
+  await page.getByRole('link', { name: /^1 thing to look into/ }).waitFor();
+  await fits();
+
+  // The session asks for the statement, and says when the whole of it is being paid.
+  await open('/session');
+  await press('Start for real');
+  await heading('How much is in checking right now?');
+  await type('Checking balance', '1000');
+  await press('Next');
+  await heading('Which of these have left your account?');
+  await press('Next');
+  await heading('Blue card');
+  await type('Statement balance', '120');
+  await fits();
+  await press('Next');
+  await heading('Any new or unexpected bills?');
+  await press("That's everything");
+  await heading("Choose this month's plan");
+  await page.getByText('Blue card is at 33% of its limit.').waitFor();
+  await fits();
+  await press('Use this plan and start paying');
+  await heading('Sample power');
+  await press("I've paid it");
+  await type('How much did you really pay?', '80');
+  await press('Save this payment');
+  await heading('Blue card');
+  await page.getByText('This pays the whole statement.').waitFor();
+  await fits();
+});
+
 it('14: can be installed, stores no household data, and says when the server is stopped', async () => {
   await createAccount();
   await press('Look around with sample data');

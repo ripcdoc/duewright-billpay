@@ -289,4 +289,22 @@ CREATE TABLE backup_codes (
 ) STRICT;
 `,
   },
+  {
+    version: 7,
+    name: 'card statements and limits, and things to look into',
+    sql: `
+-- What to pay to avoid interest, as last read from the card's site and lowered by payments. null means it was not given.
+ALTER TABLE cards ADD COLUMN statement_cents INTEGER CHECK (statement_cents IS NULL OR statement_cents >= 0);
+ALTER TABLE cards ADD COLUMN limit_cents INTEGER CHECK (limit_cents IS NULL OR limit_cents >= 0);
+
+-- Letters or bills nobody was sure about.
+CREATE TABLE follow_ups (
+  id TEXT PRIMARY KEY,
+  note TEXT NOT NULL,
+  added_on TEXT NOT NULL,
+  added_by TEXT NOT NULL REFERENCES people(id),
+  done_on TEXT
+) STRICT;
+`,
+  },
 ];

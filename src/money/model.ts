@@ -43,6 +43,8 @@ export type Card = {
   name: string;
   balanceCents: Cents;
   minimumCents: Cents;
+  /** Pay this much and no interest is charged on it. null or missing = not given. */
+  statementCents?: Cents | null;
   /** Hundredths of a percent: 1999 = 19.99%. null = unknown. */
   aprBasisPoints: number | null;
   /** The day of the month it is due. null = not entered. */

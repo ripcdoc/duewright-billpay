@@ -22,7 +22,7 @@ Duewright is a bill-pay planner for a household, on a server you run yourself. O
 - **Guides the monthly session.** It asks for your balances, shows where the money goes, then takes you through each bill. It saves after every step, so you can stop and carry on later.
 - **Saves ahead.** Bills that come once or twice a year are split into monthly amounts, moved in one transfer.
 - **Plans the way out of card debt.** See when each card is done, what the interest costs, and what a little extra would change.
-- **Prints a report** of each finished month, or saves it as a PDF.
+- **Keeps clear records.** Print a report for a month or a year, search every payment, compare a bill month by month, or save a spreadsheet.
 - **Tells you exactly what is short.** Nothing is dropped quietly when money is tight.
 - **Handles surprises.** A one-off can wait for the next session or be paid now, and you see what each choice would leave.
 - **Asks again when an amount looks wrong.** A bill far from its usual amount is checked before it is saved.

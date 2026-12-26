@@ -72,15 +72,15 @@ const billBody = body({
 const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag });
 const cardBody = body({
   name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
-  aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay),
-});
+  aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay), limitCents: orNull(money),
+}, ['limitCents']);
 const nameAndPassword = body({ name: words(60), password: { type: 'string', minLength: 1, maxLength: 200 } });
 
 type Named = { name: string; password: string };
 type AccountInput = { name: string; type: AccountType; lastFour: string | null; ableFeatures: boolean };
 type CardInput = {
   name: string; lastFour: string | null; website: string | null; phone: string | null;
-  balanceCents: number; minimumCents: number; aprBasisPoints: number | null; dueDay: number | null;
+  balanceCents: number; minimumCents: number; aprBasisPoints: number | null; dueDay: number | null; limitCents?: number | null;
 };
 
 const SECURITY_HEADERS = {
@@ -311,10 +311,10 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     audit(db, p, 'card_edited', `Edited the card "${req.body.name.trim()}"`);
   }));
   function saveCard(id: string, c: CardInput, old?: CardRecord) {
-    const values = [c.name.trim(), c.lastFour, c.website, c.phone, c.balanceCents, c.minimumCents, c.aprBasisPoints, c.dueDay, id];
+    const values = [c.name.trim(), c.lastFour, c.website, c.phone, c.balanceCents, c.minimumCents, c.aprBasisPoints, c.dueDay, c.limitCents === undefined ? old?.limitCents ?? null : c.limitCents, id];
     db.prepare(!old
-      ? `INSERT INTO cards (name, last_four, website, phone, balance_cents, minimum_cents, apr_basis_points, due_day, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      : `UPDATE cards SET name = ?, last_four = ?, website = ?, phone = ?, balance_cents = ?, minimum_cents = ?, apr_basis_points = ?, due_day = ? WHERE id = ?`)
+      ? `INSERT INTO cards (name, last_four, website, phone, balance_cents, minimum_cents, apr_basis_points, due_day, limit_cents, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      : `UPDATE cards SET name = ?, last_four = ?, website = ?, phone = ?, balance_cents = ?, minimum_cents = ?, apr_basis_points = ?, due_day = ?, limit_cents = ? WHERE id = ?`)
       .run(...values);
     refreshCardDue(db, id, old);
   }
@@ -463,7 +463,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     change(req, (p) => startSession(db, p, req.body.month, req.body.payerId)));
   app.put<{ Body: ProgressInput }>('/api/session/step', body({
     step: words(100), checkingCents: { type: 'integer', minimum: -100_000_000_00, maximum: 100_000_000_00 },
-    clearedIds: { type: 'array', items: words(), maxItems: 1000 }, card: exactly({ id: words(), balanceCents: money, minimumCents: money }),
+    clearedIds: { type: 'array', items: words(), maxItems: 1000 }, card: exactly({ id: words(), balanceCents: money, minimumCents: money, statementCents: orNull(money) }, ['statementCents']),
   }, ['checkingCents', 'clearedIds', 'card']), (req) => change(req, () => saveStep(db, req.body)));
   app.post<{ Body: { cents: number } }>('/api/session/emergency', body({ cents: money }), (req) => change(req, (p) => addFromEmergency(db, p, req.body.cents)));
   app.post<{ Body: AgreeInput }>('/api/session/plan', body({
@@ -483,7 +483,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));
   app.post<{ Body: { ids: string[]; cleared: boolean } }>('/api/payments/cleared', body({ ids: { type: 'array', items: words(), maxItems: 1000 }, cleared: flag }), (req) =>
     change(req, () => setCleared(db, req.body.ids, req.body.cleared)));
-  app.get('/api/payments', () => db.prepare(`SELECT p.id, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
+  app.get('/api/payments', () => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
     p.note, p.cleared, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
 
   app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
@@ -510,6 +510,17 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       db.prepare(`INSERT INTO snoozes (kind, ref_id, date, until) VALUES (?, ?, ?, ?)
         ON CONFLICT (kind, ref_id, date) DO UPDATE SET until = excluded.until`).run(kind, refId, date, until);
     }));
+  app.post<{ Body: { note: string } }>('/api/follow-ups', body({ note: words(500) }), (req) => change(req, (p) => {
+    const note = req.body.note.trim();
+    db.prepare('INSERT INTO follow_ups (id, note, added_on, added_by) VALUES (?, ?, ?, ?)').run(randomUUID(), note, todayFor(db), p.id);
+    audit(db, p, 'follow_up', `To look into: ${note}`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/follow-ups/:id/done', (req) => change(req, (p) => {
+    const item = db.prepare('SELECT note FROM follow_ups WHERE id = ? AND done_on IS NULL').get(req.params.id) as { note: string } | undefined;
+    if (!item) throw new UserError('That was not found. It may be done already.', 404);
+    db.prepare('UPDATE follow_ups SET done_on = ? WHERE id = ?').run(todayFor(db), req.params.id);
+    audit(db, p, 'follow_up', `Looked into: ${item.note}`);
+  }));
   type TaskInput = { name: string; notes: string | null; nextDue: string; dueDay: number; everyMonths: number | null; leadDays: number };
   const taskBody = body({
     name: words(), notes: orNull(words(5000)), nextDue: { type: 'string' }, dueDay, everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }),

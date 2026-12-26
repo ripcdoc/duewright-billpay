@@ -7,6 +7,11 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.12.1, restore that copy or a snapshot.
 
 - An amount more than 15% and more than $10 away from a bill's usual one is checked before it is saved. If it is right, a short reason is kept with the payment, in the history and in the report. The usual amount is also shown before you pay.
+- Each session can ask for a card's statement balance. When the whole of it fits in the month's leftover money, it is paid in full to avoid interest, before other extra card payments. Bills, savings and living money still come first.
+- A credit limit for each card, with a note when 25% or more of it is used.
+- A report for each year, and what any bill or card was paid each month, with two years side by side.
+- Payments can be searched, and saved as a spreadsheet. So can the list of bills.
+- Things to look into: set aside a letter or bill nobody is sure about, until someone deals with it.
 - Two-factor sign-in, for each person who wants it, with an authenticator app and backup codes. Resetting a password on the server turns it off.
 - Reminders by email, through any mail server. Off until it is set up.
 - The home screen says when there has been no good backup for two days.

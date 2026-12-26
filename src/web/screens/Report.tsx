@@ -7,10 +7,10 @@ import { branding } from '../branding.ts';
 import { Goal, Problem, Screen, showDate, showMonth, useApp, useSave } from '../ui.tsx';
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h2>{title}</h2>{children}</section>;
-const Line = ({ title, amount, detail }: { title: string; amount: string; detail?: string }) => (
+export const Line = ({ title, amount, detail }: { title: string; amount: string; detail?: string }) => (
   <div className="row"><span className="row-main"><span className="row-top"><strong>{title}</strong><span className="amount">{amount}</span></span>{detail && <small>{detail}</small>}</span></div>
 );
-const Total = ({ cents }: { cents: number }) => <p className="row total"><span>Total</span><span className="amount">{formatMoney(cents)}</span></p>;
+export const Total = ({ cents }: { cents: number }) => <p className="row total"><span>Total</span><span className="amount">{formatMoney(cents)}</span></p>;
 
 type Paid = Report['payments'][number];
 const describe = (p: Paid, planned?: string | false) => [

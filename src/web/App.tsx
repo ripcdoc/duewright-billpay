@@ -12,7 +12,8 @@ import { OneOff } from './screens/OneOff.tsx';
 import { PayoffScreen } from './screens/Payoff.tsx';
 import { PayScreen } from './screens/Pay.tsx';
 import { MonthScreen, PlanForm, Plans } from './screens/Plans.tsx';
-import { DebtItemForm, MoveSavings, Payments, Reminders, TaskForm } from './screens/Reminders.tsx';
+import { BillHistory, Payments, YearReport } from './screens/Records.tsx';
+import { DebtItemForm, MoveSavings, Reminders, TaskForm } from './screens/Reminders.tsx';
 import { MonthReport } from './screens/Report.tsx';
 import { AccountForm, BalanceForm, FundForm, Savings } from './screens/Savings.tsx';
 import { Done, Session } from './screens/Session.tsx';
@@ -60,6 +61,8 @@ function screenFor(path: string): ReactNode {
     case 'debt-item': return <DebtItemForm billId={id ?? ''} />;
     case 'move': return <MoveSavings from={id ?? ''} to={action ?? ''} />;
     case 'payments': return <Payments />;
+    case 'year': return <YearReport key={id} year={id ?? ''} />;
+    case 'bill-history': return <BillHistory kind={id ?? ''} id={action ?? ''} />;
     case 'report': return <MonthReport month={id ?? ''} />;
     case 'more': return <More />;
     case 'history': return <History />;

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { activeDue, dayOf, daysInMonth, formatMoney, parseMoney } from '../../money/index.ts';
 import type { NotPaying } from '../../money/index.ts';
 import type { AppState, BillInput, BillRecord, Consequence } from '../../server/store.ts';
+import { downloadCsv } from '../csv.ts';
 import { Icon } from '../icons.tsx';
 import { backTo, takeDraft } from '../nav.ts';
 import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
@@ -37,6 +38,11 @@ export function Bills() {
   ];
   return (
     <Screen title="Bills and debts" wide action={<a className="button primary compact" href="#/bills/new"><Icon name="plus" />Add a bill or debt</a>}>
+      {current.length > 0 && <button className="compact" onClick={() => downloadCsv(`duewright-bills-${state.today}.csv`, [
+        ['Name', 'How often', 'Usual amount', 'Next due', 'Still owed', 'Importance', 'Autopay', 'Saved so far', 'Website', 'Phone', 'Notes'],
+        ...current.map((b) => [b.name, often(b), b.expectedCents / 100, b.nextDue, b.balanceCents === null ? null : b.balanceCents / 100, b.priority, b.autopay ? 'yes' : 'no',
+          (state.funds.find((f) => f.billId === b.id)?.balanceCents ?? 0) / 100, b.website, b.phone, b.notes]),
+      ])}>Save as a spreadsheet</button>}
       {state.bills.length === 0 && <EmptyState>No bills here yet. Start with the ones that keep the lights on.</EmptyState>}
       <div className="page-grid">
         <div className="stack">
@@ -140,7 +146,7 @@ export function BillForm({ id }: { id: string | null }) {
   return (
     <Screen title={old?.name ?? 'Add a bill or debt'} back={backTo('/bills')}>
       {old && !old.endDate && (old.balanceCents !== null || activeDue(old)) && <a className="button primary" href={`#/pay/bill/${old.id}`}>Pay or record a payment</a>}
-      {old?.endDate && <Notice>This bill ended on {showDate(old.endDate)}. Its history is kept.</Notice>}
+      {old?.endDate && <Notice>This bill ended on {showDate(old.endDate)}. <a href={`#/bill-history/bill/${old.id}`}>See what was paid</a></Notice>}
       {old?.notPaying && (
         <Notice>
           <p>{describeChoice(old.notPaying)}</p>
@@ -196,6 +202,7 @@ export function BillForm({ id }: { id: string | null }) {
       {old && old.endDate === null && (
         <div className="stack">
           {!old.notPaying && <a className="button" href={`#/not-paying/${old.id}`}>Mark as Not paying</a>}
+          <a className="button" href={`#/bill-history/bill/${old.id}`}>What was paid each month</a>
           <a className="button" href={`#/bills/${old.id}/retire`}>Retire this bill</a>
         </div>
       )}

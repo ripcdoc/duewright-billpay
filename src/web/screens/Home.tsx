@@ -3,7 +3,7 @@ import { activeCardDue, activeDue, cardMinimum, addDays, amountDue, formatMoney,
 import type { Reminder } from '../../money/index.ts';
 import { comeBackTo } from '../nav.ts';
 import { Icon } from '../icons.tsx';
-import { EmptyState, Goal, Notice, Row, Screen, showMonth, useApp } from '../ui.tsx';
+import { count, EmptyState, Goal, Notice, Row, Screen, showMonth, useApp } from '../ui.tsx';
 import { CardRow } from './Cards.tsx';
 import { describeReminder } from './Reminders.tsx';
 import { showTime } from './Settings.tsx';
@@ -66,6 +66,7 @@ export function Home() {
               {hasOverdue && <p>Were some paid without the app? <a href="#/catch-up">Catch up</a></p>}
             </section>
           )}
+          {state.followUps.length > 0 && <div className="rows"><Row href="/reminders" icon="list" title={count(state.followUps.length, 'thing') + ' to look into'} detail={state.followUps[0]!.note} goes /></div>}
           {coming.length > 0 && (
             <section>
               <h2>Due in the next 30 days ({coming.length})</h2>

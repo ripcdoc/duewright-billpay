@@ -198,6 +198,12 @@ details[open] > summary::before { transform: rotate(135deg); }
 /* White all round, so a camera can find it. */
 .qr { display: block; width: 100%; max-width: 15rem; height: auto; border-radius: var(--round-s); }
 .code { font-family: ui-monospace, monospace; font-size: var(--strong); letter-spacing: .05em; overflow-wrap: anywhere; }
+table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
+caption { padding: var(--s2) 0; text-align: left; color: var(--soft); }
+th, td { padding: var(--s2) 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
+th:first-child { text-align: left; }
+thead th, tfoot th, tfoot td { font-weight: 700; }
+tfoot th, tfoot td { border-bottom: 0; }
 .logo { display: block; width: 100%; height: auto; }
 .welcome img, .empty img { display: block; width: 10rem; height: auto; margin: 0 auto var(--s4); }
 .empty { padding: var(--s4) 0; text-align: center; }

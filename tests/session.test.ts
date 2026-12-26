@@ -96,6 +96,18 @@ describe('a bill session', () => {
     const undone = await s.ok('POST', '/api/session/undo', { key });
     for (const part of ['bills', 'funds', 'accounts', 'cards', 'session', 'unclearedCents'] as const) expect(undone[part], part).toEqual(start[part]);
   });
+  it('suggests the whole statement, lowers it by what is paid, and puts it back with an undo', async () => {
+    const green = { name: 'Green', lastFour: null, website: null, phone: null, balanceCents: 20_000, minimumCents: 1_000, aprBasisPoints: 900, dueDay: null, limitCents: 50_000 };
+    const id = (await s.ok('POST', '/api/cards', green)).cards.find((c) => c.name === 'Green')!.id;
+    await ready();
+    await s.ok('PUT', '/api/session/step', { step: 'plan', card: { id, balanceCents: 20_000, minimumCents: 1_000, statementCents: 6_000 } });
+    const start = await s.ok('POST', '/api/session/plan', agree());
+    expect(item(start, 'Green').suggestedCents).toBe(6_000);
+    const key = `card:${id}`;
+    const paid = await s.ok('POST', '/api/pay', payFor(key, 4_000));
+    expect(paid.cards.find((c) => c.id === id)).toMatchObject({ balanceCents: 16_000, statementCents: 2_000, limitCents: 50_000 });
+    expect((await s.ok('POST', '/api/session/undo', { key })).cards).toEqual(start.cards);
+  });
   it('keeps the reason for an unusual amount with the payment, in the history and in the report', async () => {
     await ready();
     const start = await s.ok('POST', '/api/session/plan', agree());
