@@ -2,7 +2,7 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Unreleased
+## 0.16.0
 
 - **A stranger's wrong passwords no longer lock you out.** Wrong tries count for the place they come from. A phone or computer you have signed in on before has its own tries. Your first sign-in after this update sets that up.
 - **Failed sign-ins are shown in the History,** with how many and where the last one came from. If you see many that were not you, change your password and turn on two-factor sign-in.
