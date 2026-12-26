@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { readSheet } from '../../import/sheet.ts';
+import { COLUMNS, readSheet, unusedColumns } from '../../import/sheet.ts';
 import type { SheetBill, SheetRow } from '../../import/sheet.ts';
 import { dayOf, formatMoney } from '../../money/index.ts';
 import type { BillInput } from '../../server/store.ts';
@@ -8,6 +8,8 @@ import { Check, count, Notice, Problem, Screen, Select, showDate, useApp, useSav
 
 const often = (n: number | null) => (n === null ? 'one time' : n === 1 ? 'every month' : n === 12 ? 'once a year' : `every ${n} months`);
 const IMPORTANCE = { survival: 'must be paid first', required: 'required', flexible: 'flexible' };
+
+const columns = Object.values(COLUMNS);
 
 /** Spreadsheets on Windows may not save as UTF-8, which would spoil accented letters. */
 async function textOf(file: File): Promise<string> {
@@ -24,6 +26,7 @@ export function ImportSheet() {
   const { busy, error, setError, save } = useSave();
   const back = backTo('/settings');
   const [rows, setRows] = useState<SheetRow[] | null>(null);
+  const [unused, setUnused] = useState<string[]>([]);
   const [off, setOff] = useState<number[]>([]);
   const holders = state.accounts.filter((a) => a.type !== 'checking');
   const [heldIn, setHeldIn] = useState((holders.find((a) => a.type === 'savings') ?? holders[0])?.id ?? '');
@@ -40,9 +43,18 @@ export function ImportSheet() {
       <Screen title="Add bills from a spreadsheet" back={back}>
         <ol>
           <li><a href="/duewright-bills-template.csv" download>Download the template</a> and open it in Excel, Google Sheets or LibreOffice.</li>
-          <li>Put one bill on each row. Only the name, amount and next due date are needed.</li>
+          <li>Put one bill on each row, under the column titles.</li>
           <li>Save it as a CSV file, then choose it here.</li>
         </ol>
+        <section className="card">
+          <h2>The first row must have these titles</h2>
+          <ul>{columns.filter((c) => c.needed).map((c) => <li key={c.titles[0]}><strong>{c.titles[0]}</strong>. {c.holds}.</li>)}</ul>
+          <details>
+            <summary>Titles you can add</summary>
+            <ul>{columns.filter((c) => !c.needed).map((c) => <li key={c.titles[0]}><strong>{c.titles[0]}</strong>. {c.holds}.</li>)}</ul>
+            <p className="hint">The order does not matter. Other columns are left out.</p>
+          </details>
+        </section>
         <p>Nothing is saved until you have checked it on the next screen. You can do this more than once. Bills you already have are left alone.</p>
         <div className="field">
           <label>Your CSV file
@@ -51,7 +63,9 @@ export function ImportSheet() {
               if (!file) return;
               setError(null);
               try {
-                setRows(readSheet(await textOf(file)));
+                const text = await textOf(file);
+                setRows(readSheet(text));
+                setUnused(unusedColumns(text));
                 setOff([]);
                 window.scrollTo(0, 0);
               } catch (problem) {
@@ -83,6 +97,7 @@ export function ImportSheet() {
           <ul>{bad.map((r) => <li key={r.line}>Line {r.line}{r.name && `, ${r.name}`}: {r.problems.join(' ')}</li>)}</ul>
         </div>
       )}
+      {unused.length > 0 && <Notice><strong>Not used from your file:</strong> {unused.join(', ')}. Duewright does not know {unused.length > 1 ? 'these column titles' : 'this column title'}.</Notice>}
       {already > 0 && <Notice>{count(already, 'bill')} in the file {already > 1 ? 'are' : 'is'} already here and will not be added again.</Notice>}
       {fresh.length === 0 && <p>There is nothing new to add.</p>}
       {fresh.map((r) => (

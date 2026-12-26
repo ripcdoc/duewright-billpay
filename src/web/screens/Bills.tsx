@@ -8,6 +8,7 @@ import { backTo, takeDraft } from '../nav.ts';
 import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, partPaid, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { PayCard } from './Cards.tsx';
 import { PriceRise } from './Regular.tsx';
+import { NotesRow } from './Notes.tsx';
 import { MOVE_FIRST, MoveQuestion } from './Savings.tsx';
 
 const FREQUENCIES: Array<[string, string]> = [
@@ -164,6 +165,7 @@ export function BillForm({ id }: { id: string | null }) {
         </Notice>
       )}
       {old && <PriceRise bill={old} />}
+      {old && <NotesRow kind="bill" id={old.id} />}
       <Form onSubmit={submit} busy={busy} error={error} action={old ? 'Save changes' : 'Save this bill'}>
         <Field label="Who is it from?" value={f.name} onValue={set('name')} />
         <Select label="How often does it come?" value={f.often} onValue={set('often')} options={FREQUENCIES} />
@@ -202,7 +204,7 @@ export function BillForm({ id }: { id: string | null }) {
           <Select label="If it is not paid, what could happen?" value={f.consequence} onValue={set('consequence')} options={[
             ['', 'Nothing serious'], ['shutoff', 'A utility could be shut off'], ['taxClaim', 'A tax claim on the home']]} />
           <Field label="Category" value={f.category} onValue={set('category')} />
-          <TextArea label="Notes" value={f.notes} onValue={set('notes')} />
+          <TextArea label="Notes" hint="For what is always true of this bill. For calls and changes, add a dated note." value={f.notes} onValue={set('notes')} />
         </details>
       </Form>
       {old && old.balanceCents !== null && (

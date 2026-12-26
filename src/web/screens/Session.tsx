@@ -11,6 +11,7 @@ import { asText, Check, Field, Form, MoneyField, Notice, period, Problem, Row, S
 import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
 import { changesFrom, LivingNote, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
+import { refilled, RefillNote } from './Refill.tsx';
 import { PlannedAmounts } from './Regular.tsx';
 import { FollowUps } from './Reminders.tsx';
 import { BalanceEditor } from './Savings.tsx';
@@ -215,7 +216,7 @@ function PlanStep({ session }: { session: SessionState }) {
   const chosen = state.monthPlans.find((m) => m.month === session.month);
   const planById = (id: string | undefined) => state.plans.find((p) => p.id === id) ?? state.plans.find((p) => p.id === 'normal') ?? state.plans[0]!;
   const [planId, setPlanId] = useState(planById(chosen?.planId).id);
-  const [texts, setTexts] = useState(() => toTexts(effectivePlan(share(planById(chosen?.planId).settings), chosen?.overrides)));
+  const [texts, setTexts] = useState(() => toTexts(effectivePlan(refilled(state, share(planById(chosen?.planId).settings)), chosen?.overrides)));
   const [startsAtZero] = useState(() => parseMoney(texts.living) === 0);
   const [less, setLess] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState(false);
@@ -250,7 +251,7 @@ function PlanStep({ session }: { session: SessionState }) {
     <>
       <h1>Choose this {word}'s plan</h1>
       <p>Checking {formatMoney(session.checkingCents ?? 0)}{session.addedCents > 0 && ` + ${formatMoney(session.addedCents)} emergency money`}{state.unclearedCents > 0 && ` − ${formatMoney(state.unclearedCents)} not cleared yet`}</p>
-      <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(share(planById(id).settings))); change(); }} />
+      <Select label="Which plan?" value={planId} options={state.plans.map((p) => [p.id, p.name])} onValue={(id) => { setPlanId(id); setTexts(toTexts(refilled(state, share(planById(id).settings)))); change(); }} />
       <LivingNote settings={settings}>Enter an amount below, or <a href={`#/plans/${plan.id}`}>set it for every month</a>.</LivingNote>
       {session.livingSpentCents > 0 && <Notice>{formatMoney(session.livingSpentCents)} of living money is already spent, so this plan keeps back that much less.</Notice>}
       <details open={startsAtZero}>
@@ -278,9 +279,7 @@ function PlanStep({ session }: { session: SessionState }) {
           ))}
         </details>
       )}
-      {state.emergencyUsedCents > 0 && settings?.emergencyCents === 0 && (
-        <Notice><strong>{formatMoney(state.emergencyUsedCents)} of emergency money was used and not put back.</strong> This plan adds nothing to the emergency fund. You can add an amount under "Change amounts for this {word} only".</Notice>
-      )}
+      <RefillNote settings={settings} />
       {result && <PlannedAmounts billIds={result.lines.flatMap((l) => (l.kind === 'bill' && l.refId ? [l.refId] : []))} />}
       <LimitNote cards={cards} />
       {result && <MonthSummary month={session.month} plan={plan} result={result} />}

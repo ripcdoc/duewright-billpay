@@ -8,7 +8,7 @@ type Place = { href: string; title: string; icon: IconName; detail?: string; are
 const MAIN: Place[] = [
   { href: '/', title: 'Home', icon: 'home', areas: ['', 'session', 'done', 'one-off', 'setup', 'catch-up'] },
   { href: '/bills', title: 'Bills', icon: 'bills', areas: ['bills', 'not-paying', 'debt-item'] },
-  { href: '/savings', title: 'Savings', icon: 'savings', areas: ['savings', 'accounts', 'funds', 'move'] },
+  { href: '/savings', title: 'Savings', icon: 'savings', areas: ['savings', 'accounts', 'funds', 'move', 'refill', 'transfers'] },
   { href: '/cards', title: 'Cards', icon: 'cards', areas: ['cards', 'payoff'] },
 ];
 const MORE: Place[] = [
@@ -24,7 +24,7 @@ const MORE: Place[] = [
 
 const isAt = (place: Place, path: string) => {
   const [, area = '', kind] = path.split('/');
-  return place.areas.includes(area === 'pay' ? (kind === 'card' ? 'cards' : 'bills') : area);
+  return place.areas.includes(area === 'pay' || area === 'notes' ? (kind === 'card' ? 'cards' : 'bills') : area);
 };
 // Choosing a place in the menu leaves setup or the session, so forms opened from there no longer lead back to it.
 const leave = () => comeBackTo(null);

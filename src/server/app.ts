@@ -28,7 +28,7 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
+  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -365,6 +365,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
         // Every label keeps its amount. Only where it is held changes.
         if (held.length) db.prepare('UPDATE funds SET account_id = ? WHERE account_id = ?').run(target.id, old.id);
         db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(newBalanceCents, todayFor(db), target.id);
+        if (old.balanceCents > 0) recordTransfer(db, p, { from: old.id, to: target.id, cents: old.balanceCents, reason: `Closed ${old.name}` });
         audit(db, p, 'balance', `Entered ${formatMoney(newBalanceCents)} as the balance of "${target.name}", which was ${formatMoney(target.balanceCents)}`);
       }
       db.prepare('UPDATE accounts SET closed_on = ?, balance_cents = 0, balance_on = NULL WHERE id = ?').run(todayFor(db), old.id);
@@ -466,7 +467,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       db.prepare('UPDATE bills SET end_date = ? WHERE id = ?').run(req.body.endDate, bill.id);
       if (result.transferNeeded) {
         const accountOf = (id: string) => funds.find((f) => f.id === id)!.accountId;
-        moveBetweenAccounts(db, p, funds.find((f) => f.billId === bill.id)!.accountId, accountOf(req.body.moveSavingsTo!), result.movedCents, req.body.savingsMove);
+        moveBetweenAccounts(db, p, funds.find((f) => f.billId === bill.id)!.accountId, accountOf(req.body.moveSavingsTo!), result.movedCents, req.body.savingsMove, `Savings for ${bill.name}, which ended`);
       }
       saveFundBalances(db, funds, result.household.funds, `Retired "${bill.name}"`, p);
       audit(db, p, 'bill_retired', `Retired "${bill.name}"${result.movedCents ? ` and moved ${formatMoney(result.movedCents)} of its savings` : ''}`);
@@ -539,6 +540,40 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     if (!item) throw new UserError('That was not found', 404);
     db.prepare('UPDATE debt_items SET done = 1 WHERE id = ?').run(req.params.id);
     audit(db, p, 'debt_item', `Finished "${item.title}"`);
+  }));
+
+  // ---- Dated notes on bills and cards
+  type NoteInput = { note: string; notedOn: string };
+  const noteFields = { note: words(2000), notedOn: { type: 'string' } };
+  const checkNote = ({ note, notedOn }: NoteInput) => {
+    orUserError(() => assertDate(notedOn));
+    if (notedOn > todayFor(db)) throw new UserError('The date of a note cannot be in the future. For something still to come, use Things to look into.');
+    return note.trim();
+  };
+  const findNote = (id: string) => {
+    const n = db.prepare('SELECT n.note, n.noted_on AS notedOn, coalesce(b.name, c.name) AS name FROM bill_notes n LEFT JOIN bills b ON b.id = n.bill_id LEFT JOIN cards c ON c.id = n.card_id WHERE n.id = ?')
+      .get(id) as (NoteInput & { name: string }) | undefined;
+    if (!n) throw new UserError('That note was not found. It may have been removed already.', 404);
+    return n;
+  };
+  app.post<{ Body: NoteInput & { key: string } }>('/api/bill-notes', body({ key: { type: 'string', pattern: '^(bill|card):[\\w-]+$' }, ...noteFields }), (req) => change(req, (p) => {
+    const note = checkNote(req.body);
+    const [kind, id] = [req.body.key.slice(0, 4), req.body.key.slice(5)];
+    const item = kind === 'bill' ? need(readBills(db), id, 'bill') : need(readCards(db), id, 'card');
+    db.prepare(`INSERT INTO bill_notes (id, ${kind}_id, note, noted_on, noted_by) VALUES (?, ?, ?, ?, ?)`).run(randomUUID(), id, note, req.body.notedOn, p.id);
+    audit(db, p, 'note', `Added a note to "${item.name}"`);
+  }));
+  // The old words go to the History, so nothing that was written down is lost.
+  app.put<{ Params: { id: string }; Body: NoteInput }>('/api/bill-notes/:id', body(noteFields), (req) => change(req, (p) => {
+    const old = findNote(req.params.id);
+    const note = checkNote(req.body);
+    db.prepare('UPDATE bill_notes SET note = ?, noted_on = ? WHERE id = ?').run(note, req.body.notedOn, req.params.id);
+    audit(db, p, 'note', `Corrected a note on "${old.name}". On ${old.notedOn} it said: ${old.note}`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/bill-notes/:id/remove', (req) => change(req, (p) => {
+    const old = findNote(req.params.id);
+    db.prepare('DELETE FROM bill_notes WHERE id = ?').run(req.params.id);
+    audit(db, p, 'note', `Removed a note on "${old.name}". On ${old.notedOn} it said: ${old.note}`);
   }));
 
   // ---- The monthly session, one-offs and payments
@@ -765,8 +800,11 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     if (a.balanceCents < cents) throw new UserError(`"${a.label}" only has ${formatMoney(a.balanceCents)}`);
     const after = funds.map((f) => ({ ...f, balanceCents: f.balanceCents + (f.id === b.id ? cents : f.id === a.id ? -cents : 0) }));
     moveFundMoney(db, funds, after, `Moved from "${a.label}" to "${b.label}"`, p);
+    if (a.accountId !== b.accountId) recordTransfer(db, p, { from: a.accountId, to: b.accountId, cents, reason: `${a.label} to ${b.label}` });
     audit(db, p, 'savings_moved', `Moved ${formatMoney(cents)} from "${a.label}" to "${b.label}"`);
   }));
+  app.get('/api/transfers', () => readTransfers(db));
+  app.put<{ Body: { monthlyCents: number } }>('/api/emergency-refill', body({ monthlyCents: money }), (req) => change(req, (p) => chooseRefill(db, p, req.body.monthlyCents)));
   app.put<{ Params: { id: string }; Body: { realCents: number; changes: Record<string, number> } }>('/api/accounts/:id/balance',
     body({ realCents: { type: 'integer' }, changes: { type: 'object', additionalProperties: { type: 'integer' } } }), (req) => change(req, (p) => {
       const account = need(readAccounts(db), req.params.id, 'account');

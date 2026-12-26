@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, describe, it } from 'vitest';
-import { readCsv, readSheet } from '../src/import/sheet.ts';
+import { readCsv, readSheet, unusedColumns } from '../src/import/sheet.ts';
 import { billInput, testServer } from './server.ts';
 
 const HEAD = 'Name,Amount,Next due date,How often,Importance,Save ahead,Autopay,Website,Phone,Notes';
@@ -34,6 +34,16 @@ describe('reading a spreadsheet', () => {
     expect(() => readSheet('PK\u0003\u0004')).toThrow('CSV');
     expect(() => readSheet('Name,Amount\nx,1')).toThrow('Next due date');
     expect(() => readSheet('')).toThrow('Name, Amount, Next due date');
+  });
+  it('names each missing column, what else it can be called, and what the file has', () => {
+    expect(() => readSheet('Bill,Cost,When,Paid by\nx,1,2030-01-05,me')).toThrow('This column is missing: "Next due date". Add it to the first row of the spreadsheet. '
+      + 'For "Next due date" you can also write Due date, Next due or Due. The first row of your file says: Bill, Cost, When, Paid by.');
+    expect(() => readSheet('What,Due\nx,1')).toThrow('These columns are missing: "Name" and "Amount".');
+  });
+  it('says which columns it does not use, and forgives colons and extra spaces', () => {
+    const text = 'Name:, AMOUNT * ,Next  due date,Color,Paid by\nSample,1,2030-01-05,red,me';
+    expect(readSheet(text)[0]!.bill).toMatchObject({ name: 'Sample', expectedCents: 100 });
+    expect(unusedColumns(text)).toEqual(['Color', 'Paid by']);
   });
   it('ships a template it can read, with only examples in it', () => {
     const template = readFileSync('public/duewright-bills-template.csv', 'utf8');

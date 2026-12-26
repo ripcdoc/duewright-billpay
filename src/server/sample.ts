@@ -8,7 +8,7 @@ import type { BillInput } from './store.ts';
 
 /** Every table with household records. People, settings and sign-ins are not touched. Children come before parents. */
 const HOUSEHOLD_TABLES = [
-  'pushes_sent', 'snoozes', 'account_events', 'tasks', 'fund_movements', 'skips', 'payments', 'sessions', 'month_plans', 'funds', 'debt_items', 'not_paying',
+  'pushes_sent', 'snoozes', 'account_events', 'tasks', 'fund_movements', 'transfers', 'bill_notes', 'skips', 'payments', 'sessions', 'month_plans', 'funds', 'debt_items', 'not_paying',
   'bills', 'cards', 'accounts',
 ];
 const isEmpty = (db: Db) => ['bills', 'cards', 'accounts', 'sessions'].every((t) => !db.prepare(`SELECT 1 FROM ${t}`).get());
@@ -59,5 +59,5 @@ export function removeSampleData(db: Db): void {
   for (const table of HOUSEHOLD_TABLES) db.prepare(`DELETE FROM ${table}`).run();
   db.prepare("DELETE FROM plans WHERE id NOT IN ('normal', 'december', 'tight')").run();
   db.prepare('UPDATE plans SET living_cents = 0, holiday_cents = 0, unexpected_cents = 0, emergency_cents = 0, extra_card_cents = 0').run();
-  db.prepare("DELETE FROM settings WHERE key IN ('sampleData', 'cardOrder', 'cardDebtStart')").run();
+  db.prepare("DELETE FROM settings WHERE key IN ('sampleData', 'cardOrder', 'cardDebtStart', 'emergencyRefill')").run();
 }

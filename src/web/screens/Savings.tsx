@@ -3,7 +3,8 @@ import { contributionFor, formatMoney, heldFor, parseMoney, reconcile } from '..
 import type { FundKind } from '../../money/index.ts';
 import type { Account, AccountType, SavingsMove } from '../../server/store.ts';
 import { backTo, go } from '../nav.ts';
-import { asText, Check, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { RefillRow } from './Refill.tsx';
+import { asText, Check, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Row, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 const TYPES: Record<AccountType, string> = { savings: 'Big-bill savings', vault: 'Vault or other savings', checking: 'Checking' };
 
@@ -61,6 +62,8 @@ export function Savings() {
         {accounts.length > 0 && <div className="stack">{accounts.slice(0, half).map((a) => <AccountCard key={a.id} account={a} />)}</div>}
         <div className="stack">
           {accounts.slice(half).map((a) => <AccountCard key={a.id} account={a} />)}
+          <RefillRow always />
+          {accounts.length > 1 && <div className="rows"><Row href="/transfers" icon="list" title="Transfer history" detail="Money moved between accounts, to compare with your bank" goes /></div>}
           <div className="buttons">
             <a className="button" href="#/accounts/new">Add an account</a>
             {state.accounts.some((a) => a.type !== 'checking') && state.funds.filter((f) => f.kind !== 'bill').length < 3 && (
