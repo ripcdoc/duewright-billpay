@@ -529,9 +529,19 @@ it('points out a price increase, compares months, prints the page for someone el
   await open('/');
   await page.reload();
   await follow(/^Sample music has gone up/);
-  await heading('Subscriptions and regular bills');
+  await heading('Sample music');
   await page.getByText('from $10.00 to $12.00 since').waitFor();
-  await page.getByText('$144.00 a year').waitFor();
+  await open('/subscriptions');
+  await heading('Subscriptions');
+  // Nothing is a subscription until someone says so.
+  expect(await page.getByText('for a year').count()).toBe(0);
+  await fits();
+  await page.getByLabel('Sample music').check();
+  await press('Save');
+  await page.getByText('All of them, for a year').waitFor();
+  expect(await page.locator('.row.total .amount').innerText()).toBe('$144.00');
+  expect(await page.getByRole('link', { name: /Sample power/ }).count()).toBe(0);
+  await page.getByText('from $10.00 to $12.00 since').waitFor();
   await fits();
   await open('/compare');
   await heading('Owed on cards');

@@ -2,6 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.14.1
+
+The database is upgraded the first time this version starts. The app copies it first. To go back to 0.14.0, restore that copy or a snapshot.
+
+- **Subscriptions** lists only the bills you mark as subscriptions, not every regular bill. Tick them on that page, or on the bill itself.
+- A bill that has gone up is shown under Bills, and the note on the home screen leads there.
+
 ## 0.14.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to 0.13.0, restore that copy or a snapshot.

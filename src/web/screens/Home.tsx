@@ -67,7 +67,7 @@ export function Home() {
               {hasOverdue && <p>Were some paid without the app? <a href="#/catch-up">Catch up</a></p>}
             </section>
           )}
-          {risen.length > 0 && <div className="rows"><Row href="/subscriptions" icon="warning" title={risen.length === 1 ? `${risen[0]!.name} has gone up` : `${risen.length} bills have gone up`} detail="See by how much" goes /></div>}
+          {risen.length > 0 && <div className="rows"><Row href={risen.length === 1 ? `/bills/${risen[0]!.id}` : '/bills'} icon="warning" title={risen.length === 1 ? `${risen[0]!.name} has gone up` : `${risen.length} bills have gone up`} detail="See by how much" goes /></div>}
           {state.followUps.length > 0 && <div className="rows"><Row href="/reminders" icon="list" title={count(state.followUps.length, 'thing') + ' to look into'} detail={state.followUps[0]!.note} goes /></div>}
           {coming.length > 0 && (
             <section>

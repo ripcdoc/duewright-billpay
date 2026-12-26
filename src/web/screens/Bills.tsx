@@ -44,6 +44,7 @@ export function Bills() {
         ...current.map((b) => [b.name, often(b), b.expectedCents / 100, b.nextDue, b.balanceCents === null ? null : b.balanceCents / 100, b.priority, b.autopay ? 'yes' : 'no',
           (state.funds.find((f) => f.billId === b.id)?.balanceCents ?? 0) / 100, b.website, b.phone, b.notes]),
       ])}>Save as a spreadsheet</button>}
+      {current.map((b) => <PriceRise key={b.id} bill={b} />)}
       {state.bills.length === 0 && <EmptyState>No bills here yet. Start with the ones that keep the lights on.</EmptyState>}
       <div className="page-grid">
         <div className="stack">
@@ -101,7 +102,7 @@ export function BillForm({ id }: { id: string | null }) {
   const known = old?.everyMonths != null && FREQUENCIES.some(([v]) => v === String(old.everyMonths));
   const [f, setF] = useState(() => ({
     name: old?.name ?? draft?.name ?? '', category: old?.category ?? '', website: old?.website ?? '', phone: old?.phone ?? '', notes: old?.notes ?? '',
-    autopay: old?.autopay ?? false, priority: old?.priority ?? 'required',
+    autopay: old?.autopay ?? false, subscription: old?.subscription ?? false, priority: old?.priority ?? 'required',
     often: !old ? '1' : old.everyMonths === null ? (old.balanceCents !== null && !old.nextDue ? 'debt' : 'once') : known ? String(old.everyMonths) : 'custom',
     every: String(old?.everyMonths ?? 4), nextDue: old?.nextDue ?? '', dueDay: old?.dueDay ?? 0,
     expected: asText(old?.expectedCents ?? draft?.cents ?? null), estimate: old?.amountIsEstimate ?? true, balance: asText(old?.balanceCents ?? null),
@@ -114,6 +115,7 @@ export function BillForm({ id }: { id: string | null }) {
 
   const isDebt = f.often === 'debt';
   const canSave = !['1', 'debt'].includes(f.often);
+  const repeats = !['once', 'debt'].includes(f.often);
   const leadText = f.leadDays ?? state.settings.leadDays[f.often === '1' ? 'monthly' : 'other'].join(', ');
   const lastDay = f.nextDue ? daysInMonth(Number(f.nextDue.slice(0, 4)), Number(f.nextDue.slice(5, 7))) : 31;
   const isMonthEnd = f.nextDue !== '' && dayOf(f.nextDue) === lastDay && lastDay < 31 && !['once', 'debt'].includes(f.often);
@@ -139,7 +141,7 @@ export function BillForm({ id }: { id: string | null }) {
       phone: f.phone.trim() || null, notes: f.notes.trim() || null, autopay: f.autopay, priority: f.priority, everyMonths,
       nextDue: isDebt ? null : f.nextDue, dueDay, expectedCents, amountIsEstimate: f.estimate, balanceCents,
       paidFrom: f.paidFrom, saveAhead, heldIn: saveAhead ? f.heldIn || null : null, leadDays: [...new Set(leadDays)],
-      consequence: (f.consequence || null) as Consequence | null,
+      consequence: (f.consequence || null) as Consequence | null, subscription: repeats && f.subscription,
     };
     void save(id ? 'PUT' : 'POST', id ? `/api/bills/${id}` : '/api/bills', input, backTo('/bills'));
   }
@@ -174,6 +176,7 @@ export function BillForm({ id }: { id: string | null }) {
           </>}
         <Select label="How important is it?" hint="Heat, water and power should be paid first." value={f.priority} onValue={(v) => set('priority')(v as typeof f.priority)} options={[
           ['survival', 'Must be paid first'], ['required', 'Required'], ['flexible', 'Flexible']]} />
+        {repeats && <Check label="This is a subscription" hint="Like streaming, an app or a club. More, Subscriptions adds up what these cost." checked={f.subscription} onValue={set('subscription')} />}
         {canSave && (holders.length > 0
           ? <>
             <Check label="Save for it a little each month" checked={f.saveAhead} onValue={set('saveAhead')} />

@@ -315,4 +315,11 @@ CREATE TABLE follow_ups (
 ALTER TABLE bills ADD COLUMN price_seen_cents INTEGER;
 `,
   },
+  {
+    version: 9,
+    name: 'which bills are subscriptions',
+    sql: `
+ALTER TABLE bills ADD COLUMN is_subscription INTEGER NOT NULL DEFAULT 0 CHECK (is_subscription IN (0, 1));
+`,
+  },
 ];

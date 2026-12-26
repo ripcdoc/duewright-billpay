@@ -68,8 +68,8 @@ const billBody = body({
   everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }), nextDue: orNull({ type: 'string' }), dueDay, expectedCents: money,
   amountIsEstimate: flag, balanceCents: orNull(money), paidFrom: oneOf('checking', 'savings', 'other'), saveAhead: flag, heldIn: orNull(words()),
   leadDays: { type: 'array', maxItems: 10, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 365 } },
-  consequence: orNull(oneOf('shutoff', 'taxClaim')),
-});
+  consequence: orNull(oneOf('shutoff', 'taxClaim')), subscription: flag,
+}, ['subscription']);
 const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag });
 const cardBody = body({
   name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
@@ -530,6 +530,13 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     if (!rise) return;
     db.prepare('UPDATE bills SET price_seen_cents = ? WHERE id = ?').run(rise.toCents, bill.id);
     audit(db, p, 'bill', `Saw that ${bill.name} went from ${formatMoney(rise.fromCents)} to ${formatMoney(rise.toCents)}`);
+  }));
+  app.put<{ Body: { billIds: string[] } }>('/api/subscriptions', body({ billIds: { type: 'array', maxItems: 1000, items: words() } }), (req) => change(req, (p) => {
+    const bills = readBills(db);
+    const chosen = new Set(req.body.billIds.map((id) => need(bills, id, 'bill').id));
+    const changed = bills.filter((b) => b.endDate === null && b.everyMonths !== null && b.subscription !== chosen.has(b.id));
+    for (const b of changed) db.prepare('UPDATE bills SET is_subscription = ? WHERE id = ?').run(Number(chosen.has(b.id)), b.id);
+    if (changed.length) audit(db, p, 'bill_edited', `Changed what counts as a subscription: ${changed.map((b) => `${b.name} ${chosen.has(b.id) ? 'yes' : 'no'}`).join(', ')}`);
   }));
   app.put<{ Body: { note: string | null } }>('/api/handover-note', body({ note: orNull(words(5000)) }), (req) => change(req, (p) => {
     if (req.body.note) setSetting(db, 'handoverNote', req.body.note.trim());

@@ -64,7 +64,7 @@ It saves after every step. Close it whenever you like, and choose **Carry on wit
 | You need to know if something was paid | **More, Payments**, then type a name or amount |
 | You want the year's totals, for taxes or records | **More, Payments**, then the year report |
 | You want to see if a bill has gone up | Open the bill, then **What was paid each month** |
-| You wonder which subscriptions are worth keeping | **More, Subscriptions** |
+| You wonder which subscriptions are worth keeping | **More, Subscriptions**. The first time, tick which bills are subscriptions. |
 | You want to see if you are spending less or owing less | **More, Payments, Compare months** |
 | A letter arrives and nobody is sure about it | **More, Reminders and yearly jobs**, then **Things to look into** |
 | Someone else may have to take over the bills one day | **More, If something happens to me**. Add a note, print it, and keep it with your important papers. |
