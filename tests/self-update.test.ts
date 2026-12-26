@@ -132,6 +132,19 @@ describe('the update script', () => {
     expect(request('1.1.0\n').status).toBe(1);
     expect([version(), existsSync(at('running')), readFileSync(at('duewright-data', 'duewright.db'), 'utf8')]).toEqual(['1.0.0', true, 'records']);
   });
+  it('does not start an empty Duewright when the data cannot be put back', () => {
+    release({ broken: true });
+    stub('cp', `case "$*" in *old-data/duewright.db*) echo half > "\${@: -1}/duewright.db"; exit 1 ;; esac; exec /bin/cp "$@"`);
+    const { status, stdout } = request('1.1.0\n');
+    expect(status).toBe(1);
+    expect(stdout).toContain('could not be put back');
+    expect(stdout).not.toContain('running again');
+    expect([version(), existsSync(at('running')), result().state]).toEqual(['1.0.0', false, 'failed']);
+    // Something is there, so a restart of the server cannot begin with an empty one either. The records are safe.
+    expect(readFileSync(at('duewright-data', 'duewright.db'), 'utf8')).toContain('upgraded');
+    const kept = at('duewright-updates', readdirSync(at('duewright-updates')).find((f) => f.endsWith('-to-1.1.0'))!);
+    expect(readFileSync(join(kept, 'old-data', 'duewright.db'), 'utf8')).toBe('records');
+  });
   it('refuses anything that is not a newer version number', () => {
     for (const text of ['1.0.0', '0.9.0', '$(touch hacked)', '1.1.0;touch hacked', '../../x', '']) expect(request(text).status, text).toBe(1);
     expect(existsSync(at('hacked'))).toBe(false);

@@ -10,7 +10,7 @@ import {
   retireBill, setNotPaying, sum, taskDone,
 } from '../money/index.ts';
 import type { CardOrder, NotPaying, PlanSettings, SeveralPaydays } from '../money/index.ts';
-import { confirmPassword, endLogin, hashPassword, personFor, signIn, startLogin } from './auth.ts';
+import { confirmPassword, deviceOwner, endLogin, hashPassword, newDevice, personFor, signIn, startLogin } from './auth.ts';
 import type { Person } from './auth.ts';
 import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
 import type { Export } from './backup.ts';
@@ -45,6 +45,8 @@ export type AppOptions = {
 };
 
 const COOKIE = 'duewright';
+const DEVICE_COOKIE = 'duewright-device';
+const DEVICE_SECONDS = 400 * 86_400;
 const BIG_FILE = 25 * 1024 * 1024;
 /** Open screens report in every 45 seconds, so two missed reports mean it was closed. */
 const STILL_OPEN_MS = 100_000;
@@ -97,6 +99,10 @@ const SECURITY_HEADERS = {
 
 const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password', '/api/two-step/on', '/api/two-step/off']);
 const PASSWORD_CHECKS_A_MINUTE = 20;
+/** From everyone together who has not signed in on that device before. */
+const PASSWORD_CHECKS_FROM_STRANGERS = 60;
+/** Addresses that a web server on the same machine or network connects from. */
+const NEARBY = /^(::1$|f[cd]|(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.))/;
 
 export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const app = Fastify({ ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
@@ -106,25 +112,36 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       version: options.version, lastBackup: last, backupLate: isBackupLate(last), update: options.update?.() ?? null, selfUpdate: options.selfUpdate?.status() ?? null, practice: options.practice ?? false,
     });
   };
-  const tokenOf = (req: FastifyRequest) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
+  const cookieOf = (req: FastifyRequest, name: string) => new RegExp(`(?:^|; )${name}=([\\w.-]+)`).exec(req.headers.cookie ?? '')?.[1];
+  const tokenOf = (req: FastifyRequest) => cookieOf(req, COOKIE);
+  /** The last address is the one our own web server added. Any before it could be made up by the sender. */
+  const addressOf = (req: FastifyRequest) => {
+    const peer = req.socket.remoteAddress ?? 'unknown';
+    const last = NEARBY.test(peer) ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() : '';
+    return /^[\da-fA-F:.]{2,45}$/.test(last) ? last : peer;
+  };
   const who = new WeakMap<FastifyRequest, Person>();
   const me = (req: FastifyRequest) => who.get(req)!;
 
-  function setCookie(req: FastifyRequest, reply: FastifyReply, value: string, maxAge: number) {
+  function setCookie(req: FastifyRequest, reply: FastifyReply, value: string, maxAge: number, name = COOKIE) {
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
-    reply.header('set-cookie', `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
+    reply.header('set-cookie', `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
   }
 
   /**
-   * Checking or storing a password is slow on purpose, so only so many a minute are allowed, whoever asks and whatever name they give.
-   * It counts for the whole server: behind Tailscale every request comes from the same address.
+   * Checking or storing a password is slow on purpose, so only so many a minute are allowed, whatever name is given.
+   * Strangers share a limit too. People who are signed in, or were before on this device, have their own, so strangers cannot use it up.
    */
-  let passwordChecks: number[] = [];
-  const limitPasswordChecks = () => {
+  let passwordChecks: Array<{ at: number; by: string; known: boolean }> = [];
+  const limitPasswordChecks = (req: FastifyRequest) => {
     const now = Date.now();
-    passwordChecks = passwordChecks.filter((at) => at > now - 60_000);
-    if (passwordChecks.length >= PASSWORD_CHECKS_A_MINUTE) throw new UserError('Too many sign-in tries at once. Wait a minute, then try again.', 429);
-    passwordChecks.push(now);
+    passwordChecks = passwordChecks.filter((c) => c.at > now - 60_000);
+    const token = tokenOf(req);
+    const owner = (token && personFor(db, token)?.id) || deviceOwner(db, cookieOf(req, DEVICE_COOKIE) ?? null);
+    const by = owner ? `person ${owner}` : addressOf(req);
+    if (passwordChecks.filter((c) => c.by === by).length >= PASSWORD_CHECKS_A_MINUTE
+      || (!owner && passwordChecks.filter((c) => !c.known).length >= PASSWORD_CHECKS_FROM_STRANGERS)) throw new UserError('Too many sign-in tries at once. Wait a minute, then try again.', 429);
+    passwordChecks.push({ at: now, by, known: owner !== null });
   };
 
   /**
@@ -140,7 +157,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     reply.header('cache-control', 'no-store');
     // Other sites cannot add this header, so they cannot make a signed-in browser change anything.
     if (req.method !== 'GET' && req.headers['x-duewright'] !== '1') throw new UserError('Request refused', 403);
-    if (PASSWORD_ROUTES.has(routeOf(req))) limitPasswordChecks();
+    if (PASSWORD_ROUTES.has(routeOf(req))) limitPasswordChecks(req);
     if (['/api/status', '/api/setup', '/api/login'].includes(routeOf(req))) return;
     const token = tokenOf(req);
     const person = token && personFor(db, token);
@@ -193,6 +210,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const logIn = (req: FastifyRequest, reply: FastifyReply, person: Person) => {
     const { token, maxAgeSeconds } = startLogin(db, person.id);
     setCookie(req, reply, token, maxAgeSeconds);
+    const device = cookieOf(req, DEVICE_COOKIE) ?? null;
+    setCookie(req, reply, deviceOwner(db, device) === person.id ? device! : newDevice(db, person.id), DEVICE_SECONDS, DEVICE_COOKIE);
     return changed(person);
   };
   /** Adds a person, or lets someone known only from old records sign in. */
@@ -215,7 +234,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     return logIn(req, reply, person);
   });
   app.post<{ Body: Named & { code?: string } }>('/api/login', body({ ...nameAndPassword.schema.body.properties, code: words(40) }, ['code']), async (req, reply) => {
-    const person = await signIn(db, req.body.name, req.body.password, req.body.code);
+    const person = await signIn(db, req.body.name, req.body.password, req.body.code, Date.now(), { address: addressOf(req), device: cookieOf(req, DEVICE_COOKIE) ?? null });
     return person ? logIn(req, reply, person) : { needsCode: true };
   });
   app.post('/api/logout', (req, reply) => {

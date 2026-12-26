@@ -1,12 +1,15 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import type { ScryptOptions } from 'node:crypto';
 import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
+import { audit, getSetting, setSetting } from './store.ts';
 import { hasTwoStep, turnOff, useCode } from './two-step.ts';
 
 const COST = { N: 32_768, r: 8, p: 1 };
 const SESSION_MS = 30 * 86_400_000;
 export const MAX_FAILURES = 5;
+/** For one name, from every place that person has not signed in from before. */
+export const MAX_FAILURES_ANYWHERE = 20;
 export const LOCK_MS = 15 * 60_000;
 export const MIN_PASSWORD = 10;
 
@@ -36,17 +39,46 @@ const decoy = hashPassword(randomBytes(16).toString('hex'));
 
 export type Person = { id: string; name: string };
 
+/** Where a sign-in comes from. `device` is what a browser that signed in before has kept. */
+export type From = { address: string; device: string | null };
+/** How many wrong tries a key may have. Every key but a plain name starts with a tab, which no typed name can. */
+type Limits = Array<[key: string, max: number]>;
+
+const deviceSign = (db: Db, text: string) => {
+  let key = getSetting(db, 'deviceKey');
+  if (!key) setSetting(db, 'deviceKey', (key = randomBytes(32).toString('base64url')));
+  return createHmac('sha256', key).update(text).digest('base64url');
+};
+/** Kept by a browser after signing in. It opens nothing: it only means that a stranger's wrong tries do not count against this browser. */
+export function newDevice(db: Db, personId: string): string {
+  const id = `${personId}.${randomBytes(12).toString('base64url')}`;
+  return `${id}.${deviceSign(db, id)}`;
+}
+/** Whose device it is, or null when it was not made here. */
+export function deviceOwner(db: Db, device: string | null): string | null {
+  const [personId, random, sign] = (device ?? '').split('.');
+  if (!personId || !random || !sign) return null;
+  const [given, right] = [Buffer.from(sign), Buffer.from(deviceSign(db, `${personId}.${random}`))];
+  return given.length === right.length && timingSafeEqual(given, right) ? personId : null;
+}
+function limitsFor(db: Db, name: string, from: From): Limits {
+  const key = name.trim().toLowerCase();
+  const person = db.prepare('SELECT id FROM people WHERE lower(name) = ?').get(key) as { id: string } | undefined;
+  if (person && deviceOwner(db, from.device) === person.id) return [[`\tdevice ${from.device}`, MAX_FAILURES]];
+  return [[`\tfrom ${from.address} ${key}`, MAX_FAILURES], [key, MAX_FAILURES_ANYWHERE]];
+}
+
 /**
  * Checks a name and password, then the second step if `secondStep` asks for one, allowing a few wrong tries before a wait.
  * Wrong tries are forgotten only once everything is right. Otherwise someone who knows the password could guess codes for ever.
  */
-async function check(db: Db, name: string, password: string, secondStep: (person: Person) => 'ok' | 'wrong' | 'missing', now: number): Promise<Person | null> {
+async function check(db: Db, name: string, password: string, secondStep: (person: Person) => 'ok' | 'wrong' | 'missing', now: number, limits: Limits): Promise<Person | null> {
   const key = name.trim().toLowerCase();
   db.prepare('DELETE FROM login_failures WHERE at <= ?').run(now - LOCK_MS);
-  const { n } = db.prepare('SELECT count(*) AS n FROM login_failures WHERE name = ?').get(key) as { n: number };
-  if (n >= MAX_FAILURES) throw new UserError('Too many wrong tries. Wait 15 minutes, then try again.', 429);
+  const count = db.prepare('SELECT count(*) AS n FROM login_failures WHERE name = ?');
+  if (limits.some(([k, max]) => (count.get(k) as { n: number }).n >= max)) throw new UserError('Too many wrong tries. Wait 15 minutes, then try again.', 429);
   // Counted before the slow check, so parallel guesses cannot slip past the limit.
-  const { lastInsertRowid } = db.prepare('INSERT INTO login_failures (name, at) VALUES (?, ?)').run(key, now);
+  const added = limits.map(([k]) => db.prepare('INSERT INTO login_failures (name, at) VALUES (?, ?)').run(k, now).lastInsertRowid);
   const person = db.prepare('SELECT id, name, password_hash FROM people WHERE lower(name) = ?').get(key) as
     | (Person & { password_hash: string | null }) | undefined;
   const ok = await matches(password, person?.password_hash ?? (await decoy));
@@ -55,21 +87,41 @@ async function check(db: Db, name: string, password: string, secondStep: (person
   const second = secondStep(found);
   if (second === 'wrong') throw new UserError('That code is not right. Use the newest one in your authenticator app.', 401);
   if (second === 'missing') {
-    db.prepare('DELETE FROM login_failures WHERE rowid = ?').run(lastInsertRowid);
+    for (const id of added) db.prepare('DELETE FROM login_failures WHERE rowid = ?').run(id);
     return null;
   }
-  db.prepare('DELETE FROM login_failures WHERE name = ? OR rowid = ?').run(key, lastInsertRowid);
+  for (const [k] of limits) db.prepare('DELETE FROM login_failures WHERE name = ?').run(k);
   return found;
 }
 
 /** Null means the password is right, but this person's second step is still needed. */
-export const signIn = (db: Db, name: string, password: string, code: string | null = null, now = Date.now()): Promise<Person | null> =>
-  check(db, name, password, (p) => (!hasTwoStep(db, p.id) ? 'ok' : code === null ? 'missing' : useCode(db, p.id, code, now) ? 'ok' : 'wrong'), now);
+export async function signIn(db: Db, name: string, password: string, code: string | null = null, now = Date.now(), from: From = { address: 'unknown', device: null }): Promise<Person | null> {
+  try {
+    return await check(db, name, password, (p) => (!hasTwoStep(db, p.id) ? 'ok' : code === null ? 'missing' : useCode(db, p.id, code, now) ? 'ok' : 'wrong'), now, limitsFor(db, name, from));
+  } catch (error) {
+    if (error instanceof UserError && error.status === 401) noteFailure(db, name, from.address, now);
+    throw error;
+  }
+}
+
+const ADD_UP_MS = 3_600_000;
+/** Puts failed sign-ins in the history. Tries within an hour add up in one line, so a stranger cannot fill it. */
+function noteFailure(db: Db, name: string, address: string, now: number): void {
+  const person = db.prepare('SELECT id, name FROM people WHERE lower(name) = ? AND password_hash IS NOT NULL').get(name.trim().toLowerCase()) as Person | undefined;
+  // What was typed is left out when nobody has that name: it could be a password.
+  const as = person ? `as ${person.name}` : 'with a name nobody here has';
+  const last = db.prepare("SELECT id, detail FROM audit_log WHERE action = 'sign_in_failed' AND at > ? AND detail LIKE ? ESCAPE '!' ORDER BY id DESC")
+    .get(new Date(now - ADD_UP_MS).toISOString(), `% failed sign-in% ${as.replace(/[!%_]/g, '!$&')}. The last came from %`) as { id: number; detail: string } | undefined;
+  const tries = last ? parseInt(last.detail, 10) + 1 : 1;
+  const detail = `${tries} failed sign-in${tries === 1 ? '' : 's'} ${as}. The last came from ${address}`;
+  if (last) db.prepare('UPDATE audit_log SET detail = ? WHERE id = ?').run(detail, last.id);
+  else audit(db, null, 'sign_in_failed', detail);
+}
 
 /** Asks someone who is already signed in for their password again, and for a code when one is given. A wrong one does not sign them out. */
 export async function confirmPassword(db: Db, person: Person, password: string, code: string | null = null, now = Date.now()): Promise<void> {
   try {
-    await check(db, person.name, password, (p) => (code === null || useCode(db, p.id, code, now) ? 'ok' : 'wrong'), now);
+    await check(db, person.name, password, (p) => (code === null || useCode(db, p.id, code, now) ? 'ok' : 'wrong'), now, [[`\tsigned in ${person.id}`, MAX_FAILURES]]);
   } catch (error) {
     if (error instanceof UserError && error.status === 401) throw new UserError(error.message.replace('That name and password do not match', 'That is not your password'));
     throw error;
@@ -103,7 +155,8 @@ export async function resetPassword(db: Db, name: string): Promise<{ person: Per
     turnOff(db, person.id);
     db.prepare('UPDATE people SET password_hash = ? WHERE id = ?').run(hash, person.id);
     db.prepare('DELETE FROM login_sessions WHERE person_id = ?').run(person.id);
-    db.prepare('DELETE FROM login_failures WHERE name = ?').run(person.name.toLowerCase());
+    // Every kind of wrong try, for everyone: whoever runs this wants people to get in again.
+    db.prepare('DELETE FROM login_failures').run();
   })();
   return { person, password, hadTwoStep };
 }

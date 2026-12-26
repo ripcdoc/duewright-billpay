@@ -17,6 +17,10 @@ These come from a code review of the whole app.
 - **Fixed:** a bill retired during a session still got its savings transfer.
 - **Fixed:** "Take this back" also undid a balance or due date that someone had corrected since.
 - **Fixed:** savings for an earlier month could not be recorded after a later month was finished.
+- **A stranger's wrong passwords no longer lock you out.** Wrong tries count for the place they come from. A phone or computer you have signed in on before has its own tries. Your first sign-in after this update sets that up.
+- **Failed sign-ins are shown in the History,** with how many and where the last one came from. If you see many that were not you, change your password and turn on two-factor sign-in.
+- **A new version is offered only after its own tests have passed.**
+- **Fixed:** without Docker, if an update failed and the old data could not be copied back, Duewright started empty and said all was well. Now it stays stopped and says where the records are. This works from the next update on, because each update runs the script that came with the version before it.
 
 ## 0.16.0
 
