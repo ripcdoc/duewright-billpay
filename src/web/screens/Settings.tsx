@@ -4,7 +4,7 @@ import { branding } from '../branding.ts';
 import { backTo } from '../nav.ts';
 import { count, Field, Form, Notice, Problem, Row, Screen, Select, useApp, useSave } from '../ui.tsx';
 
-const showTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const showTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export function Settings() {
   const { state, signedOut } = useApp();
@@ -24,10 +24,11 @@ export function Settings() {
     <Screen title="Settings" back={backTo('') || undefined}>
       <nav className="rows" aria-label="Settings">
         <Row href="/backup" title="Backup and restore" detail={state.lastBackup ? `Last good backup: ${showTime(state.lastBackup)}` : 'No backup yet'} />
+        <Row href="/two-step" title="Two-factor sign-in" detail={state.twoStep ? 'On for you' : 'Off for you. Asks for a code from your phone as well as your password.'} />
         <Row href="/import-bills" title="Add bills from a spreadsheet" />
         {!settings.legacyImported && <Row href="/import" title="Import from the old app" />}
         <Row href="/setup" title="Setup steps" detail="Bill day, accounts, bills, cards and reminders" />
-        <Row href="/about" title="About Duewright" detail={`Version ${state.version}`} />
+        <Row href="/about" title="About Duewright" detail={state.update?.newer ? `Version ${state.version}. Version ${state.update.newer} is available.` : `Version ${state.version}`} />
       </nav>
       <section>
         <h2>Bill day</h2>
@@ -132,6 +133,13 @@ export function About() {
     <Screen title="About" back="/settings">
       <img className="logo" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />
       <p>Version {state.version}</p>
+      {state.update?.newer ? (
+        <Notice><strong>Version {state.update.newer} is available.</strong> Whoever looks after the server can install it.{' '}
+          <a href={`${branding.source}/releases/tag/v${state.update.newer}`} target="_blank" rel="noreferrer">See what is new</a></Notice>
+      ) : (
+        <p className="hint">{!state.update ? 'Looking for updates is turned off on the server.'
+          : state.update.checkedAt ? `✓ This is the newest version. Checked ${showTime(state.update.checkedAt)}.` : 'The server has not been able to look for updates yet.'}</p>
+      )}
       <p>Duewright never moves money and never stores bank logins. You pay at each biller's own site or by phone, then record it here.</p>
       <p>Free software under the GNU AGPL, version 3, with no warranty. <a href={branding.source} target="_blank" rel="noreferrer">Source code and license</a></p>
       <p className="credit">{branding.credit}</p>

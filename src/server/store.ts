@@ -6,6 +6,8 @@ import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
 import { readSession } from './session.ts';
 import type { SessionState } from './session.ts';
+import { backupCodesLeft, hasTwoStep } from './two-step.ts';
+import type { UpdateStatus } from './updates.ts';
 
 export type AccountType = 'checking' | 'vault' | 'savings';
 export type Account = {
@@ -22,7 +24,9 @@ export type BillRecord = Bill & {
 };
 export type CardRecord = Card & {
   lastFour: string | null; website: string | null; phone: string | null; endDate: string | null;
+  limitCents: number | null;
 };
+export type FollowUp = { id: string; note: string; addedOn: string; addedBy: string };
 export type Plan = { id: string; name: string; settings: PlanSettings };
 export type MonthPlan = { month: Month; planId: string; overrides: Partial<PlanSettings> };
 
@@ -30,9 +34,15 @@ export type AppState = {
   version: string;
   today: string;
   lastBackup: string | null;
+  /** True when there has been no good backup for two days. */
+  backupLate: boolean;
+  /** Null when looking for updates is turned off. */
+  update: UpdateStatus | null;
   /** True when this is a throwaway copy for practicing. */
   practice: boolean;
   me: Person;
+  /** Null unless this person signs in with a second step. */
+  twoStep: { backupCodesLeft: number } | null;
   people: Array<{ id: string; name: string; canSignIn: boolean }>;
   settings: { billDay: number; billDaySet: boolean; timeZone: string; legacyImported: boolean; setupDone: boolean; sampleData: boolean;
     /** Usual reminder days for new bills. */
@@ -58,6 +68,8 @@ export type AppState = {
   reminders: Reminder[];
   debtItems: DebtItem[];
   tasks: Task[];
+  /** Set aside to look into, oldest first. */
+  followUps: FollowUp[];
   /** For accounts with the twice-a-year checkup. */
   checkups: Array<{ accountId: string; name: string; lastDone: string | null; exchangesThisYear: number }>;
   /** Emergency money used and not yet put back. */
@@ -109,6 +121,7 @@ export function readCards(db: Db): CardRecord[] {
   return (db.prepare('SELECT * FROM cards ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, lastFour: r.last_four, website: r.website, phone: r.phone, balanceCents: r.balance_cents,
     minimumCents: r.minimum_cents, aprBasisPoints: r.apr_basis_points, dueDay: r.due_day, nextDue: r.next_due, endDate: r.end_date,
+    statementCents: r.statement_cents, limitCents: r.limit_cents,
     notPaying: notPaying.get(r.id) ?? null,
   }));
 }
@@ -152,7 +165,7 @@ function emergencyUsed(db: Db): number {
   return rows.reduce((used, r) => Math.max(0, used - r.n), 0);
 }
 
-export function readState(db: Db, me: Person, extra: { version: string; lastBackup: string | null; practice: boolean }): AppState {
+export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');
   const billDay = Number(savedBillDay ?? 1);
   const today = todayFor(db);
@@ -188,8 +201,11 @@ export function readState(db: Db, me: Person, extra: { version: string; lastBack
   return {
     ...extra, me, today, completedMonths, session, uncleared, debtItems, tasks, checkups, reminders,
     nextSession: next, emergencyUsedCents: emergencyUsed(db),
+    twoStep: hasTwoStep(db, me.id) ? { backupCodesLeft: backupCodesLeft(db, me.id) } : null,
     people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
       .map((r) => ({ id: r.id, name: r.name, canSignIn: bool(r.can) })),
+    followUps: db.prepare(`SELECT f.id, f.note, f.added_on AS addedOn, p.name AS addedBy FROM follow_ups f JOIN people p ON p.id = f.added_by
+      WHERE f.done_on IS NULL ORDER BY f.rowid`).all() as FollowUp[],
     settings: {
       billDay, billDaySet: savedBillDay !== undefined, timeZone: timeZoneOf(db),
       legacyImported: getSetting(db, 'legacyImportedOn') !== undefined,

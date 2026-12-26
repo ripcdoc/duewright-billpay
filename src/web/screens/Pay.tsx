@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { activeDue, amountDue, formatMoney, parseMoney } from '../../money/index.ts';
+import { activeDue, amountDue, formatMoney, isUnusual, parseMoney, usualRoom } from '../../money/index.ts';
 import type { AppState } from '../../server/store.ts';
 import { backTo, newPaymentId } from '../nav.ts';
 import { asText, Field, Form, MoneyField, Notice, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
@@ -14,13 +14,14 @@ export type Payable = {
 export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: string; onPaid: (state: AppState, cents: number, covered: number) => void }) {
   const { state } = useApp();
   const { busy, error, setError, save } = useSave();
-  const [stage, setStage] = useState<'pay' | 'ask' | 'record'>('pay');
+  const [stage, setStage] = useState<'pay' | 'ask' | 'record' | 'unusual'>('pay');
   const [id] = useState(newPaymentId);
   const [amount, setAmount] = useState(item.sure ? asText(item.suggestedCents) : '');
   const [paidOn, setPaidOn] = useState(state.today);
   const [payer, setPayer] = useState(payerId);
   const [confirmation, setConfirmation] = useState('');
   const [covers, setCovers] = useState(String(Math.max(1, item.dues.length)));
+  const [note, setNote] = useState('');
   const refId = item.key.slice(5);
   const bill = item.key.startsWith('bill:') ? state.bills.find((b) => b.id === refId) : undefined;
   const from = bill ?? state.cards.find((c) => c.id === refId);
@@ -28,15 +29,43 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   const held = state.funds.find((f) => f.billId === refId);
   const heldIn = state.accounts.find((a) => a.id === held?.accountId)?.name;
   const rest = item.suggestedCents - item.fromSavingsCents;
+  // A debt with no due date, or a card, has no usual amount.
+  const usualFor = (dues: number) => (bill?.nextDue ? amountDue(bill) * dues : 0);
+  const usual = usualFor(Math.max(1, item.dues.length));
+  const record = (cents: number, why: string | null) => {
+    const duesCovered = Number(covers);
+    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why },
+      (s) => onPaid(s, cents, duesCovered));
+  };
+
+  if (stage === 'unusual') {
+    const cents = parseMoney(amount)!;
+    const expected = usualFor(Number(covers));
+    return (
+      <>
+        <h3>Is that amount right?</h3>
+        <Notice><strong>You entered {formatMoney(cents)}. {item.label} is usually {formatMoney(expected)}.</strong> That is {formatMoney(Math.abs(cents - expected))} {cents > expected ? 'more' : 'less'}.</Notice>
+        <button className="primary" disabled={busy} onClick={() => { setError(null); setStage('record'); }}>Let me check the amount</button>
+        <Form busy={busy} error={error} action={`It's right, save ${formatMoney(cents)}`} onSubmit={() => {
+          if (!note.trim()) return setError('Enter a short reason, so you both know later.');
+          record(cents, note.trim());
+        }}>
+          <Field label="Why is it different?" hint="For example: a price increase, or a late fee." maxLength={500} value={note} onValue={setNote} />
+        </Form>
+      </>
+    );
+  }
 
   if (stage === 'record') {
     return (
       <Form busy={busy} error={error} action="Save this payment" goBack={() => setStage('pay')} onSubmit={() => {
         const cents = parseMoney(amount);
         if (cents === null || cents < 0) return setError('Enter what you really paid, like 45.00. If nothing was due, enter 0.');
-        const duesCovered = Number(covers);
-        void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered },
-          (s) => onPaid(s, cents, duesCovered));
+        if (isUnusual(usualFor(Number(covers)), cents)) {
+          setError(null);
+          return setStage('unusual');
+        }
+        record(cents, null);
       }}>
         <MoneyField label="How much did you really pay?" hint={item.sure ? undefined : `The estimate was ${formatMoney(item.suggestedCents)}.`} value={amount} onValue={setAmount} />
         {item.dues.length > 1 && (
@@ -71,6 +100,7 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
       )}
       {bill?.paidFrom === 'other' && <p>This one is paid from somewhere else, not from checking.</p>}
       {bill?.autopay && <Notice><strong>This is on autopay.</strong> Check that the payment went through, then record it.</Notice>}
+      {usual > 0 && <p>Usually {formatMoney(usual)}. If they ask for more than {formatMoney(usual + usualRoom(usual))}, find out why before you pay.</p>}
       {from.website && <a className="button primary" href={from.website} target="_blank" rel="noreferrer" onClick={() => setStage('ask')}>{bill?.autopay ? 'Check on their website' : 'Pay on their website'}</a>}
       {from.phone && <a className={`button${from.website ? '' : ' primary'}`} href={`tel:${from.phone.replace(/[^+\d]/g, '')}`} onClick={() => setStage('ask')}>Call {from.phone}</a>}
       <button className={from.website || from.phone ? '' : 'primary'} onClick={() => setStage('record')}>I've paid it</button>

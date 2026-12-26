@@ -152,12 +152,13 @@ export function allocate(input: AllocationInput): Allocation {
   };
   const lines = needs.map(assign);
 
-  let extra = plan.extraCard.mode === 'rest' ? remaining : plan.extraCard.cents;
-  for (const card of extraCardOrder(cards, input.cardOrder)) {
-    const wanted = Math.min(extra, Math.max(0, card.balanceCents - cardMinimum(card)));
-    if (wanted === 0) continue;
-    extra -= wanted;
-    lines.push(assign(need('extraCard', 'cardExtra', card.id, card.name, wanted)));
+  const extra = plan.extraCard.mode === 'rest' ? remaining : plan.extraCard.cents;
+  const inOrder = extraCardOrder(cards, input.cardOrder);
+  const wanted = extraForCards(inOrder, extra, remaining);
+  const given = extraForCards(inOrder, Math.min(extra, remaining));
+  for (const card of inOrder) {
+    const [neededCents, assignedCents] = [wanted[card.id]!, given[card.id]!];
+    if (neededCents > 0) lines.push({ ...need('extraCard', 'cardExtra', card.id, card.name, neededCents), assignedCents, unfundedCents: neededCents - assignedCents });
   }
 
   const byStep = Object.fromEntries(
@@ -202,6 +203,28 @@ export type CardOrder = 'apr' | 'smallest';
 export const extraCardOrder = (cards: Card[], order: CardOrder = 'apr'): Card[] => cards
   .filter((c) => c.notPaying?.mode !== 'part')
   .sort((a, b) => (order === 'smallest' ? a.balanceCents - b.balanceCents : 0) || (b.aprBasisPoints ?? -1) - (a.aprBasisPoints ?? -1));
+
+/**
+ * Shares extra money between cards, on top of their minimums. `cards` come in the order they get it.
+ * First, each statement that can be paid in full is, because that avoids interest. Then the rest goes to one card at a time.
+ * `available` is what there really is, which can be less than the plan's extra amount.
+ */
+export function extraForCards(cards: Card[], extra: Cents, available = extra): Record<string, Cents> {
+  const result: Record<string, Cents> = Object.fromEntries(cards.map((c) => [c.id, 0]));
+  let left = extra;
+  for (const c of cards) {
+    const toStatement = Math.min(c.statementCents ?? 0, c.balanceCents) - cardMinimum(c);
+    if (toStatement <= 0 || toStatement > left || toStatement > available - (extra - left)) continue;
+    result[c.id] = toStatement;
+    left -= toStatement;
+  }
+  for (const c of cards) {
+    const more = Math.min(left, Math.max(0, c.balanceCents - cardMinimum(c) - result[c.id]!));
+    result[c.id]! += more;
+    left -= more;
+  }
+  return result;
+}
 
 /** How each step differs from another plan's result, usually Normal. */
 export const differenceByStep = (result: Allocation, baseline: Allocation): Record<Step, Cents> =>

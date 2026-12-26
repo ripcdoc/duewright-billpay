@@ -9,9 +9,9 @@ import {
   retireBill, setNotPaying, sum, taskDone,
 } from '../money/index.ts';
 import type { CardOrder, NotPaying, PlanSettings } from '../money/index.ts';
-import { endLogin, hashPassword, personFor, signIn, startLogin } from './auth.ts';
+import { confirmPassword, endLogin, hashPassword, personFor, signIn, startLogin } from './auth.ts';
 import type { Person } from './auth.ts';
-import { createBackup, exportData, lastBackup, restoreData, stamp } from './backup.ts';
+import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
 import type { Export } from './backup.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
@@ -28,9 +28,13 @@ import {
   audit, getSetting, moveFundMoney, readAccounts, readBills, readCards, readFunds, readState, readTasks, refreshCardDue, saveFundBalances, setSetting, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord } from './store.ts';
+import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
+import type { UpdateStatus } from './updates.ts';
 
 export type AppOptions = {
   backupFolder: string; version: string; webFolder?: string;
+  /** Left out when looking for updates is turned off. */
+  update?: () => UpdateStatus;
   /** Set for the throwaway copy used when practicing. */
   practice?: boolean;
 };
@@ -68,15 +72,15 @@ const billBody = body({
 const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag });
 const cardBody = body({
   name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
-  aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay),
-});
+  aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay), limitCents: orNull(money),
+}, ['limitCents']);
 const nameAndPassword = body({ name: words(60), password: { type: 'string', minLength: 1, maxLength: 200 } });
 
 type Named = { name: string; password: string };
 type AccountInput = { name: string; type: AccountType; lastFour: string | null; ableFeatures: boolean };
 type CardInput = {
   name: string; lastFour: string | null; website: string | null; phone: string | null;
-  balanceCents: number; minimumCents: number; aprBasisPoints: number | null; dueDay: number | null;
+  balanceCents: number; minimumCents: number; aprBasisPoints: number | null; dueDay: number | null; limitCents?: number | null;
 };
 
 const SECURITY_HEADERS = {
@@ -86,12 +90,17 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
 };
 
-const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password']);
+const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password', '/api/two-step/on', '/api/two-step/off']);
 const PASSWORD_CHECKS_A_MINUTE = 20;
 
 export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const app = Fastify({ ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
-  const changed = (who: Person) => readState(db, who, { version: options.version, lastBackup: lastBackup(options.backupFolder), practice: options.practice ?? false });
+  const changed = (who: Person) => {
+    const last = lastBackup(options.backupFolder);
+    return readState(db, who, {
+      version: options.version, lastBackup: last, backupLate: isBackupLate(last), update: options.update?.() ?? null, practice: options.practice ?? false,
+    });
+  };
   const tokenOf = (req: FastifyRequest) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(req.headers.cookie ?? '')?.[1];
   const who = new WeakMap<FastifyRequest, Person>();
   const me = (req: FastifyRequest) => who.get(req)!;
@@ -193,8 +202,10 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     audit(db, person, 'account', `${person.name} set up Duewright`);
     return logIn(req, reply, person);
   });
-  app.post<{ Body: Named }>('/api/login', nameAndPassword, async (req, reply) =>
-    logIn(req, reply, await signIn(db, req.body.name, req.body.password)));
+  app.post<{ Body: Named & { code?: string } }>('/api/login', body({ ...nameAndPassword.schema.body.properties, code: words(40) }, ['code']), async (req, reply) => {
+    const person = await signIn(db, req.body.name, req.body.password, req.body.code);
+    return person ? logIn(req, reply, person) : { needsCode: true };
+  });
   app.post('/api/logout', (req, reply) => {
     endLogin(db, tokenOf(req)!);
     setCookie(req, reply, '', 0);
@@ -207,13 +218,40 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   });
   app.post<{ Body: { current: string; next: string } }>('/api/password',
     body({ current: { type: 'string', maxLength: 200 }, next: { type: 'string', maxLength: 200 } }), async (req, reply) => {
-      await signIn(db, me(req).name, req.body.current);
+      await confirmPassword(db, me(req), req.body.current);
       const hash = await hashPassword(req.body.next);
       db.prepare('UPDATE people SET password_hash = ? WHERE id = ?').run(hash, me(req).id);
       db.prepare('DELETE FROM login_sessions WHERE person_id = ?').run(me(req).id);
       audit(db, me(req), 'account', 'Changed their password');
       return logIn(req, reply, me(req));
     });
+
+  // ---- The second step at sign-in
+  app.post('/api/two-step/start', (req) => {
+    const secret = newSecret();
+    const account = encodeURIComponent(`Duewright:${me(req).name}`);
+    return { secret, uri: `otpauth://totp/${account}?secret=${secret}&issuer=Duewright` };
+  });
+  app.post<{ Body: { password: string; secret: string; code: string } }>('/api/two-step/on', body({
+    password: { type: 'string', maxLength: 200 }, secret: { type: 'string', pattern: '^[A-Z2-7]{32}$' }, code: words(40),
+  }), async (req, reply) => {
+    const person = me(req);
+    await confirmPassword(db, person, req.body.password);
+    if (hasTwoStep(db, person.id)) throw new UserError('Two-factor sign-in is already on', 409);
+    const backupCodes = turnOn(db, person, req.body.secret, req.body.code);
+    if (!backupCodes) throw new UserError('That code is not right. Use the newest one in your authenticator app, and check that your phone sets its time by itself.');
+    // Anyone already signed in somewhere else did so without the second step.
+    db.prepare('DELETE FROM login_sessions WHERE person_id = ?').run(person.id);
+    audit(db, person, 'account', 'Turned on two-factor sign-in');
+    return { backupCodes, state: logIn(req, reply, person) };
+  });
+  app.post<{ Body: { password: string; code: string } }>('/api/two-step/off', body({ password: { type: 'string', maxLength: 200 }, code: words(40) }), async (req) => {
+    const person = me(req);
+    await confirmPassword(db, person, req.body.password, req.body.code);
+    turnOff(db, person.id);
+    audit(db, person, 'account', 'Turned off two-factor sign-in');
+    return changed(person);
+  });
 
   // ---- Reading
   app.get('/api/state', (req) => changed(me(req)));
@@ -273,10 +311,10 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     audit(db, p, 'card_edited', `Edited the card "${req.body.name.trim()}"`);
   }));
   function saveCard(id: string, c: CardInput, old?: CardRecord) {
-    const values = [c.name.trim(), c.lastFour, c.website, c.phone, c.balanceCents, c.minimumCents, c.aprBasisPoints, c.dueDay, id];
+    const values = [c.name.trim(), c.lastFour, c.website, c.phone, c.balanceCents, c.minimumCents, c.aprBasisPoints, c.dueDay, c.limitCents === undefined ? old?.limitCents ?? null : c.limitCents, id];
     db.prepare(!old
-      ? `INSERT INTO cards (name, last_four, website, phone, balance_cents, minimum_cents, apr_basis_points, due_day, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      : `UPDATE cards SET name = ?, last_four = ?, website = ?, phone = ?, balance_cents = ?, minimum_cents = ?, apr_basis_points = ?, due_day = ? WHERE id = ?`)
+      ? `INSERT INTO cards (name, last_four, website, phone, balance_cents, minimum_cents, apr_basis_points, due_day, limit_cents, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      : `UPDATE cards SET name = ?, last_four = ?, website = ?, phone = ?, balance_cents = ?, minimum_cents = ?, apr_basis_points = ?, due_day = ?, limit_cents = ? WHERE id = ?`)
       .run(...values);
     refreshCardDue(db, id, old);
   }
@@ -425,7 +463,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     change(req, (p) => startSession(db, p, req.body.month, req.body.payerId)));
   app.put<{ Body: ProgressInput }>('/api/session/step', body({
     step: words(100), checkingCents: { type: 'integer', minimum: -100_000_000_00, maximum: 100_000_000_00 },
-    clearedIds: { type: 'array', items: words(), maxItems: 1000 }, card: exactly({ id: words(), balanceCents: money, minimumCents: money }),
+    clearedIds: { type: 'array', items: words(), maxItems: 1000 }, card: exactly({ id: words(), balanceCents: money, minimumCents: money, statementCents: orNull(money) }, ['statementCents']),
   }, ['checkingCents', 'clearedIds', 'card']), (req) => change(req, () => saveStep(db, req.body)));
   app.post<{ Body: { cents: number } }>('/api/session/emergency', body({ cents: money }), (req) => change(req, (p) => addFromEmergency(db, p, req.body.cents)));
   app.post<{ Body: AgreeInput }>('/api/session/plan', body({
@@ -439,14 +477,14 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: { skipRest: boolean } }>('/api/session/finish', body({ skipRest: flag }), (req) => change(req, (p) => finishSession(db, p, req.body.skipRest)));
   app.post('/api/session/cancel', (req) => change(req, (p) => cancelSession(db, p)));
 
-  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 } }), (req) =>
+  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)) }, ['note']), (req) =>
     change(req, (p) => pay(db, p, req.body)));
   app.post<{ Body: OneOffInput }>('/api/one-offs', body({ ...paymentFields, label: words(), source: oneOf('unexpected', 'checking', 'living', 'emergency') }), (req) =>
     change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));
   app.post<{ Body: { ids: string[]; cleared: boolean } }>('/api/payments/cleared', body({ ids: { type: 'array', items: words(), maxItems: 1000 }, cleared: flag }), (req) =>
     change(req, () => setCleared(db, req.body.ids, req.body.cleared)));
-  app.get('/api/payments', () => db.prepare(`SELECT p.id, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
-    p.cleared, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
+  app.get('/api/payments', () => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
+    p.note, p.cleared, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
 
   app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
 
@@ -472,6 +510,17 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
       db.prepare(`INSERT INTO snoozes (kind, ref_id, date, until) VALUES (?, ?, ?, ?)
         ON CONFLICT (kind, ref_id, date) DO UPDATE SET until = excluded.until`).run(kind, refId, date, until);
     }));
+  app.post<{ Body: { note: string } }>('/api/follow-ups', body({ note: words(500) }), (req) => change(req, (p) => {
+    const note = req.body.note.trim();
+    db.prepare('INSERT INTO follow_ups (id, note, added_on, added_by) VALUES (?, ?, ?, ?)').run(randomUUID(), note, todayFor(db), p.id);
+    audit(db, p, 'follow_up', `To look into: ${note}`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/follow-ups/:id/done', (req) => change(req, (p) => {
+    const item = db.prepare('SELECT note FROM follow_ups WHERE id = ? AND done_on IS NULL').get(req.params.id) as { note: string } | undefined;
+    if (!item) throw new UserError('That was not found. It may be done already.', 404);
+    db.prepare('UPDATE follow_ups SET done_on = ? WHERE id = ?').run(todayFor(db), req.params.id);
+    audit(db, p, 'follow_up', `Looked into: ${item.note}`);
+  }));
   type TaskInput = { name: string; notes: string | null; nextDue: string; dueDay: number; everyMonths: number | null; leadDays: number };
   const taskBody = body({
     name: words(), notes: orNull(words(5000)), nextDue: { type: 'string' }, dueDay, everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }),

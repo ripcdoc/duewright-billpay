@@ -12,13 +12,15 @@ import { OneOff } from './screens/OneOff.tsx';
 import { PayoffScreen } from './screens/Payoff.tsx';
 import { PayScreen } from './screens/Pay.tsx';
 import { MonthScreen, PlanForm, Plans } from './screens/Plans.tsx';
-import { DebtItemForm, MoveSavings, Payments, Reminders, TaskForm } from './screens/Reminders.tsx';
+import { BillHistory, Payments, YearReport } from './screens/Records.tsx';
+import { DebtItemForm, MoveSavings, Reminders, TaskForm } from './screens/Reminders.tsx';
 import { MonthReport } from './screens/Report.tsx';
 import { AccountForm, BalanceForm, FundForm, Savings } from './screens/Savings.tsx';
 import { Done, Session } from './screens/Session.tsx';
 import { About, BackupScreen, History, Settings } from './screens/Settings.tsx';
 import { CatchUp, ReminderDays, Setup } from './screens/Setup.tsx';
 import { SignIn } from './screens/SignIn.tsx';
+import { TwoStep } from './screens/TwoStep.tsx';
 import { go, isPracticing, setPracticing } from './nav.ts';
 import { Context, Problem, useApp, useSave } from './ui.tsx';
 
@@ -43,6 +45,7 @@ function screenFor(path: string): ReactNode {
       return <AccountForm id={id === 'new' ? null : id!} />;
     case 'funds': return <FundForm id={id === 'new' ? null : id!} />;
     case 'settings': return <Settings />;
+    case 'two-step': return <TwoStep />;
     case 'backup': return <BackupScreen />;
     case 'import': return <Import />;
     case 'import-bills': return <ImportSheet />;
@@ -58,6 +61,8 @@ function screenFor(path: string): ReactNode {
     case 'debt-item': return <DebtItemForm billId={id ?? ''} />;
     case 'move': return <MoveSavings from={id ?? ''} to={action ?? ''} />;
     case 'payments': return <Payments />;
+    case 'year': return <YearReport key={id} year={id ?? ''} />;
+    case 'bill-history': return <BillHistory kind={id ?? ''} id={action ?? ''} />;
     case 'report': return <MonthReport month={id ?? ''} />;
     case 'more': return <More />;
     case 'history': return <History />;

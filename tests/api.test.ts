@@ -31,9 +31,9 @@ describe('signing in', () => {
   });
   it('locks a name after five wrong tries, then allows it again after 15 minutes', async () => {
     const now = Date.now();
-    for (let i = 0; i < MAX_FAILURES; i++) await expect(signIn(s.db, 'Alex', 'wrong', now)).rejects.toThrow(/do not match/);
-    await expect(signIn(s.db, 'ALEX', 'correct horse', now + 1_000)).rejects.toThrow(/Too many/);
-    await expect(signIn(s.db, 'Alex', 'correct horse', now + LOCK_MS + 1)).resolves.toMatchObject({ name: 'Alex' });
+    for (let i = 0; i < MAX_FAILURES; i++) await expect(signIn(s.db, 'Alex', 'wrong', null, now)).rejects.toThrow(/do not match/);
+    await expect(signIn(s.db, 'ALEX', 'correct horse', null, now + 1_000)).rejects.toThrow(/Too many/);
+    await expect(signIn(s.db, 'Alex', 'correct horse', null, now + LOCK_MS + 1)).resolves.toMatchObject({ name: 'Alex' });
   });
   it('does not let guesses sent together get past the limit', async () => {
     const tries = await Promise.allSettled(Array.from({ length: 12 }, () => signIn(s.db, 'Alex', 'wrong')));

@@ -25,6 +25,24 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 3. The estimate uses today's minimums for the whole time, and assumes no new purchases or fees.
 4. Progress compares everything owed on cards now with the day someone pressed the button. New purchases count against it.
 
+## Assumed, please confirm (checks, sign-in and reminders)
+
+1. An amount counts as unusual when it is more than 15% and more than $10 away from the usual one, higher or lower, as in the old app. Credit cards, and debts with no due date, have no usual amount, so they are not checked.
+2. The check is about recording. Nothing about how money is assigned changes.
+3. The home screen warns after two days without a good backup.
+4. Looking for updates is on unless the server turns it off. It asks GitHub once a day for the newest version number and sends nothing about the household.
+5. Two-factor sign-in is each person's own choice. A code is asked for at every sign-in, and a sign-in lasts 30 days.
+6. Resetting a password on the server also turns off that person's two-factor sign-in, because whoever can run that command can already read the database.
+7. A backup file includes the two-factor keys, so restoring brings back the setting as it was that day.
+
+## Assumed, please confirm (records and card statements)
+
+1. A statement is paid only when all of it fits. Otherwise the card gets its minimum, and the extra money goes to one card at a time as before.
+2. If several statements do not all fit, they are tried in the household's usual card order.
+3. In a plan with a fixed extra amount for cards, statements stay within that amount.
+4. The year report and the monthly comparison go by the date paid. Savings and card balances in the year report are today's.
+5. Card limits are information only. They never change a plan.
+
 ## Interface refresh
 
 The owner chose the design, accepted a "Total" line under the due bills, and accepted reusing the session's introduction on the home screen.
@@ -61,6 +79,7 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 - Holiday and unexpected-expense money is held apart from checking, so the checking balance entered does not include it.
 - When someone chooses to save less, the suggestion is to cut the bill due furthest away first.
 - For a bill with an early-payment discount, use the discount deadline and amount. Later amounts go in the notes.
+- A card's statement balance is paid in full from leftover money only, after bills, savings and living money (2026-12-26). It comes before other extra card payments.
 
 **App and hosting**
 

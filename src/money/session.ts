@@ -2,7 +2,7 @@ import { sum } from './cents.ts';
 import type { Cents } from './cents.ts';
 import type { ISODate, Month } from './dates.ts';
 import type { Bill, Card, Fund } from './model.ts';
-import { cardMinimum, extraCardOrder } from './plan.ts';
+import { extraCardOrder, extraForCards } from './plan.ts';
 import type { Allocation, CardOrder, PlanSettings } from './plan.ts';
 import { activeDue, amountDue, duesInSession } from './schedule.ts';
 
@@ -91,17 +91,10 @@ export function sessionMoney(input: {
 
   const extraPaid = sum(plan.items.filter((i) => i.kind === 'card' && outcome(i.key).status === 'paid')
     .map((i) => Math.max(0, outcome(i.key).paidCents - i.reservedCents)));
-  let extra = Math.max(0, plan.extraCard.mode === 'rest' ? leftCents : Math.min(leftCents, plan.extraCard.cents - extraPaid));
-  const suggested: Record<string, Cents> = {};
-  for (const item of plan.items) {
-    if (item.kind !== 'card' || outcome(item.key).status !== 'pending') continue;
-    const card = input.cards.find((c) => c.id === item.refId);
-    const room = !card || card.notPaying ? 0 : Math.max(0, card.balanceCents - cardMinimum(card));
-    const more = Math.min(extra, room);
-    extra -= more;
-    suggested[item.key] = item.reservedCents + more;
-  }
-  return { leftCents, suggested };
+  const extra = Math.max(0, plan.extraCard.mode === 'rest' ? leftCents : Math.min(leftCents, plan.extraCard.cents - extraPaid));
+  const pending = plan.items.filter((i) => i.kind === 'card' && outcome(i.key).status === 'pending');
+  const extras = extraForCards(pending.flatMap((i) => input.cards.find((c) => c.id === i.refId && !c.notPaying) ?? []), extra);
+  return { leftCents, suggested: Object.fromEntries(pending.map((i) => [i.key, i.reservedCents + (extras[i.refId] ?? 0)])) as Record<string, Cents> };
 }
 
 /** What checking must still cover before the next deposit: bills already due, less what is saved for them. */

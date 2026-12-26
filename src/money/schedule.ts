@@ -1,4 +1,5 @@
 import type { Bill, NotPaying } from './model.ts';
+import type { Cents } from './cents.ts';
 import { addMonths, dateInMonth, dayOf, monthOf } from './dates.ts';
 import type { ISODate, Month } from './dates.ts';
 
@@ -43,6 +44,12 @@ export function activeDue(bill: Bill): ISODate | null {
 /** What will be paid next time, allowing for a choice to pay only part. */
 export const amountDue = (bill: Bill): number =>
   bill.notPaying?.mode === 'part' ? bill.notPaying.partCents ?? 0 : bill.expectedCents;
+
+/** How far an amount may be from the usual one before someone is asked to check it: 15%, and at least $10. */
+export const usualRoom = (usualCents: Cents): Cents => Math.max(10_00, Math.floor((usualCents * 15) / 100));
+/** True when an amount is far enough from the usual one to be a mistake. Nothing due, or no usual amount yet, is never unusual. */
+export const isUnusual = (usualCents: Cents, actualCents: Cents): boolean =>
+  usualCents > 0 && actualCents > 0 && Math.abs(actualCents - usualCents) > usualRoom(usualCents);
 
 /** The month whose session pays a bill: the last session on or before its due date. */
 export function payingMonth(due: ISODate, billDay: number): Month {

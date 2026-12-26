@@ -12,9 +12,9 @@ try {
   if (!existsSync(file)) throw new UserError(`There is no Duewright database at ${file}`);
   const db = openDatabase(file);
   try {
-    const { person, password } = await resetPassword(db, name);
-    audit(db, null, 'account', `The password of ${person.name} was reset on the server`);
-    console.log(`New password for ${person.name}: ${password}\nSign in with it, then choose your own under Settings. ${person.name} is now signed out everywhere.`);
+    const { person, password, hadTwoStep } = await resetPassword(db, name);
+    audit(db, null, 'account', `The password of ${person.name} was reset on the server${hadTwoStep ? ', and their two-factor sign-in was turned off' : ''}`);
+    console.log(`New password for ${person.name}: ${password}\nSign in with it, then choose your own under Settings. ${person.name} is now signed out everywhere.${hadTwoStep ? ' Two-factor sign-in was turned off. Turn it on again under Settings.' : ''}`);
   } finally {
     db.close();
   }

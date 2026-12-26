@@ -12,7 +12,7 @@ import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
 /** What is needed to take one payment back exactly. */
-type Before = { nextDue: ISODate | null; owedCents: Cents | null; contributedThrough: Month | null; cardCents: Cents | null };
+type Before = { nextDue: ISODate | null; owedCents: Cents | null; contributedThrough: Month | null; cardCents: Cents | null; statementCents?: Cents | null };
 /** Saved after every step, so a session can stop and carry on later. */
 type Progress = {
   payerId: string;
@@ -125,7 +125,7 @@ export function startSession(db: Db, me: Person, month: Month, payerId: string):
 
 export type ProgressInput = {
   step: string; checkingCents?: Cents; clearedIds?: string[];
-  card?: { id: string; balanceCents: Cents; minimumCents: Cents };
+  card?: { id: string; balanceCents: Cents; minimumCents: Cents; statementCents?: Cents | null };
 };
 export function saveStep(db: Db, input: ProgressInput): void {
   const row = active(db);
@@ -140,10 +140,10 @@ export function saveStep(db: Db, input: ProgressInput): void {
   }
   if (input.clearedIds) setCleared(db, input.clearedIds, true);
   if (input.card) {
-    const { id, balanceCents, minimumCents } = input.card;
+    const { id, balanceCents, minimumCents, statementCents = null } = input.card;
     const old = readCards(db).find((c) => c.id === id);
     if (!old) throw new UserError('That card was not found', 404);
-    db.prepare('UPDATE cards SET balance_cents = ?, minimum_cents = ? WHERE id = ?').run(balanceCents, minimumCents, id);
+    db.prepare('UPDATE cards SET balance_cents = ?, minimum_cents = ?, statement_cents = ? WHERE id = ?').run(balanceCents, minimumCents, statementCents, id);
     refreshCardDue(db, id, old);
   }
   row.progress.step = input.step;
@@ -215,6 +215,8 @@ const alreadySaved = (db: Db, id: string) => db.prepare('SELECT 1 FROM payments 
 
 export type PayInput = {
   id: string; key: string; amountCents: Cents; paidOn: ISODate; payerId: string; confirmation: string | null; duesCovered: number;
+  /** Why the amount was far from the usual one. */
+  note?: string | null;
 };
 /** Records a bill or card payment, inside the open session if it is on its list, otherwise on its own. */
 export function pay(db: Db, me: Person, input: PayInput): void {
@@ -233,9 +235,9 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   const sessionId = item ? row!.id : null;
   const [kind, id] = [input.key.slice(0, 4), input.key.slice(5)];
   const insert = (p: { billId?: string; cardId?: string; label: string; due: ISODate | null; fromFund: Cents; fundId: string | null; source: string }) =>
-    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
-      p.fundId, p.source, input.paidOn, payer.id, input.confirmation);
+    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
+      p.fundId, p.source, input.paidOn, payer.id, input.confirmation, input.note ?? null);
   let before: Before;
   let fromChecking = input.amountCents;
   let label: string;
@@ -244,10 +246,10 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     const card = cards.find((c) => c.id === id);
     if (!card) throw new UserError('That card was not found', 404);
     label = card.name;
-    before = { nextDue: card.nextDue, owedCents: null, contributedThrough: null, cardCents: card.balanceCents };
+    before = { nextDue: card.nextDue, owedCents: null, contributedThrough: null, cardCents: card.balanceCents, statementCents: card.statementCents ?? null };
     insert({ cardId: id, label, due: null, fromFund: 0, fundId: null, source: 'checking' });
-    db.prepare('UPDATE cards SET balance_cents = ?, next_due = ? WHERE id = ?')
-      .run(Math.max(0, card.balanceCents - input.amountCents), cardDueAfterPayment(card, input.amountCents, input.paidOn), id);
+    db.prepare('UPDATE cards SET balance_cents = ?, statement_cents = max(0, statement_cents - ?), next_due = ? WHERE id = ?')
+      .run(Math.max(0, card.balanceCents - input.amountCents), input.amountCents, cardDueAfterPayment(card, input.amountCents, input.paidOn), id);
   } else {
     const bill = bills.find((b) => b.id === id);
     if (!bill) throw new UserError('That bill was not found', 404);
@@ -275,7 +277,7 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   if (row && item) row.progress.before[item.key] = before;
   else if (row?.progress.plan) row.progress.otherSpentCents += fromChecking;
   if (row) saveProgress(db, row);
-  audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}`);
+  audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}${input.note ? `. Not the usual amount: ${input.note}` : ''}`);
 }
 
 export function skip(db: Db, me: Person, key: string, reason: string): void {
@@ -304,7 +306,7 @@ export function undo(db: Db, me: Person, key: string): void {
   const before = row.progress.before[key]!;
   if (item.kind === 'card') {
     // A payment recorded before 0.10 did not note the due date, so it is left as it is.
-    db.prepare('UPDATE cards SET balance_cents = ?, next_due = coalesce(?, next_due) WHERE id = ?').run(before.cardCents, before.nextDue, item.refId);
+    db.prepare('UPDATE cards SET balance_cents = ?, statement_cents = ?, next_due = coalesce(?, next_due) WHERE id = ?').run(before.cardCents, before.statementCents ?? null, before.nextDue, item.refId);
   } else {
     db.prepare('UPDATE bills SET next_due = ?, balance_cents = ? WHERE id = ?').run(before.nextDue, before.owedCents, item.refId);
     const funds = readFunds(db);

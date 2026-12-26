@@ -7,8 +7,10 @@ import type { AppState, CardRecord } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { comeBackTo, go, setPracticing } from '../nav.ts';
 import { asText, Check, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
+import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
 import { changesFrom, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
+import { FollowUps } from './Reminders.tsx';
 import { BalanceEditor } from './Savings.tsx';
 
 const REPORT_EVERY_MS = 45_000;
@@ -102,13 +104,18 @@ function Question({ step, questions, session }: { step: string; questions: strin
     <>
       {kind === 'checking' && <CheckingQuestion session={session} busy={busy} error={error} fail={setError} onDone={(checkingCents) => void goOn({ checkingCents })} />}
       {kind === 'cleared' && <ClearedQuestion busy={busy} error={error} onDone={(clearedIds) => void goOn({ clearedIds })} />}
-      {kind === 'card' && card && <CardQuestion card={card} busy={busy} error={error} fail={setError} onDone={(balanceCents, minimumCents) => void goOn({ card: { id: card.id, balanceCents, minimumCents } })} />}
+      {kind === 'card' && card && <CardQuestion card={card} busy={busy} error={error} fail={setError} onDone={(balanceCents, minimumCents, statementCents) => void goOn({ card: { id: card.id, balanceCents, minimumCents, statementCents } })} />}
       {kind === 'account' && account && <><h1>{account.name}</h1><BalanceEditor account={account} action="Next" onSaved={() => void goOn()} /></>}
       {kind === 'new' && (
         <>
           <h1>Any new or unexpected bills?</h1>
           <p>Think about the mail, email and anything that broke. Add it now and it joins this month's list.</p>
           <a className="button" href="#/bills/new">Add a bill</a>
+          <details>
+            <summary>Not sure about something?</summary>
+            <p>Set it aside here. It stays on the home screen until someone deals with it.</p>
+            <FollowUps />
+          </details>
           <a className="button" href="#/catch-up">Something was already paid</a>
           <a className="button" href="#/not-paying">We decided not to pay something</a>
           <Problem text={error} />
@@ -163,9 +170,10 @@ function ClearedQuestion({ busy, error, onDone }: Ask & { onDone: (ids: string[]
   );
 }
 
-function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRecord; fail: (m: string) => void; onDone: (balance: number, minimum: number) => void }) {
+function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRecord; fail: (m: string) => void; onDone: (balance: number, minimum: number, statement: number | null) => void }) {
   const [balance, setBalance] = useState(asText(card.balanceCents));
   const [minimum, setMinimum] = useState(asText(card.minimumCents));
+  const [statement, setStatement] = useState('');
   return (
     <>
       <h1>{card.name}</h1>
@@ -174,10 +182,13 @@ function CardQuestion({ card, busy, error, fail, onDone }: Ask & { card: CardRec
         const [b, m] = [parseMoney(balance), parseMoney(minimum)];
         if (b === null || b < 0) return fail('Enter the balance, like 300.00.');
         if (m === null || m < 0) return fail('Enter the minimum payment, like 25.00.');
-        onDone(b, m);
+        const s = statement.trim() === '' ? null : parseMoney(statement);
+        if (statement.trim() !== '' && (s === null || s < 0)) return fail('Enter the statement balance, like 120.00, or leave it empty.');
+        onDone(b, m, s);
       }}>
         <MoneyField label="Current balance" value={balance} onValue={setBalance} />
         <MoneyField label="Minimum payment due" value={minimum} onValue={setMinimum} />
+        <MoneyField label="Statement balance (optional)" hint="The amount the card's site says to pay to avoid interest." value={statement} onValue={setStatement} />
       </Form>
     </>
   );
@@ -251,6 +262,7 @@ function PlanStep({ session }: { session: SessionState }) {
       {state.emergencyUsedCents > 0 && settings?.emergencyCents === 0 && (
         <Notice><strong>{formatMoney(state.emergencyUsedCents)} of emergency money was used and not put back.</strong> This plan adds nothing to the emergency fund. You can add an amount under "Change amounts for this month only".</Notice>
       )}
+      <LimitNote cards={cards} />
       {result && <MonthSummary month={session.month} plan={plan} result={result} />}
       {result && result.shortfallCents > 0 && (
         <section className="card">
@@ -303,6 +315,8 @@ function PayStep({ session }: { session: SessionState }) {
   const after = session.transfers.some((t) => t.status === 'pending') ? 'transfer' : 'finish';
   const step = (name: string) => void save('PUT', '/api/session/step', { step: name });
   const bill = item && state.bills.find((b) => `bill:${b.id}` === item.key);
+  const statement = item && state.cards.find((c) => `card:${c.id}` === item.key)?.statementCents;
+  const paysStatement = !!statement && item!.suggestedCents >= statement;
   return (
     <>
       {ask ? <UpdateExpected billId={ask.billId} cents={ask.cents} onDone={() => setAsk(null)} />
@@ -315,7 +329,7 @@ function PayStep({ session }: { session: SessionState }) {
             <h1>{item.label}</h1>
             <p className="figure">{formatMoney(item.suggestedCents)}</p>
             <p className="hint">{item.kind === 'card'
-              ? `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}`
+              ? `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}${paysStatement ? '. This pays the whole statement.' : ''}`
               : bill?.amountIsEstimate ? 'Estimate. Pay the real amount.' : 'Fixed amount'}</p>
             {item.shortCents > 0 && <p className="problem"><strong>{formatMoney(item.shortCents)} of this is not covered</strong> by this month's money.</p>}
             {session.leftCents < 0 && <Notice>What is left to do needs {formatMoney(-session.leftCents)} more than there is. Real amounts were higher than planned.</Notice>}
@@ -427,6 +441,7 @@ function FinishStep({ session }: { session: SessionState }) {
         <><h2>Big bills in the next 90 days</h2>
           <ul>{big.map(({ b, due, saved }) => <li key={b.id}>{b.name}, {showDate(due)}: {formatMoney(b.expectedCents)}{saved > 0 && `, ${formatMoney(saved)} saved`}</li>)}</ul></>
       )}
+      {state.followUps.length > 0 && <><h2>Still to look into</h2><ul>{state.followUps.map((f) => <li key={f.id}>{f.note}</li>)}</ul></>}
       {open.length > 0 && (
         <section className="card">
           <h2>Not done yet</h2>
