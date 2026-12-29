@@ -170,7 +170,8 @@ export function App() {
   }, []);
 
   if (problem) return <main className="stack"><Problem text={problem} /><button className="primary" onClick={() => void load()}>Try again</button></main>;
-  if (!state) return <main>{entry === 'loading' ? <p>One moment…</p> : <SignIn isSetup={entry === 'setup'} onDone={(s) => { if (entry === 'setup') go('/setup'); setState(s); }} />}</main>;
+  if (!state && entry === 'loading') return <main><p>One moment…</p></main>;
+  if (!state) return <SignIn isSetup={entry === 'setup'} onDone={(s) => { if (entry === 'setup') go('/setup'); setState(s); }} />;
   // Nothing to wander off to while a bill session is being worked through.
   const inSession = path === '/session' && state.session !== null;
   return (

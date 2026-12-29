@@ -38,6 +38,26 @@ Duewright is a bill-pay planner for a household, on a server you run yourself. O
 
 Duewright never moves money, never connects to a bank and never stores a biller's password. You pay at the biller's own site or by phone, then record it.
 
+## What's coming
+
+These are plans, not promises, and there are no dates. Each links to its issue, where you can follow along or say what would help you.
+
+**Next**
+
+- **Fixes from real use.** Whatever gets in the way in the first months of paying real bills, and anything unclear in the install guide. ([#1](https://github.com/ripcdoc/duewright-billpay/issues/1))
+
+**After that**
+
+- **Add bills straight from an Excel file.** Today a spreadsheet has to be saved as CSV first, with set column titles. You would upload the Excel file as it is and say which column is which. ([#56](https://github.com/ripcdoc/duewright-billpay/issues/56))
+- **See which payments have cleared.** You would download a file from your bank and upload it, and Duewright would match it to the payments you recorded. It still would not connect to your bank. ([#57](https://github.com/ripcdoc/duewright-billpay/issues/57))
+- **Version 1.0.** The first version we call finished, once it has been through real monthly sessions and every guide has been checked against it. ([#2](https://github.com/ripcdoc/duewright-billpay/issues/2))
+
+**Only an idea so far**
+
+- **A way to use Duewright without running your own server.** Nothing is chosen or being built. ([#30](https://github.com/ripcdoc/duewright-billpay/issues/30))
+
+Have an idea? [Suggest it](CONTRIBUTING.md), with made-up amounts only. What is already done is in the [changelog](CHANGELOG.md).
+
 ## Install
 
 It is one container with one data folder.

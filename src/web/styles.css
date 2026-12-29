@@ -250,6 +250,22 @@ table.card { display: table; }
 .welcome img, .empty img { display: block; width: 10rem; height: auto; margin: 0 auto var(--s4); }
 .empty { padding: var(--s4) 0; text-align: center; }
 
+/* ---------- Before signing in: the logo's rising sun, with Dewey Hoot in front of it */
+.door { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+.sky { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s4); padding: var(--s5) max(var(--s4), calc(50% - 14rem + var(--s4))) 0; border-bottom: .375rem solid var(--gold); background: var(--plum); color: var(--white); }
+.sky > :first-child { flex: 1 1 0; min-width: 0; align-self: center; padding-bottom: var(--s4); }
+.sky .logo { max-width: 24rem; }
+.sky p { text-wrap: balance; margin-top: var(--s3); font: 300 var(--strong)/1.35 Fraunces, Georgia, serif; }
+.sunrise { position: relative; flex: none; width: 8.75rem; overflow: hidden; }
+.sunrise::before { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; aspect-ratio: 2; border-radius: 50vw 50vw 0 0; background: var(--gold); }
+.sunrise img { position: relative; display: block; width: 72%; height: auto; margin: 0 auto; }
+.door main { max-width: 28rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .sunrise::before { animation: rise .7s ease-out both; }
+  .sunrise img { animation: rise .7s .15s ease-out both; }
+  @keyframes rise { from { transform: translateY(60%); } }
+}
+
 /* ---------- Page frame: a bottom bar on phones, a side menu on computers */
 .app, .page { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
 .page { flex: 1; min-width: 0; }
@@ -295,16 +311,29 @@ main { flex: 1; width: 100%; max-width: 36rem; margin: 0 auto; padding: var(--s5
 }
 
 @media (min-width: 62em) {
+  .door { flex-direction: row; }
+  .door > * { flex: 1 1 50%; }
+  .sky { flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--s8); padding: var(--s8) var(--s8) 0; border-right: .375rem solid var(--gold); border-bottom: 0; text-align: center; }
+  .sky > :first-child { flex: none; align-self: auto; width: 100%; max-width: 30rem; margin: auto 0; padding: 0; }
+  .sky .logo { max-width: none; }
+  .sky p { margin-top: var(--s4); font-size: 1.5rem; }
+  .sunrise { width: min(34rem, 90%, 85vh); }
+  .sunrise img { width: 58%; }
+  .door main { display: flex; flex-direction: column; justify-content: center; max-width: none; margin: 0; padding: var(--s8) max(var(--s8), calc(25vw - 13rem)); }
   .app.with-menu { flex-direction: row; }
   .with-menu .top, .with-menu footer, .tabs { display: none; }
   .side { position: sticky; top: 0; flex: none; display: flex; flex-direction: column; gap: var(--s1); width: 16.25rem; height: 100vh; padding: var(--s6) var(--s4) 0; overflow-y: auto; background: var(--plum); color: var(--white); }
   .side .logo-link { width: auto; margin: 0 var(--s2) var(--s6); padding: 0; }
   .side a:not(.logo-link) { display: flex; align-items: center; gap: var(--s3); min-height: var(--target); padding: var(--s2) var(--s3); border-radius: var(--round-s); text-decoration: none; }
   .side a:not(.logo-link):hover { background: var(--plum-hover); }
+  .side button { justify-content: flex-start; gap: var(--s3); min-height: var(--target); padding: var(--s2) calc(var(--s3) + var(--s4)); border: 0; border-radius: 0; background: none; color: inherit; font: inherit; }
+  .side button:hover { background: var(--plum-hover); }
+  .side .problem { color: var(--ink); }
   .side a[aria-current] { background: var(--warm-white); color: var(--plum); font-weight: 700; }
   .side a[aria-current]:not(.logo-link):hover { background: var(--white); }
   /* Stays in view when the menu is taller than the window. */
-  .side a.version:not(.logo-link) { position: sticky; bottom: 0; flex: none; justify-content: flex-start; margin: auto calc(-1 * var(--s4)) 0; padding: var(--s3) var(--s4); border-top: 1px solid var(--border); border-radius: 0; background: var(--plum); color: var(--white); text-align: left; }
+  .side-end { position: sticky; bottom: 0; flex: none; margin: auto calc(-1 * var(--s4)) 0; border-top: 1px solid var(--border); background: var(--plum); }
+  .side a.version:not(.logo-link) { justify-content: flex-start; padding: var(--s3) var(--s4); border-radius: 0; color: var(--white); text-align: left; }
   .side a.version.newer:not(.logo-link) { border-top: 3px solid var(--gold); }
   .side p { margin: var(--s4) var(--s3) var(--s1); padding-top: var(--s4); border-top: 1px solid var(--border); font-weight: 700; }
   .with-menu main { max-width: 68rem; padding: var(--s8); }

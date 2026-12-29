@@ -241,6 +241,12 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 2. A reminder that was put off stays quiet until the chosen day, also when the bill turns overdue in the meantime.
 3. Taking back a skip brings the reminder back at once.
 
+## Assumed, please confirm (sign-in page and signing out)
+
+1. Dewey Hoot is on the sign-in page too. The brand rules name the welcome card, empty screens and the user guide, and rule out overdue, shortfall, error and offline screens. He stays in the picture when a wrong password is typed; the message itself is beside the form.
+2. The picture uses only the logo, Dewey Hoot and a plain half circle for the logo's rising sun.
+3. "Sign out" in the menu acts at once, without asking. It is left out during a session, like the rest of the menu.
+
 ## Assumed, please confirm (removing a savings goal)
 
 1. Only emergency, unexpected or holiday money that never held anything can be removed. One with a history stays, because old records point to it.
