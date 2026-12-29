@@ -234,3 +234,9 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 1. The version, and a newer one when there is one, are at the bottom of the menu on computers and at the end of every page on phones. They are left out during a session, like the menu, so an update cannot be started halfway through one. They are also not on the sign-in page, so strangers do not learn the version.
 2. It opens the About page, where the Update button is. Nothing is installed until that second press.
 3. The manual in the app and the PDF come from the same file, `docs/manual/manual.html`.
+
+## Assumed, please confirm (putting off a reminder)
+
+1. Skipping something in a session never changes its due date. A day chosen under "Remind me again on" only keeps the reminder quiet until then, on screen, by email and on phones. The month stays owed, and its money stays kept.
+2. A reminder that was put off stays quiet until the chosen day, also when the bill turns overdue in the meantime.
+3. Taking back a skip brings the reminder back at once.

@@ -331,6 +331,7 @@ function PayStep({ session }: { session: SessionState }) {
   const { busy, error, setError, save } = useSave();
   const [ask, setAsk] = useState<{ billId: string; cents: number } | null>(null);
   const [reason, setReason] = useState('');
+  const [remindOn, setRemindOn] = useState('');
   const items = session.items!;
   const item = items.find((i) => i.status === 'pending');
   const done = items.filter((i) => i.status !== 'pending').length;
@@ -374,9 +375,10 @@ function PayStep({ session }: { session: SessionState }) {
               <summary>{byDate ? 'Not paying it at all' : 'Not paying it now'}</summary>
               {!byDate && <Form busy={busy} error={error} action={`Skip it this ${period(state)}`} onSubmit={() => {
                 if (!reason.trim()) return setError('Enter a short reason, so you both know later.');
-                void save('POST', '/api/session/skip', { key: item.key, reason }, () => setReason(''));
+                void save('POST', '/api/session/skip', { key: item.key, reason, ...(remindOn && { remindOn }) }, () => { setReason(''); setRemindOn(''); });
               }}>
                 <Field label="Why skip it?" hint="It stays owed, and its money is kept for it." value={reason} onValue={setReason} />
+                <Field label="Remind me again on" hint="If you like. The due date stays the same. Leave it empty to be reminded as usual." type="date" min={addDays(state.today, 1)} value={remindOn} onValue={setRemindOn} />
               </Form>}
               <a className="button" href={`#/not-paying/${item.refId}`}>Decide not to pay it at all</a>
             </details>

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, addMonths, dateInMonth, monthOf, todayIn } from '../src/money/index.ts';
 import { exportData } from '../src/server/backup.ts';
 import type { AppState, BillInput } from '../src/server/store.ts';
@@ -172,6 +172,50 @@ describe('between sessions', () => {
     const r = state.reminders.find((x) => x.label === 'Power')!;
     state = await s.ok('POST', '/api/snooze', { kind: r.kind, refId: r.refId, date: r.date, until: addDays(today, 3) });
     expect(state.reminders.some((x) => x.label === 'Power')).toBe(false);
+  });
+  it('keeps a put-off reminder quiet when the bill turns overdue, until the chosen day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-01-10T17:00:00Z') });
+    try {
+      s.db.prepare('UPDATE login_sessions SET expires_at = ?').run(Date.parse('2031-01-01'));
+      const bill = find(await s.ok('POST', '/api/bills', billInput({ name: 'Cable', ...due('2030-01-12') })), 'Cable');
+      const cable = (state: AppState) => state.reminders.find((r) => r.refId === bill.id);
+      const state = await s.ok('POST', '/api/snooze', { kind: 'due', refId: bill.id, date: '2030-01-12', until: '2030-02-01' });
+      expect(cable(state)).toBeUndefined();
+      vi.setSystemTime(new Date('2030-01-20T17:00:00Z'));
+      expect(cable(await s.ok('GET', '/api/state'))).toBeUndefined();
+      vi.setSystemTime(new Date('2030-02-01T17:00:00Z'));
+      expect(cable(await s.ok('GET', '/api/state'))).toMatchObject({ kind: 'overdue', date: '2030-01-12' });
+    } finally { vi.useRealTimers(); }
+  });
+  it('skips an early session bill and is reminded later, with that month still owed next time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-12-29T17:00:00Z') });
+    try {
+      s.db.prepare('UPDATE login_sessions SET expires_at = ?').run(Date.parse('2031-01-01'));
+      s.db.prepare('DELETE FROM bills WHERE name = ?').run('Power');
+      await s.ok('PUT', '/api/settings', { billDay: 1, timeZone: 'America/New_York' });
+      const cable = find(await s.ok('POST', '/api/bills', billInput({ name: 'Cable', expectedCents: 9_000, ...due('2030-01-01') })), 'Cable');
+      const key = `bill:${cable.id}`;
+      const quiet = (state: AppState) => !state.reminders.some((r) => r.refId === cable.id);
+      const start = async (m: string) => {
+        await s.ok('POST', '/api/session', { month: m, payerId: me });
+        await s.ok('PUT', '/api/session/step', { step: 'plan', checkingCents: 300_000 });
+        return s.ok('POST', '/api/session/plan', agree({ acceptShort: true }));
+      };
+      expect((await start('2030-01')).reminders).toContainEqual(expect.objectContaining({ refId: cable.id, date: '2030-01-01' }));
+      expect((await s.send('POST', '/api/session/skip', { key, reason: 'Cannot take payments', remindOn: '2029-12-29' })).statusCode).toBe(400);
+      expect(quiet(await s.ok('POST', '/api/session/skip', { key, reason: 'Cannot take payments', remindOn: '2030-02-01' }))).toBe(true);
+      expect(quiet(await s.ok('POST', '/api/session/undo', { key }))).toBe(false);
+      await s.ok('POST', '/api/session/skip', { key, reason: 'Cannot take payments', remindOn: '2030-02-01' });
+      let state = await s.ok('POST', '/api/session/finish', { skipRest: true });
+      expect(state).toMatchObject({ completedMonths: ['2030-01'], nextSession: '2030-02' });
+      expect(find(state, 'Cable').nextDue).toBe('2030-01-01');
+      vi.setSystemTime(new Date('2030-01-15T17:00:00Z'));
+      expect(quiet(await s.ok('GET', '/api/state'))).toBe(true);
+      vi.setSystemTime(new Date('2030-02-01T17:00:00Z'));
+      expect(quiet(await s.ok('GET', '/api/state'))).toBe(false);
+      state = await start('2030-02');
+      expect(item(state, 'Cable')).toMatchObject({ dues: ['2030-01-01', '2030-02-01'], plannedCents: 18_000 });
+    } finally { vi.useRealTimers(); }
   });
 });
 

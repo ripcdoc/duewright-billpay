@@ -2,6 +2,11 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+- **Skipping a bill or card can also put off its reminder.** Choose a day under "Remind me again on", for example when a company cannot take payments. The due date, what is owed and the money kept for it stay as they are. A reminder can be put off to any day too, not only for 3 days.
+- **Fixed:** a reminder put off before the due date came back early, once the bill was overdue.
+
 ## 0.18.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.

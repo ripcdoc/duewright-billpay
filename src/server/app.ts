@@ -28,7 +28,7 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
+  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, setSetting, snooze, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -600,8 +600,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: AgreeInput }>('/api/session/plan', body({
     planId: words(), overrides: exactly(planFields, Object.keys(planFields)), saveAhead: { type: 'object', additionalProperties: money }, acceptShort: flag,
   }), (req) => change(req, (p) => agreePlan(db, p, req.body)));
-  app.post<{ Body: { key: string; reason: string } }>('/api/session/skip', body({ key, reason: words(500) }), (req) =>
-    change(req, (p) => skip(db, p, req.body.key, req.body.reason.trim())));
+  app.post<{ Body: { key: string; reason: string; remindOn?: string } }>('/api/session/skip', body({ key, reason: words(500), remindOn: { type: 'string' } }, ['remindOn']), (req) =>
+    change(req, (p) => skip(db, p, req.body.key, req.body.reason.trim(), req.body.remindOn)));
   app.post<{ Body: { key: string } }>('/api/session/undo', body({ key }), (req) => change(req, (p) => undo(db, p, req.body.key)));
   app.post<{ Body: { accountId: string; done: boolean } }>('/api/session/transfer', body({ accountId: words(), done: flag }), (req) =>
     change(req, (p) => transfer(db, p, req.body.accountId, req.body.done)));
@@ -642,8 +642,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     body({ kind: words(20), refId: words(), date: { type: 'string' }, until: { type: 'string' } }), (req) => change(req, () => {
       const { kind, refId, date, until } = req.body;
       orUserError(() => { assertDate(date); assertDate(until); });
-      db.prepare(`INSERT INTO snoozes (kind, ref_id, date, until) VALUES (?, ?, ?, ?)
-        ON CONFLICT (kind, ref_id, date) DO UPDATE SET until = excluded.until`).run(kind, refId, date, until);
+      snooze(db, kind, refId, date, until);
     }));
   app.post<{ Body: { note: string } }>('/api/follow-ups', body({ note: words(500) }), (req) => change(req, (p) => {
     const note = req.body.note.trim();

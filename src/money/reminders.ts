@@ -103,9 +103,11 @@ export function otherReminders(input: {
 export const bySoonest = (reminders: Reminder[]): Reminder[] => [...reminders].sort((a, b) => a.daysLeft - b.daysLeft);
 
 export type Snooze = { kind: string; refId: string; date: ISODate; until: ISODate };
+/** A bill that turns overdue is still the same reminder, so putting it off lasts until the day someone chose. */
+export const snoozeKind = (kind: string): string => (kind === 'overdue' ? 'due' : kind);
 /** A snooze covers one due date only, so the next one reminds as usual. */
 export const isSnoozed = (r: Reminder, snoozes: Snooze[], today: ISODate): boolean =>
-  snoozes.some((s) => s.refId === r.refId && s.date === r.date && s.kind === r.kind && today < s.until);
+  snoozes.some((s) => s.refId === r.refId && s.date === r.date && snoozeKind(s.kind) === snoozeKind(r.kind) && today < s.until);
 
 /** A finished task comes back next time, or never if it was a one-time job. */
 export function taskDone(task: Task, today: ISODate): ISODate | null {

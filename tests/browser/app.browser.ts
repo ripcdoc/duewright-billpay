@@ -370,6 +370,41 @@ it('asks again when an amount is far from the usual one, and keeps the reason', 
   await fits();
 });
 
+it('puts a reminder off to a chosen day, from a skipped bill or from the reminder', async () => {
+  await createAccount();
+  await page.evaluate(async (nextDue) => {
+    const send = (method: string, url: string, body: object) => fetch(url, { method, headers: { 'content-type': 'application/json', 'x-duewright': '1' }, body: JSON.stringify(body) });
+    const bill = (name: string) => send('POST', '/api/bills', { name, category: null, website: null, phone: null, notes: null, autopay: false, priority: 'required', everyMonths: 1, everyWeeks: null,
+      nextDue, dueDay: Number(nextDue.slice(8)), expectedCents: 5_000, amountIsEstimate: false, balanceCents: null, paidFrom: 'checking', saveAhead: false, heldIn: null, leadDays: [7], consequence: null });
+    await send('PUT', '/api/settings', { billDay: 1, timeZone: 'America/New_York' });
+    for (const name of ['Sample cable', 'Sample water']) await bill(name);
+    await send('POST', '/api/setup-done', {});
+  }, day(1));
+  await open('/session');
+  await page.reload();
+  await press('Start for real');
+  await answerBalances('1000');
+  await press('Use this plan and start paying');
+  await heading('Sample cable');
+  await page.getByText('Not paying it now').click();
+  await type('Why skip it?', 'They cannot take payments');
+  await type('Remind me again on', day(30));
+  await page.getByText('The due date stays the same.').waitFor();
+  await fits();
+  await press('Skip it this month');
+  await heading('Sample water');
+  await open('/reminders');
+  await heading('Sample water');
+  expect(await page.getByRole('heading', { name: 'Sample cable' }).count()).toBe(0);
+  await page.getByText('Remind me on another day').click();
+  await press('Remind me then');
+  await page.getByText('Choose a later day.').waitFor();
+  await type('Remind me again on', day(30));
+  await fits();
+  await press('Remind me then');
+  await page.getByRole('heading', { name: 'Sample water' }).waitFor({ state: 'detached' });
+});
+
 it('signs in with a second step, and warns when backups stop', async () => {
   await createAccount();
   await open('/settings');

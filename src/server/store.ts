@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, bySoonest, cardDueFrom, cardReminders, daysBetween, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, fundUsed, isFrequent, isRepeating, isSnoozed, isWeekly, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
+import { addDays, bySoonest, cardDueFrom, cardReminders, daysBetween, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, fundUsed, isFrequent, isRepeating, isSnoozed, isWeekly, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, snoozeKind, sum, todayIn } from '../money/index.ts';
 import type { Bill, Card, CardOrder, DebtItem, Fund, NotPaying, PaySchedule, PlanSettings, PricePaid, PriceRise, Reminder, SessionKey, Snooze, Task } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
@@ -233,6 +233,15 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
     return price.rise || price.recentCents !== null ? [price] : [];
   });
 }
+
+/** Keeps one reminder quiet until a day. What is owed, and when, stays as it is. */
+export function snooze(db: Db, kind: string, refId: string, date: string, until: string): void {
+  // A snooze from an earlier version may have been saved for the overdue bill.
+  endSnooze(db, kind, refId, date);
+  db.prepare('INSERT INTO snoozes (kind, ref_id, date, until) VALUES (?, ?, ?, ?)').run(snoozeKind(kind), refId, date, until);
+}
+export const endSnooze = (db: Db, kind: string, refId: string, date: string) =>
+  db.prepare('DELETE FROM snoozes WHERE kind IN (?, ?) AND ref_id = ? AND date = ?').run(kind, snoozeKind(kind) === 'due' ? 'overdue' : kind, refId, date);
 
 export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'selfUpdate' | 'email' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');

@@ -37,6 +37,7 @@ export function Reminders() {
           {r.kind === 'review' && <button className="primary" disabled={busy} onClick={() => snooze(r, FOR_GOOD)}>Keep it as it is</button>}
           {r.kind === 'review' && <a className="button" href={`#/${state.bills.some((b) => b.id === r.refId) ? 'bills' : 'cards'}/${r.refId}`}>Look at it</a>}
           <button disabled={busy} onClick={() => snooze(r, addDays(state.today, SNOOZE_DAYS))}>Remind me in {SNOOZE_DAYS} days</button>
+          {(r.kind === 'due' || r.kind === 'overdue' || r.kind === 'cardDue') && <AnotherDay onChoose={(until) => snooze(r, until)} />}
         </section>
       ))}
       <section>
@@ -50,6 +51,22 @@ export function Reminders() {
         <FollowUps />
       </section>
     </Screen>
+  );
+}
+
+/** Puts a reminder off to a chosen day, such as when a company cannot take payments. */
+function AnotherDay({ onChoose }: { onChoose: (until: string) => void }) {
+  const { state } = useApp();
+  const { busy } = useSave();
+  const [error, setError] = useState('');
+  const [day, setDay] = useState('');
+  return (
+    <details>
+      <summary>Remind me on another day</summary>
+      <Form busy={busy} error={error} action="Remind me then" onSubmit={() => (day > state.today ? onChoose(day) : setError('Choose a later day.'))}>
+        <Field label="Remind me again on" hint="It stays owed, and the due date stays the same." type="date" min={addDays(state.today, 1)} value={day} onValue={setDay} />
+      </Form>
+    </details>
   );
 }
 
