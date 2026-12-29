@@ -2,9 +2,9 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Unreleased
+## 0.21.1
 
-The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.
+The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot. As with every update, finish or cancel an open bill session first.
 
 - **Fixed: what is left in checking could be too high after an update.** Payments you had already ticked as having left the account were not taken off, although your last session made them after you typed in the balance. The update puts this right, so you don't need to type anything again.
 - **Changing a bill in the middle of a session now counts right away.** The session keeps what the bill needs now before it suggests anything extra for a card. Before, it kept using the amount from when you agreed the plan. A bill you add during a session is shown and counted too.
