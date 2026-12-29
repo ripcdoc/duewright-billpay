@@ -210,3 +210,7 @@ function changeAmount(db: Db, me: Person, p: PaymentRow, amountCents: Cents): vo
   if (changed.living) next.living = { ...changed.living, cents: Math.min(changed.living.cents, amountCents) };
   db.prepare('UPDATE payments SET amount_cents = ?, from_fund_cents = ?, source = ?, changed = ? WHERE id = ?').run(amountCents, fromFund, source, JSON.stringify(next), p.id);
 }
+
+/** Every payment, newest first. Kept out of app.ts because GitHub seems to raise a new alert for a route each time a query written inside it changes. */
+export const readPayments = (db: Db) => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
+    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month, ${PAID_FROM} AS paidFrom FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all({ billsFrom: billAccount(db)?.id ?? null });

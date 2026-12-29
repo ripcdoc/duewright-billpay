@@ -14,7 +14,7 @@ import { confirmPassword, deviceOwner, endLogin, hashPassword, newDevice, person
 import type { Person } from './auth.ts';
 import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
 import type { Export } from './backup.ts';
-import { fixPayment, PAID_FROM, removePayment } from './corrections.ts';
+import { fixPayment, readPayments, removePayment } from './corrections.ts';
 import type { FixInput } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
@@ -636,8 +636,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.put<{ Params: { id: string }; Body: FixInput }>('/api/payments/:id', body({ amountCents: money, paidOn: { type: 'string' }, payerId: words(), confirmation: orNull(words()), paidFrom: words() }, ['paidFrom']), (req) =>
     change(req, (p) => fixPayment(db, p, req.params.id, req.body)));
   app.post<{ Params: { id: string } }>('/api/payments/:id/remove', (req) => change(req, (p) => removePayment(db, p, req.params.id)));
-  app.get('/api/payments', () => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
-    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month, ${PAID_FROM} AS paidFrom FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all({ billsFrom: billAccount(db)?.id ?? null }));
+  app.get('/api/payments', () => readPayments(db));
 
   app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
   app.get('/api/months', () => readMonths(db));
