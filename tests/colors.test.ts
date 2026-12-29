@@ -43,7 +43,7 @@ it.each([['light', light], ['dark', dark]])('keeps text and marks easy to tell a
 it('names every color by its job, so no screen stays light in the dark', () => {
   const rules = css.slice(css.indexOf('*, *::before'));
   expect(rules).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);
-  const alwaysPlum = /^\s*(\.panel|\.pay-card|\.top|\.side|body \{ background: var\(--white\))/;
+  const alwaysPlum = /^\s*(\.panel|\.pay-card|\.top|\.side|\.sky|body \{ background: var\(--white\))/;
   const wrong = rules.split('\n').filter((line) => /var\(--(plum|white|warm-white)\)/.test(line) && !alwaysPlum.test(line));
   expect(wrong).toEqual([]);
 });

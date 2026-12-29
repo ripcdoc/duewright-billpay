@@ -1,5 +1,5 @@
 import logoWithTagline from '../../assets/brand/logo/duewright-tagline.svg';
-import mascot from '../../assets/brand/mascot/dewey-hoot.png';
+import mascot from '../../assets/brand/mascot/dewey-hoot.webp';
 import logo from '../../assets/brand/logo/duewright-full.svg';
 import logoOnDark from '../../assets/brand/logo/duewright-white.svg';
 
@@ -23,7 +23,7 @@ export const branding = {
     warmWhite: '#F9F5F0',
   },
   logo: { withTagline: logoWithTagline, full: logo, onDark: logoOnDark },
-  /** Dewey Hoot. Welcome card and empty screens only, never with overdue bills, shortfalls or errors. */
+  /** Dewey Hoot. Sign-in page, welcome card and empty screens only, never with overdue bills, shortfalls or errors. */
   mascot: {
     image: mascot,
     alt: 'Dewey Hoot, an owl in round glasses, a hat and a plum uniform, saluting.',

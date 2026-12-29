@@ -1,6 +1,7 @@
 # Dewey Hoot, the Duewright mascot
 
 File: dewey-hoot.png (transparent background, 636 x 825)
+For screens: dewey-hoot.webp, the same picture and size in a much smaller file
 
 - Use on: onboarding welcome card, empty states, user guide, small footer nod.
 - Do not use on: overdue bills, shortfalls, error messages.

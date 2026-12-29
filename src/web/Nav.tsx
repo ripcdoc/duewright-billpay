@@ -2,7 +2,7 @@ import { branding } from './branding.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import { comeBackTo } from './nav.ts';
-import { Row, Screen, useApp } from './ui.tsx';
+import { Row, Screen, SignOut, useApp } from './ui.tsx';
 
 type Place = { href: string; title: string; icon: IconName; detail?: string; areas: string[] };
 const MAIN: Place[] = [
@@ -50,7 +50,7 @@ export const SideMenu = ({ path }: { path: string }) => (
     {MAIN.map((p) => <a key={p.href} href={`#${p.href}`} onClick={leave} {...current(isAt(p, path))}><Icon name={p.icon} />{p.title}</a>)}
     <p>More</p>
     {MORE.map((p) => <a key={p.href} href={`#${p.href}`} onClick={leave} {...current(isAt(p, path))}><Icon name={p.icon} />{p.title}</a>)}
-    <Version />
+    <div className="side-end"><SignOut /><Version /></div>
   </nav>
 );
 
@@ -71,5 +71,6 @@ export function Tabs({ path }: { path: string }) {
 export const More = () => (
   <Screen title="More">
     <div className="rows">{MORE.map((p) => <Row key={p.href} href={p.href} title={p.title} detail={p.detail} icon={p.icon} goes />)}</div>
+    <SignOut />
   </Screen>
 );
