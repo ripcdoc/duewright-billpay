@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports and ideas are welcome. This is a small project with one maintainer, so not every idea will be taken up.
+Bug reports and ideas are welcome. This is a small project with one maintainer, so not every idea will be taken up. Everyone taking part is asked to follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 **Everything here is public.** Never include real amounts, balances, account details, names, databases, backups or unredacted screenshots. Use made-up ones.
 
