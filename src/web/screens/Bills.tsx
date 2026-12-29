@@ -5,7 +5,7 @@ import type { AppState, BillInput, BillRecord, Consequence, SavingsMove } from '
 import { downloadCsv } from '../csv.ts';
 import { Icon } from '../icons.tsx';
 import { backTo, takeDraft } from '../nav.ts';
-import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, partPaid, Row, Screen, Select, showDate, TextArea, useApp, useSave } from '../ui.tsx';
+import { asText, Check, Chip, EmptyState, Field, Form, MoneyField, Notice, partPaid, Row, Screen, Select, SessionOpenNote, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { PayCard } from './Cards.tsx';
 import { PriceRise } from './Regular.tsx';
 import { NotesRow } from './Notes.tsx';
@@ -157,6 +157,7 @@ export function BillForm({ id }: { id: string | null }) {
 
   return (
     <Screen title={old?.name ?? 'Add a bill or debt'} back={backTo('/bills')}>
+      {!old?.endDate && <SessionOpenNote kind="bill" isNew={!old} />}
       {old && !old.endDate && (old.balanceCents !== null || activeDue(old)) && <a className="button primary" href={`#/pay/bill/${old.id}`}>Pay or record a payment</a>}
       {old?.endDate && <Notice>This bill ended on {showDate(old.endDate)}. <a href={`#/bill-history/bill/${old.id}`}>See what was paid</a></Notice>}
       {old && !old.endDate && partPaid(old) && <Notice><strong>{partPaid(old)}.</strong> The other {formatMoney(owedFor(old))} is still owed.</Notice>}

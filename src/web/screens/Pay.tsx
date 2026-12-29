@@ -50,7 +50,7 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   const paidFrom = pickedFrom ?? usualFrom;
   const record = (cents: number, why: string | null, restOwed?: boolean) => {
     const duesCovered = Number(covers);
-    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why, ...(paidFrom !== usualFrom && { paidFrom }), ...(restOwed !== undefined && { restOwed }) },
+    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why, ...(bill && item.dues[0] && { due: item.dues[0] }), ...(paidFrom !== usualFrom && { paidFrom }), ...(restOwed !== undefined && { restOwed }) },
       (s) => onPaid(s, cents, duesCovered, restOwed === true || (bill?.partPaidCents ?? 0) > 0));
   };
 

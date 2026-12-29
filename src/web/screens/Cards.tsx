@@ -3,7 +3,7 @@ import { formatMoney, parseMoney, payoff, payoffCards, monthOf } from '../../mon
 import type { AppState, CardRecord } from '../../server/store.ts';
 import { Icon } from '../icons.tsx';
 import { backTo } from '../nav.ts';
-import { asText, EmptyState, Field, Form, minimumPaid, MoneyField, Notice, readAmounts, Row, Screen, showMonth, useApp, useSave } from '../ui.tsx';
+import { asText, EmptyState, Field, Form, minimumPaid, MoneyField, Notice, readAmounts, Row, Screen, SessionOpenNote, showMonth, useApp, useSave } from '../ui.tsx';
 import { describeChoice } from './Bills.tsx';
 import { NotesRow } from './Notes.tsx';
 
@@ -101,6 +101,7 @@ export function CardForm({ id }: { id: string | null }) {
   }
   return (
     <Screen title={old?.name ?? 'Add a card'} back={backTo('/cards')}>
+      {old && !old.endDate && <SessionOpenNote kind="card" isNew={false} />}
       {old?.notPaying && (
         <Notice>
           <p>{describeChoice(old.notPaying)}</p>

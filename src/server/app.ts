@@ -627,7 +627,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: { skipRest: boolean } }>('/api/session/finish', body({ skipRest: flag }), (req) => change(req, (p) => finishSession(db, p, req.body.skipRest)));
   app.post('/api/session/cancel', (req) => change(req, (p) => cancelSession(db, p)));
 
-  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)), restOwed: flag, paidFrom: words() }, ['note', 'restOwed', 'paidFrom']), (req) =>
+  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)), restOwed: flag, paidFrom: words(), due: { type: 'string' } }, ['note', 'restOwed', 'paidFrom', 'due']), (req) =>
     change(req, (p) => pay(db, p, req.body)));
   app.post<{ Body: OneOffInput }>('/api/one-offs', body({ ...paymentFields, label: words(), source: oneOf('unexpected', 'checking', 'living', 'emergency'), paidFrom: words() }, ['paidFrom']), (req) =>
     change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));
