@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { activeCardDue, activeDue, amountDue, cardMinimum, describePaydays, formatMoney, isMonthly, owedFor } from '../../money/index.ts';
 import type { BillRecord, CardRecord } from '../../server/store.ts';
 import { branding } from '../branding.ts';
-import { Form, Notice, partPaid, Screen, showDate, TextArea, useApp, useSave } from '../ui.tsx';
+import { Form, goneFrom, Notice, partPaid, Screen, showDate, TextArea, useApp, useSave } from '../ui.tsx';
 import { describeChoice, often } from './Bills.tsx';
 import { NotReal, useTitle } from './Records.tsx';
 
@@ -99,8 +99,8 @@ export function Handover() {
       {accounts.length > 0 && (
         <section>
           <h2>Where the money is</h2>
-          <div className="rows">{accounts.map((a) => <Entry key={a.id} title={`${a.name}${four(a)}`} {...(a.balanceOn && { amount: formatMoney(a.balanceCents) })} lines={[
-            a.balanceOn ? `Balance entered ${showDate(a.balanceOn)}` : 'Balance not entered',
+          <div className="rows">{accounts.map((a) => <Entry key={a.id} title={`${a.name}${four(a)}`} {...(a.balanceOn && { amount: formatMoney(a.balanceCents - goneFrom(state, a)) })} lines={[
+            a.balanceOn ? `Balance entered ${showDate(a.balanceOn)}${goneFrom(state, a) > 0 ? ', less payments and transfers not in it yet' : ''}` : 'Balance not entered',
             ...funds.filter((f) => f.accountId === a.id && f.balanceCents > 0).map((f) => `${formatMoney(f.balanceCents)} for ${f.label}`)]} />)}</div>
         </section>
       )}

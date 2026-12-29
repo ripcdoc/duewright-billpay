@@ -36,6 +36,8 @@ export type Price = { billId: string; rise: PriceRise | null; recentCents: numbe
 export type Plan = { id: string; name: string; settings: PlanSettings };
 export type MonthPlan = { month: SessionKey; planId: string; overrides: Partial<PlanSettings> };
 
+/** A payment or a savings transfer that nobody has ticked as having left checking. */
+export type Uncleared = { id: string; kind: 'payment' | 'transfer'; label: string; cents: number; paidOn: string };
 export type AppState = {
   version: string;
   today: string;
@@ -75,7 +77,9 @@ export type AppState = {
   /** Payments from checking that have not left the account yet. */
   unclearedCents: number;
   /** Those payments one by one, so they can be ticked off. */
-  uncleared: Array<{ id: string; label: string; cents: number; paidOn: string }>;
+  uncleared: Uncleared[];
+  /** What was recorded but is not taken off the checking balance that was entered. null without one checking account, or before its balance is entered. */
+  notInBalance: { paidCents: number; movedCents: number } | null;
   /** Months, or paydays when there are several a month. */
   completedMonths: SessionKey[];
   /** The session still to do, or the one that is open. */
@@ -234,6 +238,36 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
   });
 }
 
+/** Everything that takes money out of checking. A transfer with no account to come from is from checking too. */
+const FROM_CHECKING = `
+  SELECT id, 'payment' AS kind, label, amount_cents - from_fund_cents AS cents, paid_on AS paidOn, cleared, in_balance, rowid AS n
+    FROM payments WHERE source <> 'other' AND amount_cents > from_fund_cents
+  UNION ALL
+  SELECT t.id, 'transfer', 'Moved to ' || a.name, t.amount_cents, t.moved_on, t.cleared, t.in_balance, t.rowid
+    FROM transfers t JOIN accounts a ON a.id = t.to_account_id WHERE ${isFromChecking('t')}`;
+function isFromChecking(t: string) { return `(${t}.from_account_id IS NULL OR ${t}.from_account_id IN (SELECT id FROM accounts WHERE type = 'checking'))`; }
+export const readUncleared = (db: Db) =>
+  db.prepare(`SELECT id, kind, label, cents, paidOn FROM (${FROM_CHECKING}) WHERE cleared = 0 ORDER BY paidOn, kind, n`).all() as Uncleared[];
+function readNotInBalance(db: Db, accounts: Account[]): AppState['notInBalance'] {
+  const checking = accounts.filter((a) => a.type === 'checking');
+  if (checking.length !== 1 || checking[0]!.balanceOn === null) return null;
+  const rows = db.prepare(`SELECT kind, sum(cents) AS cents FROM (${FROM_CHECKING}) WHERE in_balance = 0 GROUP BY kind`).all() as Array<Pick<Uncleared, 'kind' | 'cents'>>;
+  const of = (kind: Uncleared['kind']) => rows.find((r) => r.kind === kind)?.cents ?? 0;
+  return { paidCents: of('payment'), movedCents: of('transfer') };
+}
+/** Call when a checking balance is entered: what has left the account by then is already off it. The rest is not. */
+export function checkingEntered(db: Db): void {
+  for (const table of ['payments', 'transfers']) db.prepare(`UPDATE ${table} SET in_balance = cleared`).run();
+}
+/** `withBalance` is for ticks made while entering the balance, so that balance already has them taken off. */
+export function setCleared(db: Db, ids: string[], cleared: boolean, withBalance = false): void {
+  for (const id of ids) {
+    const changes = ['payments', 'transfers'].map((table) => db.prepare(`UPDATE ${table} SET cleared = ?, in_balance = CASE WHEN ? THEN 1 WHEN ? THEN in_balance ELSE 0 END WHERE id = ?`)
+      .run(Number(cleared), Number(cleared && withBalance), Number(cleared), id).changes);
+    if (sum(changes) !== 1) throw new UserError('That payment was not found', 404);
+  }
+}
+
 /** Keeps one reminder quiet until a day. What is owed, and when, stays as it is. */
 export function snooze(db: Db, kind: string, refId: string, date: string, until: string): void {
   // A snooze from an earlier version may have been saved for the overdue bill.
@@ -257,8 +291,7 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
   const next = session?.month ?? nextSession(today, schedule, completedMonths);
   const lastPlan = today >= sessionDay(next, schedule) ? undefined
     : db.prepare("SELECT progress FROM sessions WHERE status = 'completed' ORDER BY month DESC LIMIT 1").get() as { progress: string } | undefined;
-  const uncleared = (db.prepare(`SELECT id, label, amount_cents - from_fund_cents AS cents, paid_on AS paidOn FROM payments
-    WHERE cleared = 0 AND source <> 'other' AND amount_cents > from_fund_cents ORDER BY paid_on, rowid`).all() as AppState['uncleared']);
+  const uncleared = readUncleared(db);
   const debtItems = (db.prepare('SELECT * FROM debt_items ORDER BY deadline').all() as Row[])
     .map((r) => ({ id: r.id, billId: r.bill_id, title: r.title, deadline: r.deadline, notes: r.notes, done: bool(r.done) }));
   const tasks = readTasks(db);
@@ -280,7 +313,7 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
     ...otherReminders({ today, schedule, session: session || bills.length + cards.length === 0 ? null : next, checkups, tasks, choices }),
   ]).filter((r) => !isSnoozed(r, snoozes, today));
   return {
-    ...extra, me, today, completedMonths, session, uncleared, debtItems, tasks, checkups, reminders,
+    ...extra, me, today, completedMonths, session, uncleared, notInBalance: readNotInBalance(db, accounts), debtItems, tasks, checkups, reminders,
     nextSession: next, heldCents: lastPlan ? JSON.parse(lastPlan.progress).plan?.heldCents ?? 0 : 0, emergencyUsedCents: emergencyUsed(db).usedCents, refill: readRefill(db, funds),
     twoStep: hasTwoStep(db, me.id) ? { backupCodesLeft: backupCodesLeft(db, me.id) } : null,
     people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
@@ -345,13 +378,16 @@ export type Transfer = {
   fromId: string | null; from: string | null; toId: string | null; to: string | null;
   /** 1 when savings paid a bill, so the money left the accounts for good. */
   paid: number;
+  /** Whether it has left checking, 0 or 1. null when it did not come from checking. */
+  cleared: number | null;
 };
 /** Everything that left or reached an account other than ordinary payments from checking, newest first. */
 export const readTransfers = (db: Db): Transfer[] => db.prepare(`
   SELECT t.*, a.name AS "from", b.name AS "to", p.name AS movedBy FROM (
-    SELECT rowid AS n, id, moved_on AS movedOn, amount_cents AS cents, reason, moved_by, from_account_id AS fromId, to_account_id AS toId, 0 AS paid FROM transfers
+    SELECT rowid AS n, id, moved_on AS movedOn, amount_cents AS cents, reason, moved_by, from_account_id AS fromId, to_account_id AS toId, 0 AS paid,
+      CASE WHEN ${isFromChecking('transfers')} THEN cleared END AS cleared FROM transfers
     UNION ALL
-    SELECT rowid, id, paid_on, from_fund_cents, label, paid_by, from_account_id, NULL, 1 FROM payments WHERE from_fund_cents > 0 AND from_account_id IS NOT NULL
+    SELECT rowid, id, paid_on, from_fund_cents, label, paid_by, from_account_id, NULL, 1, NULL FROM payments WHERE from_fund_cents > 0 AND from_account_id IS NOT NULL
   ) t JOIN people p ON p.id = t.moved_by LEFT JOIN accounts a ON a.id = t.fromId LEFT JOIN accounts b ON b.id = t.toId
   ORDER BY t.movedOn DESC, t.paid, t.n DESC`).all() as Transfer[];
 

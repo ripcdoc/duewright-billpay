@@ -89,8 +89,8 @@ export function commitImport(db: Db, proposal: ImportProposal, choices: Record<s
         }
       }
       for (const p of s.payments) {
-        db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, amount_cents, source, paid_on, paid_by, cleared, note)
-          VALUES (?, ?, ?, ?, ?, ?, 'checking', ?, ?, 1, ?)`)
+        db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, amount_cents, source, paid_on, paid_by, cleared, in_balance, note)
+          VALUES (?, ?, ?, ?, ?, ?, 'checking', ?, ?, 1, 1, ?)`)
           .run(randomUUID(), (p.billKey && billIds.get(p.billKey)) ?? null, (p.cardKey && cardIds.get(p.cardKey)) ?? null, sessionId,
             p.label, p.amountCents, s.date, payer, p.note);
       }

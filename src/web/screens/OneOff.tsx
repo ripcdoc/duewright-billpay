@@ -102,7 +102,7 @@ export function OneOff() {
         if (!chosen) return setError('Choose where the money comes from.');
         void save('POST', '/api/one-offs', { id, label, amountCents: cents, source, paidOn, payerId, confirmation: null }, () => next('again'));
       }}>
-        <MoneyField label="How much is in checking right now?" hint={`${formatMoney(state.unclearedCents)} has not cleared yet and ${formatMoney(kept.unpaidCents)} is for bills and savings not paid yet. Both are kept back.`}
+        <MoneyField label="How much is in checking right now?" hint={`${formatMoney(state.unclearedCents)} of payments and transfers has not left it yet, and ${formatMoney(kept.unpaidCents)} is for bills and savings not paid yet. Both are kept back.`}
           value={checking} onValue={setChecking} />
         <fieldset>
           <legend>Where should the money come from?</legend>

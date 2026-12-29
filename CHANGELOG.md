@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.
+
+- **Checking shows what should be left after your session.** The Savings screen takes the payments and savings transfers you recorded off the balance you typed in, and shows both. The end of a session shows it too. Deposits and everyday spending are not known, so your bank will show something else. The balance you typed in is kept, and each session still starts from a new one.
+- **Money you moved to savings is kept back until the bank shows it.** It is now on the list "Which of these have left your account?", next to your payments. Before, a session or "Something came up" could count that money a second time if the bank had not moved it yet. The first session after the update may ask about a transfer you made earlier.
+- **Enter the checking balance on any day,** and tick what has left it on the same screen.
+
 ## 0.19.0
 
 The database is not changed. A fix and a few small additions.

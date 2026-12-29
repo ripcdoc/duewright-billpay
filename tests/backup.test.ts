@@ -25,7 +25,7 @@ function fillEverything(db: Db) {
     INSERT INTO funds VALUES ('f', 'Tax', 'bill', 'tax', 'sav', 11000, NULL, '2030-01'), ('e', 'Emergency', 'emergency', NULL, 'sav', 50000, 100000, NULL);
     INSERT INTO month_plans VALUES ('2030-01', 'normal', '{"livingCents":15000}');
     INSERT INTO sessions VALUES ('s', '2030-01', 'completed', 'a', '2030-01-03', '2030-01-03', '{}');
-    INSERT INTO payments VALUES ('p', 'tax', NULL, 's', 'Tax', '2030-01-31', 60000, 60000, 'f', 'savings', '2030-01-03', 'a', 'OK-1', 1, NULL${versionOf(db) >= 12 ? ", '{}'" : ''}${versionOf(db) >= 13 ? ", 'sav'" : ''});
+    INSERT INTO payments VALUES ('p', 'tax', NULL, 's', 'Tax', '2030-01-31', 60000, 60000, 'f', 'savings', '2030-01-03', 'a', 'OK-1', 1, NULL${versionOf(db) >= 12 ? ", '{}'" : ''}${versionOf(db) >= 13 ? ", 'sav'" : ''}${versionOf(db) >= 15 ? ', 1' : ''});
     INSERT INTO skips VALUES ('k', 's', NULL, 'c', 'Waiting', 'b');
     INSERT INTO fund_movements VALUES ('m', 'f', -60000, 'Paid', 's', 'p', '2030-01-03', 'a');
     INSERT INTO audit_log VALUES (7, '2030-01-03', 'a', 'note', 'Hello'), (9, '2030-01-04', NULL, 'note', 'Later');
@@ -33,7 +33,7 @@ function fillEverything(db: Db) {
   // An older database does not have these tables yet.
   if (versionOf(db) >= 13) db.exec(`
     INSERT INTO bill_notes VALUES ('bn', 'tax', NULL, 'Called, they waived the fee', '2030-01-03', 'a'), ('cn', NULL, 'c', 'New card', '2030-01-04', 'b');
-    INSERT INTO transfers VALUES ('tr', NULL, 'sav', 5000, 'Set aside for Tax', '2030-01-03', 'a');
+    INSERT INTO transfers VALUES ('tr', NULL, 'sav', 5000, 'Set aside for Tax', '2030-01-03', 'a'${versionOf(db) >= 15 ? ', 1, 1' : ''});
   `);
   if (versionOf(db) >= 4) db.exec("INSERT INTO pushes_sent VALUES ('due', 'tax', '2031-02-28', 30, '2031-01-29T14:00:00Z')");
   if (versionOf(db) >= 8) db.exec("UPDATE bills SET price_seen_cents = 60000 WHERE id = 'tax'");
