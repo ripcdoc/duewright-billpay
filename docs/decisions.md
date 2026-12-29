@@ -60,6 +60,7 @@ How Duewright handles money and why, and what is still waiting for the owner's a
 4. "Take this back" in a session takes back every part paid in that session.
 5. A bill paid in parts counts once when the app looks for price increases.
 6. Bills still to do in a session count as unpaid too, not only the skipped ones, so an extra card payment is never offered ahead of them.
+7. When a bill has missed several dates and only some are paid, the money for the others stays kept for them. The owner asked for this fix on 2026-12-28.
 
 ## Assumed, please confirm (corrections, after the code review)
 
