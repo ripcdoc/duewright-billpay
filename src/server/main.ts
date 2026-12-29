@@ -4,7 +4,8 @@ import { buildApp } from './app.ts';
 import { timeZoneOf } from './store.ts';
 import { nightlyBackup } from './backup.ts';
 import { openDatabase } from './db.ts';
-import { emailReminders, emailTargetFrom } from './email.ts';
+import { emailSettings } from './email-settings.ts';
+import { emailTargetFrom } from './email.ts';
 import { pushTargetFrom, sendReminders } from './push.ts';
 import { selfUpdater } from './self-update.ts';
 import { updateChecker } from './updates.ts';
@@ -16,12 +17,12 @@ const port = Number(process.env.DUEWRIGHT_PORT ?? 8080);
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
 
 const pushTarget = pushTargetFrom(process.env);
-const emailTarget = emailTargetFrom(process.env);
+const email = emailSettings(dataDir, emailTargetFrom(process.env));
 const updates = process.env.DUEWRIGHT_UPDATE_CHECK === 'off' ? null : updateChecker(version);
 
 const db = openDatabase(join(dataDir, 'duewright.db'));
 const backupFolder = join(dataDir, 'backups');
-const app = buildApp(db, { backupFolder, version, selfUpdate: selfUpdater(join(dataDir, 'update')), ...(updates && { update: updates.status }), ...(existsSync(webFolder) && { webFolder }) });
+const app = buildApp(db, { backupFolder, version, email, selfUpdate: selfUpdater(join(dataDir, 'update')), ...(updates && { update: updates.status }), ...(existsSync(webFolder) && { webFolder }) });
 
 function backUp() {
   try {
@@ -33,7 +34,7 @@ function backUp() {
 function hourly() {
   backUp();
   void updates?.check();
-  if (emailTarget) emailReminders(db, emailTarget).catch((error) => console.error('Email reminders were not sent. Trying again in an hour.', error));
+  void email.remind(db);
   if (pushTarget) sendReminders(db, pushTarget).catch((error) => console.error('Phone reminders were not sent. Trying again in an hour.', error));
 }
 hourly();

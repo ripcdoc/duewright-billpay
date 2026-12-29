@@ -2,9 +2,9 @@ import { createTransport } from 'nodemailer';
 import type { Db } from './db.ts';
 import { sendNew } from './push.ts';
 
-/** Where to send reminders by email. Nothing is sent until a mail server, a sender and a recipient are set. */
+/** Where to send reminders by email. This reads the server's own settings. Most people use the app's instead: see email-settings.ts. */
 export type EmailTarget = { host: string; port: number; user: string | null; password: string | null; from: string; to: string[] };
-type Message = { from: string; to: string[]; subject: string; text: string };
+export type Message = { from: string; to: string[]; subject: string; text: string };
 export type Mailer = (message: Message) => Promise<unknown>;
 
 export function emailTargetFrom(env: Record<string, string | undefined>): EmailTarget | null {
@@ -24,10 +24,12 @@ export function mailerFor(target: EmailTarget): Mailer {
   const transport = createTransport({
     host: target.host, port: target.port, secure: target.port === 465, requireTLS: !local, ignoreTLS: local,
     ...(target.user && { auth: { user: target.user, pass: target.password! } }),
-    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000,
+    dnsTimeout: 10_000, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000,
   });
   return (message) => transport.sendMail(message);
 }
+
+export const TEST_MESSAGE = { subject: 'Duewright: test message', text: 'Email reminders are set up. Bill reminders will arrive like this one.\n' };
 
 /** Emails every reminder that has not been emailed yet, as one message. Returns how many it held. */
 export const emailReminders = (db: Db, target: EmailTarget, now = new Date(), send = mailerFor(target)): Promise<number> =>

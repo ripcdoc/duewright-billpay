@@ -2,15 +2,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/server/app.ts';
+import type { AppOptions } from '../src/server/app.ts';
 import { openDatabase } from '../src/server/db.ts';
 import type { AppState, BillInput } from '../src/server/store.ts';
 
 /** A running app on a throwaway database. */
-export function testServer() {
+export function testServer(options: Partial<AppOptions> = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'duewright-'));
   const backupFolder = join(folder, 'backups');
   const db = openDatabase(join(folder, 'duewright.db'));
-  const app = buildApp(db, { backupFolder, version: 'test' });
+  const app = buildApp(db, { backupFolder, version: 'test', ...options });
   let cookie = '';
   const send = async (method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, headers: Record<string, string> = {}) => {
     const res = await app.inject({ method, url, headers: { 'x-duewright': '1', cookie, ...headers }, ...(payload && { payload }) });

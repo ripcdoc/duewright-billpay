@@ -199,7 +199,16 @@ Off by default. To turn them on, set the server and topic in `.env`, then run `d
 
 ### Reminders by email
 
-Off by default. Email and phone reminders are separate, so you can use either or both. Fill in these lines in `.env`:
+Off by default. People turn this on in the app, under **Settings, Reminders by email**. No server setting is needed. Email and phone reminders are separate, so you can use either or both.
+
+What to know as the person who runs the server:
+
+- The settings are in `email.json` in the data folder, readable only by the account that runs Duewright. The mail password in it is not encrypted, because Duewright needs it to sign in by itself.
+- That file is not in Duewright's nightly or other backups, nor in the downloaded file. A snapshot or backup of the whole server does include it. After moving to a new server, set email up again in the app.
+- Changing the mail account asks for the person's own Duewright password. The app only accepts a named mail server on port 587, 465 or 2525, with an encrypted connection.
+- Some hosting companies block outgoing mail. The app then says that the mail server could not be reached.
+
+You can also set it up on the server, for example to use a mail server on the same machine. Anything chosen in the app, including turning email off, wins over these. Fill in these lines in `.env`:
 
 | Setting | Meaning |
 |---|---|
@@ -245,7 +254,7 @@ People turn this on in the app, under **Settings**. No server setting is needed.
 | Someone forgot their password | Run `docker exec duewright node dist/server/server/reset-password.js "Their name"` in the container. It prints a new password once and signs that person out everywhere. They sign in with it, then choose their own under Settings. It also turns off their two-factor sign-in. It works while the app is running and changes nothing else. |
 | Someone lost their phone and their backup codes | The same command. It turns off two-factor sign-in for that person, who can then set it up again. |
 | Codes from the authenticator app are refused | The server's or the phone's clock is wrong. Compare `date` on the server with the phone. |
-| Reminder emails do not arrive | Send the test message in section 7, then `docker compose logs --tail 50` |
+| Reminder emails do not arrive | Press **Send test** in the app, under Settings, Reminders by email. It says what is wrong. Failures are also in `docker compose logs --tail 50` |
 
 ## 9. Publish a new version
 
