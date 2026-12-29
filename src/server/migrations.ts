@@ -378,4 +378,12 @@ CREATE TABLE transfers (
 ALTER TABLE payments ADD COLUMN from_account_id TEXT REFERENCES accounts(id);
 `,
   },
+  {
+    version: 14,
+    name: 'bills that come every week or two',
+    sql: `
+-- Set instead of every_months. The next date is counted in weeks from the one before.
+ALTER TABLE bills ADD COLUMN every_weeks INTEGER CHECK (every_weeks IS NULL OR (every_weeks IN (1, 2) AND every_months IS NULL));
+`,
+  },
 ];

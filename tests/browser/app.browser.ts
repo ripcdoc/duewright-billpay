@@ -829,6 +829,78 @@ it('runs a session for one of two paydays and shows what is kept for later ones'
   await fits();
 });
 
+it('pays a weekly bill one date at a time, and keeps the money for the others', async () => {
+  await createAccount();
+  await open('/settings');
+  await page.getByLabel('How often does money come in?').selectOption('2');
+  await type('Date of your last or next payday', day(0));
+  await press('Save');
+  await page.getByText('✓ Saved.').waitFor();
+  await open('/bills/new');
+  await type('Who is it from?', 'Gas');
+  await page.getByLabel('How often does it come?').selectOption({ label: 'Every week' });
+  await type('Next due date', day(0));
+  await type('Expected amount', '50');
+  await page.getByText('lower your living money by about $216.67 a month').waitFor();
+  expect(await page.getByLabel('Save for it a little each month').count()).toBe(0);
+  await fits();
+  await press('Save this bill');
+  await heading('Set up');
+  await open('/bills');
+  await page.getByText('Every week · next').waitFor();
+  await fits();
+  // Today and the next four weeks.
+  await open('/');
+  await heading('Due in the next 30 days (5)');
+  await page.getByText('$250.00').waitFor();
+  await fits();
+  await open('/session');
+  await press('Start for real');
+  await type('Checking balance', '1000');
+  await press('Next');
+  await press("That's everything");
+  await heading("Choose this payday's plan");
+  await page.getByText('2 due dates').waitFor();
+  await fits();
+  await press('Use this plan and start paying');
+  await heading('Gas');
+  await page.getByText('$50.00 for each date.').waitFor();
+  await fits();
+  await press("I've paid it");
+  await page.getByText('The estimate was $50.00.').waitFor();
+  expect(await page.getByLabel('What does this payment cover?').inputValue()).toBe('1');
+  await fits();
+  await type('How much did you really pay?', '47');
+  await press('Save this payment');
+  await heading('Every bill is dealt with');
+  await page.getByText("This payday's list").click();
+  await page.getByText('$47.00 paid so far.').waitFor();
+  await fits();
+  // Taken back, it can also be left whole for its own dates.
+  await press('Take this back');
+  await heading('Gas');
+  await press('Pay it later, on each date');
+  await heading('Every bill is dealt with');
+  await press('Next');
+  await heading('Still to pay on later dates');
+  await page.getByText('Keep $100.00 in checking for it').waitFor();
+  await fits();
+  await press('Finish the session');
+  await page.getByText('Everything is saved.').waitFor();
+  await follow("Print this payday's report");
+  await heading('Still to pay on later dates');
+  await fits();
+  await open('/bills');
+  await follow(/Gas/);
+  await follow('Pay or record a payment');
+  await press("I've paid it");
+  await type('How much did you really pay?', '52');
+  await press('Save this payment');
+  await page.getByText('✓ Recorded.').waitFor();
+  await open('/bills');
+  await page.getByText('Every week · next').waitFor();
+});
+
 it('follows the device into the dark, unless this device is told otherwise, and always prints light', async () => {
   const back = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const [light, dark] = ['rgb(249, 245, 240)', 'rgb(26, 18, 28)'];

@@ -7,7 +7,7 @@ import { isFirstOfMonth, isMonthly, sessionAfter, sessionDay, shareOfMonth } fro
 import type { PaySchedule, SessionKey } from './paydays.ts';
 import { projectTo } from './project.ts';
 import { contributionsFor, effectOfSavingLess } from './savings.ts';
-import { duesInSession, billsDueInSession, isPausedOn, owedFor } from './schedule.ts';
+import { duesInSession, billsDueInSession, isPausedOn, isWeekly, owedFor } from './schedule.ts';
 
 /** A plan only controls money left after protected items, so it has no setting for bills or card minimums. */
 export type PlanSettings = {
@@ -68,6 +68,8 @@ export type Line = {
   fromSavingsCents: Cents;
   /** Paid from somewhere the app does not budget. */
   outsideCents: Cents;
+  /** Only for a bill that comes every week or two: how many due dates this covers. */
+  dates?: number;
 };
 
 export type AllocationInput = {
@@ -116,7 +118,7 @@ function billNeed(bill: Bill, funds: Fund[], dues: number): Need {
   const fromSavingsCents = Math.min(saved, amount);
   const rest = amount - fromSavingsCents;
   const outsideCents = bill.paidFrom === 'other' ? rest : 0;
-  return { ...need(bill.priority, 'bill', bill.id, bill.name, rest - outsideCents), fromSavingsCents, outsideCents };
+  return { ...need(bill.priority, 'bill', bill.id, bill.name, rest - outsideCents), fromSavingsCents, outsideCents, ...(isWeekly(bill) && { dates: dues }) };
 }
 
 const LOOK_AHEAD_DAYS = 31;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  allocate, assertDate, assertSession, cardAfterPayment, duesInSession, effectivePlan, isMonthly, isPausedOn, formatMoney, liveTransfers, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
-  sessionAfter, sessionBefore, sessionDay, sessionMoney, sessionPlanFrom, sum,
+  allocate, assertDate, assertSession, cardAfterPayment, duesInSession, effectivePlan, isMonthly, isPausedOn, isWeekly, formatMoney, liveTransfers, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
+  sessionAfter, sessionBefore, sessionDay, sessionMoney, sessionPlanFrom, stillOwed, sum,
 } from '../money/index.ts';
 import type { Cents, Household, ISODate, Outcome, PlanSettings, SessionItem, SessionKey, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
 import type { Person } from './auth.ts';
@@ -31,7 +31,7 @@ type Progress = {
   transfers: Record<string, 'done' | 'skipped'>;
   otherSpentCents: Cents;
   before?: Record<string, Before>;
-  /** Bills and cards where the last payment left some still owed. Missing in sessions begun before 0.16. */
+  /** Bills and cards where the last payment left some still owed, or other dates to pay. Missing in sessions begun before 0.16. */
   part?: string[];
   /** Kept for the printed report. */
   finished?: FinishedMonth;
@@ -84,6 +84,10 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
       status: row.progress.part?.includes(key) && stillDue((p.bill_id ?? p.card_id)!) ? 'part' : 'paid',
       paidCents: paidCents + p.amount_cents, fromCheckingCents: fromCheckingCents + (p.source === 'other' ? 0 : p.amount_cents - p.from_fund_cents),
     };
+  }
+  for (const b of bills) {
+    const o = outcomes[`bill:${b.id}`];
+    if (o?.status === 'part' && isWeekly(b)) o.openCents = stillOwed([b], readFunds(db), row.month, schedule);
   }
   for (const s of db.prepare('SELECT * FROM skips WHERE session_id = ?').all(row.id) as Array<PaidRow & { reason: string }>) {
     outcomes[keyOf(s)] = { status: 'skipped', paidCents: 0, fromCheckingCents: 0 };
@@ -330,7 +334,10 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     db.prepare('UPDATE bills SET balance_cents = balance_cents - ? WHERE id = ?').run(owedCents, id);
   }
   if (row && item) {
-    row.progress.part = [...(row.progress.part ?? []).filter((k) => k !== item.key), ...(restIsOwed ? [item.key] : [])];
+    // Paying one week does not close the others.
+    const bill = kind === 'bill' ? readBills(db).find((b) => b.id === id) : undefined;
+    const isOpen = restIsOwed || (bill !== undefined && isWeekly(bill) && duesInSession(bill, row.month, scheduleOf(db)).length > 0);
+    row.progress.part = [...(row.progress.part ?? []).filter((k) => k !== item.key), ...(isOpen ? [item.key] : [])];
   }
   else if (row?.progress.plan) row.progress.otherSpentCents += fromChecking;
   if (row) saveProgress(db, row);
@@ -405,7 +412,8 @@ function summarize(db: Db, row: SessionRow): FinishedMonth {
   return {
     finishedOn: todayFor(db), payer: payer.name, planName: readPlans(db).find((p) => p.id === row.progress.planId)?.name ?? '',
     moneyInCents: row.progress.plan!.moneyInCents, livingCents, heldCents, noPlaceCents, leftCents,
-    items: items!.flatMap(({ key, label, kind, status, plannedCents, reason }) => (status === 'pending' ? [] : [{ key, label, kind, status, plannedCents, reason }])),
+    items: items!.flatMap(({ key, label, kind, status, plannedCents, reason }) => (status === 'pending' ? []
+      : [{ key, label, kind, status, plannedCents, reason, ...(bills.some((b) => key === `bill:${b.id}` && isWeekly(b)) && { weekly: true }) }])),
     transfers: transfers.map(({ status, ...t }) => ({ ...t, done: status === 'done' })),
     goals: readFunds(db).flatMap((f) => {
       const bill = bills.find((b) => b.id === f.billId);

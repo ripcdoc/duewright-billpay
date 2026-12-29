@@ -58,7 +58,7 @@ export function ReminderDays() {
         <Field label="Days before a monthly bill" value={monthly} onValue={setMonthly} />
         <Field label="Days before any other bill" value={other} onValue={setOther} />
       </Form>
-      <p className="hint">Used for bills you add from now on. Each bill can have its own.</p>
+      <p className="hint">Used for bills you add from now on. A bill that comes every week or two reminds you the day before. Each bill can have its own.</p>
     </Screen>
   );
 }

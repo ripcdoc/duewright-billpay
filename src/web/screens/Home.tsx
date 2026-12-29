@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { activeCardDue, activeDue, cardMinimum, addDays, formatMoney, isPausedOn, owedFor, sum } from '../../money/index.ts';
+import { activeCardDue, activeDue, amountDue, cardMinimum, addDays, duesUntil, formatMoney, isPausedOn, isWeekly, owedFor, sum } from '../../money/index.ts';
 import type { Reminder } from '../../money/index.ts';
 import { comeBackTo } from '../nav.ts';
 import { Icon } from '../icons.tsx';
@@ -28,7 +28,11 @@ export function Home() {
   const shown = reminders.filter((r) => r.kind !== 'billDay');
   const cards = state.cards.filter((c) => c.endDate === null);
   const coming = [
-    ...state.bills.map((b) => ({ item: b, due: activeDue(b), href: `/bills/${b.id}`, cents: owedFor(b), partPaid: partPaid(b), autopay: b.autopay })),
+    // Every date of a weekly bill is listed, or the total would be too low.
+    ...state.bills.flatMap((b) => (isWeekly(b) ? duesUntil(b, addDays(today, 30)) : [activeDue(b)]).map((due) => {
+      const isNext = due === activeDue(b);
+      return { item: b, due, href: `/bills/${b.id}`, cents: isNext ? owedFor(b) : amountDue(b), partPaid: isNext && partPaid(b), autopay: b.autopay };
+    })),
     ...cards.map((c) => ({ item: c, due: activeCardDue(c), href: `/cards/${c.id}`, cents: cardMinimum(c), partPaid: minimumPaid(c), autopay: false })),
   ]
     .flatMap((x) => (x.due && x.due >= today && x.due <= addDays(today, 30) && !isPausedOn(x.item.notPaying, today) ? [{ ...x, due: x.due }] : []))
@@ -77,7 +81,7 @@ export function Home() {
             <section>
               <h2>Due in the next 30 days ({coming.length})</h2>
               <div className="rows">
-                {coming.map((x) => <Row key={x.item.id} href={x.href} date={x.due} title={x.item.name} amount={formatMoney(x.cents)} detail={[x.partPaid, x.autopay && 'autopay'].filter(Boolean).join(' · ')} />)}
+                {coming.map((x) => <Row key={`${x.item.id}${x.due}`} href={x.href} date={x.due} title={x.item.name} amount={formatMoney(x.cents)} detail={[x.partPaid, x.autopay && 'autopay'].filter(Boolean).join(' · ')} />)}
                 <p className="row total"><span>Total</span><span className="amount">{formatMoney(sum(coming.map((x) => x.cents)))}</span></p>
               </div>
               <p className="hint">Amounts are estimates until you check the biller. Cards show the minimum.</p>

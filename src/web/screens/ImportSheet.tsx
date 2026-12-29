@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { COLUMNS, readSheet, unusedColumns } from '../../import/sheet.ts';
 import type { SheetBill, SheetRow } from '../../import/sheet.ts';
-import { dayOf, formatMoney } from '../../money/index.ts';
+import { dayOf, DEFAULT_LEAD_DAYS, formatMoney } from '../../money/index.ts';
 import type { BillInput } from '../../server/store.ts';
 import { backTo } from '../nav.ts';
 import { Check, count, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
-const often = (n: number | null) => (n === null ? 'one time' : n === 1 ? 'every month' : n === 12 ? 'once a year' : `every ${n} months`);
+const often = ({ everyMonths: n, everyWeeks }: SheetBill) => (everyWeeks ? (everyWeeks === 1 ? 'every week' : 'every two weeks') : n === null ? 'one time' : n === 1 ? 'every month' : n === 12 ? 'once a year' : `every ${n} months`);
 const IMPORTANCE = { survival: 'must be paid first', required: 'required', flexible: 'flexible' };
 
 const columns = Object.values(COLUMNS);
@@ -84,7 +84,7 @@ export function ImportSheet() {
       const saveAhead = bill.saveAhead && heldIn !== '';
       return {
         ...bill, category: null, dueDay: dayOf(bill.nextDue), amountIsEstimate: true, balanceCents: null, paidFrom: 'checking', saveAhead,
-        heldIn: saveAhead ? heldIn : null, leadDays: bill.everyMonths === 1 ? state.settings.leadDays.monthly : state.settings.leadDays.other, consequence: null,
+        heldIn: saveAhead ? heldIn : null, leadDays: bill.everyWeeks ? [...DEFAULT_LEAD_DAYS.weekly] : bill.everyMonths === 1 ? state.settings.leadDays.monthly : state.settings.leadDays.other, consequence: null,
       };
     });
     void save('POST', '/api/import/bills', { bills }, '/bills');
@@ -103,7 +103,7 @@ export function ImportSheet() {
       {fresh.map((r) => (
         <Check key={r.line} label={`${r.name}, ${formatMoney(r.bill.expectedCents)}`} checked={!off.includes(r.line)}
           onValue={(on) => setOff((x) => (on ? x.filter((l) => l !== r.line) : [...x, r.line]))}
-          hint={[`due ${showDate(r.bill.nextDue)}${r.bill.nextDue < state.today ? ' ⚠ this date has passed' : ''}`, often(r.bill.everyMonths), IMPORTANCE[r.bill.priority],
+          hint={[`due ${showDate(r.bill.nextDue)}${r.bill.nextDue < state.today ? ' ⚠ this date has passed' : ''}`, often(r.bill), IMPORTANCE[r.bill.priority],
             r.bill.saveAhead && 'save ahead', r.bill.autopay && 'autopay'].filter(Boolean).join(' · ')} />
       ))}
       {wantsSaving && (holders.length > 0

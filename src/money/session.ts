@@ -91,7 +91,16 @@ export type Outcome = {
   status: 'pending' | 'skipped' | 'paid' | 'part' | 'notPaying';
   paidCents: Cents;
   fromCheckingCents: Cents;
+  /** Only for a bill that comes every week or two, with some of its dates paid: what its other dates in this session still need from checking. */
+  openCents?: Cents;
 };
+
+/** What stays in checking for one item: all of it until it is dealt with, then only what is still owed. */
+export function keptFor(i: Pick<SessionItem, 'reservedCents' | 'shortCents'>, o: Outcome): Cents {
+  if (o.status === 'paid' || o.status === 'notPaying') return 0;
+  if (o.status !== 'part') return i.reservedCents;
+  return o.openCents === undefined ? Math.max(0, i.reservedCents - o.fromCheckingCents) : o.openCents - Math.min(i.shortCents, o.openCents);
+}
 
 /**
  * What is really left once real amounts replace estimates, and what to suggest for each card.
@@ -110,8 +119,7 @@ export function sessionMoney(input: {
   const outcome = (key: string): Outcome => outcomes[key] ?? { status: 'pending', paidCents: 0, fromCheckingCents: 0 };
   const used = sum(plan.items.map((i) => {
     const o = outcome(i.key);
-    if (o.status === 'part') return Math.max(o.fromCheckingCents, i.reservedCents);
-    return o.status === 'paid' ? o.fromCheckingCents : o.status === 'notPaying' ? 0 : i.reservedCents;
+    return (o.status === 'paid' || o.status === 'part' ? o.fromCheckingCents : 0) + keptFor(i, o);
   }));
   const setAside = sum(plan.transfers.filter((t) => !input.transfersSkipped.includes(t.accountId)).map((t) => t.totalCents));
   const leftCents = plan.moneyInCents - used - setAside - plan.livingCents - (plan.heldCents ?? 0) - (plan.noPlaceCents ?? 0) - input.otherSpentCents;
@@ -128,6 +136,7 @@ export function sessionMoney(input: {
   /** Still owed now, or needed by a later payday, with no money kept for it. */
   const heldBackCents = (plan.heldShortCents ?? 0) + sum(plan.items.map((i) => {
     const o = outcome(i.key);
+    if (o.openCents !== undefined) return Math.min(i.shortCents, o.openCents);
     if (o.status === 'part') return Math.max(0, i.reservedCents + i.shortCents - Math.max(o.fromCheckingCents, i.reservedCents));
     return o.status === 'skipped' || (o.status === 'pending' && i.kind === 'bill') ? i.shortCents : 0;
   }));

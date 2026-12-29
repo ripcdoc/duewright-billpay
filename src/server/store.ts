@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, bySoonest, cardDueFrom, cardReminders, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, fundUsed, isSnoozed, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
+import { addDays, bySoonest, cardDueFrom, cardReminders, daysBetween, DEFAULT_LEAD_DAYS, DEFAULT_TIME_ZONE, formatMoney, fundUsed, isFrequent, isRepeating, isSnoozed, isWeekly, nextSession, otherReminders, priceRise, recentAmount, remindersFor, sessionDay, sum, todayIn } from '../money/index.ts';
 import type { Bill, Card, CardOrder, DebtItem, Fund, NotPaying, PaySchedule, PlanSettings, PricePaid, PriceRise, Reminder, SessionKey, Snooze, Task } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
@@ -31,7 +31,7 @@ export type CardRecord = Card & {
 /** Dated, newest first. `key` is "bill:" or "card:" and the id. */
 export type BillNote = { id: string; key: string; note: string; notedOn: string; notedBy: string };
 export type FollowUp = { id: string; note: string; addedOn: string; addedBy: string };
-/** What a bill's own payments say about its price. `recentCents` is only for monthly bills. */
+/** What a bill's own payments say about its price. `recentCents` is only for bills that come every month or more often. */
 export type Price = { billId: string; rise: PriceRise | null; recentCents: number | null };
 export type Plan = { id: string; name: string; settings: PlanSettings };
 export type MonthPlan = { month: SessionKey; planId: string; overrides: Partial<PlanSettings> };
@@ -139,7 +139,7 @@ export function readBills(db: Db): BillRecord[] {
   const notPaying = choices(db, 'bill_id');
   return (db.prepare('SELECT * FROM bills ORDER BY name COLLATE NOCASE').all() as Row[]).map((r) => ({
     id: r.id, name: r.name, category: r.category, website: r.website, phone: r.phone, notes: r.notes,
-    autopay: bool(r.autopay), priority: r.priority, everyMonths: r.every_months, nextDue: r.next_due, dueDay: r.due_day,
+    autopay: bool(r.autopay), priority: r.priority, everyMonths: r.every_months, everyWeeks: r.every_weeks, nextDue: r.next_due, dueDay: r.due_day,
     expectedCents: r.expected_cents, partPaidCents: r.part_paid_cents, amountIsEstimate: bool(r.amount_is_estimate), subscription: bool(r.is_subscription), balanceCents: r.balance_cents,
     paidFrom: r.paid_from, saveAhead: bool(r.save_ahead), leadDays: JSON.parse(r.lead_days), consequence: r.consequence,
     startDate: r.start_date, endDate: r.end_date, notPaying: notPaying.get(r.id) ?? null,
@@ -210,16 +210,26 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
   const seen = new Map((db.prepare('SELECT id, price_seen_cents AS cents FROM bills').all() as Array<{ id: string; cents: number | null }>).map((r) => [r.id, r.cents ?? 0]));
   const paid = new Map<string, PricePaid[]>();
   // Long enough to hold two payments of a bill that comes once a year. A bill paid in parts counts once, for all of it.
-  const rows = db.prepare(`SELECT bill_id AS id, due_date AS due, max(paid_on) AS paidOn, sum(amount_cents) AS cents FROM payments
+  const rows = db.prepare(`SELECT bill_id AS id, due_date AS due, max(paid_on) AS paidOn, sum(amount_cents) AS cents,
+    max(json_extract(changed, '$.due[1]')) AS movedTo FROM payments
     WHERE bill_id IS NOT NULL AND paid_on >= ? GROUP BY bill_id, coalesce(due_date, id) ORDER BY max(paid_on), max(rowid)`)
-    .all(addDays(today, -800)) as Array<PricePaid & { id: string; due: string | null }>;
+    .all(addDays(today, -800)) as Array<PricePaid & { id: string; due: string | null; movedTo: string | null }>;
+  const weeksOf = new Map(bills.map((b) => [b.id, b.everyWeeks]));
   const unfinished = new Set(bills.filter((b) => b.partPaidCents > 0).map((b) => `${b.id} ${b.nextDue}`));
-  for (const { id, due, ...p } of rows) if (!unfinished.has(`${id} ${due}`)) paid.set(id, [...(paid.get(id) ?? []), p]);
+  for (const { id, due, movedTo, paidOn, cents } of rows) {
+    if (unfinished.has(`${id} ${due}`)) continue;
+    const weeks = weeksOf.get(id);
+    // One payment often covers several weeks. The price is what one of them cost.
+    const dates = weeks && due && movedTo ? Math.max(1, Math.round(daysBetween(due, movedTo) / (weeks * 7))) : 1;
+    paid.set(id, [...(paid.get(id) ?? []), { paidOn, cents: Math.round(cents / dates) }]);
+  }
   return bills.flatMap((b) => {
     const payments = paid.get(b.id);
-    if (!payments || b.everyMonths === null || b.endDate !== null || b.notPaying) return [];
-    const rise = priceRise(payments, b.everyMonths, today);
-    const price = { billId: b.id, rise: rise && rise.toCents > seen.get(b.id)! ? rise : null, recentCents: b.everyMonths === 1 ? recentAmount(payments) : null };
+    if (!payments || !isRepeating(b) || b.endDate !== null || b.notPaying) return [];
+    const found = priceRise(payments, b.everyMonths ?? 1, today);
+    // What people buy every week goes up and down by itself, so only a steady price that jumped says something.
+    const rise = isWeekly(b) && found?.kind !== 'jump' ? null : found;
+    const price = { billId: b.id, rise: rise && rise.toCents > seen.get(b.id)! ? rise : null, recentCents: isFrequent(b) ? recentAmount(payments) : null };
     return price.rise || price.recentCents !== null ? [price] : [];
   });
 }
@@ -341,6 +351,8 @@ export type BillInput = {
   autopay: boolean; priority: Bill['priority']; everyMonths: number | null; nextDue: string | null; dueDay: number;
   expectedCents: number; amountIsEstimate: boolean; balanceCents: number | null; paidFrom: Bill['paidFrom'];
   saveAhead: boolean; heldIn: string | null; leadDays: number[]; consequence: Consequence | null;
+  /** Every week or every two weeks, with `everyMonths` null. */
+  everyWeeks?: Bill['everyWeeks'];
   /** Left out, it stays as it was. */
   subscription?: boolean;
 };
@@ -373,7 +385,7 @@ export function writeBill(db: Db, who: Person, id: string | null, b: BillInput, 
   const billId = id ?? randomUUID();
   const values = {
     id: billId, name: b.name, category: b.category, website: b.website, phone: b.phone, notes: b.notes, autopay: Number(b.autopay),
-    priority: b.priority, every_months: b.everyMonths, next_due: b.nextDue, due_day: b.dueDay, expected_cents: b.expectedCents,
+    priority: b.priority, every_months: b.everyMonths, every_weeks: b.everyWeeks ?? null, next_due: b.nextDue, due_day: b.dueDay, expected_cents: b.expectedCents,
     amount_is_estimate: Number(b.amountIsEstimate), balance_cents: b.balanceCents, paid_from: b.paidFrom,
     save_ahead: Number(b.saveAhead), lead_days: JSON.stringify(b.leadDays), consequence: b.consequence,
     ...(b.subscription !== undefined && { is_subscription: Number(b.subscription) }),

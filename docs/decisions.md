@@ -96,6 +96,20 @@ The owner asked for all four on 2026-12-26: dated notes on every bill, a transfe
 7. Sessions finished before a change stay as they were. "Compare months" adds up all paydays in a month.
 8. Two paydays a month must be at least 4 days apart.
 
+## Assumed, please confirm (bills every week or two)
+
+The owner asked for these on 2026-12-28, for example for gas. They follow the rules already approved, and nothing changes for other bills.
+
+1. A session keeps money for every date before the next session, so with one session a month some months need five payments and others four. The amounts are not evened out.
+2. Paying one date leaves the others owed. Their money stays in checking and is never offered to a card.
+3. When a payment is more or less than expected, only that difference changes what is left. The other dates keep their expected amount.
+4. Dates that nobody recorded count as owed, as with other bills. "Catch up" clears them.
+5. There is no saving ahead for them.
+6. Gas and groceries are usually part of living money. The bill form says to keep them in one place, and does not change the plan by itself.
+7. Only a steady price that jumps counts as a price increase, because what people buy every week goes up and down.
+8. Recording a different amount for an estimate does not ask to change the expected amount each time. The plan points it out when it is far off.
+9. The reminder comes one day before, unless the bill says otherwise.
+
 ## Subscriptions
 
 The owner found it wrong that every regular bill counted as a subscription. A bill is a subscription only when someone marks it as one. Assumed, please confirm: nothing is marked to begin with, and the app does not guess.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { activeDue, cardMinimum, countsAsMinimum, formatMoney, isUnusual, owedFor, parseMoney, usualRoom } from '../../money/index.ts';
+import { activeDue, cardMinimum, countsAsMinimum, duesUntil, formatMoney, isRepeating, isUnusual, isWeekly, owedFor, parseMoney, usualRoom } from '../../money/index.ts';
 import type { AppState } from '../../server/store.ts';
 import { backTo, newPaymentId } from '../nav.ts';
 import { asText, Field, Form, minimumPaid, MoneyField, Notice, partPaid, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
@@ -17,23 +17,28 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   const { busy, error, setError, save } = useSave();
   const [stage, setStage] = useState<'pay' | 'ask' | 'record' | 'rest' | 'unusual'>('pay');
   const [id] = useState(newPaymentId);
-  const [amount, setAmount] = useState(item.sure ? asText(item.suggestedCents) : '');
+  const [typed, setAmount] = useState<string | null>(null);
   const [paidOn, setPaidOn] = useState(state.today);
   const [payer, setPayer] = useState(payerId);
   const [confirmation, setConfirmation] = useState('');
-  const [covers, setCovers] = useState(String(Math.max(1, item.dues.length)));
   const [note, setNote] = useState('');
   const refId = item.key.slice(5);
   const bill = item.key.startsWith('bill:') ? state.bills.find((b) => b.id === refId) : undefined;
+  /** A weekly bill is paid one date at a time, so its other dates are never closed unless someone says so. */
+  const byDate = bill !== undefined && isWeekly(bill);
+  const [covers, setCovers] = useState(String(byDate ? 1 : Math.max(1, item.dues.length)));
   const card = bill ? undefined : state.cards.find((c) => c.id === refId);
   const from = bill ?? card;
   if (!from) return <p>This was removed.</p>;
   const held = state.funds.find((f) => f.billId === refId);
   const heldIn = state.accounts.find((a) => a.id === held?.accountId)?.name;
-  const rest = item.suggestedCents - item.fromSavingsCents;
   // A debt with no due date, or a card, has no usual amount.
   const usualFor = (dues: number) => (bill?.nextDue ? owedFor(bill, dues) : 0);
-  const usual = usualFor(Math.max(1, item.dues.length));
+  const usual = usualFor(byDate ? 1 : Math.max(1, item.dues.length));
+  const asked = byDate ? usualFor(Number(covers)) : item.suggestedCents;
+  const amount = typed ?? (item.sure ? asText(asked) : '');
+  const fromSavings = Math.min(item.fromSavingsCents, byDate ? usual : item.fromSavingsCents);
+  const rest = (byDate ? usual : item.suggestedCents) - fromSavings;
   const listed = state.session?.items?.find((i) => i.key === item.key);
   /** What is still due on a card's minimum. 0 when this payment is only extra. */
   const minimumLeft = card && (listed ? !listed.extraOnly : countsAsMinimum(card, paidOn)) ? cardMinimum(card) : 0;
@@ -82,6 +87,10 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   }
 
   if (stage === 'record') {
+    const whatItCovers = item.dues.length > 1 && (
+      <Select label="What does this payment cover?" value={covers} onValue={setCovers}
+        options={item.dues.map((d, i): [string, string] => [String(i + 1), i === 0 ? `Only the one due ${showDate(d)}` : `Everything up to ${showDate(d)}`]).sort((a, b) => (byDate ? 1 : -1) * (Number(a[0]) - Number(b[0])))} />
+    );
     return (
       <Form busy={busy} error={error} action="Save this payment" goBack={() => setStage('pay')} onSubmit={() => {
         const cents = parseMoney(amount);
@@ -99,11 +108,9 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
         }
         record(cents, null);
       }}>
-        <MoneyField label="How much did you really pay?" hint={item.sure ? undefined : `The estimate was ${formatMoney(item.suggestedCents)}.`} value={amount} onValue={setAmount} />
-        {item.dues.length > 1 && (
-          <Select label="What does this payment cover?" value={covers} onValue={setCovers}
-            options={item.dues.map((d, i): [string, string] => [String(i + 1), i === 0 ? `Only the one due ${showDate(d)}` : `Everything up to ${showDate(d)}`]).reverse()} />
-        )}
+        {byDate && whatItCovers}
+        <MoneyField label="How much did you really pay?" hint={item.sure ? undefined : `The estimate was ${formatMoney(asked)}.`} value={amount} onValue={setAmount} />
+        {!byDate && whatItCovers}
         <Field label="Confirmation number (optional)" value={confirmation} onValue={setConfirmation} autoComplete="off" />
         <details>
           <summary>Paid {paidOn === state.today ? 'today' : showDate(paidOn)} by {state.people.find((p) => p.id === payer)?.name}</summary>
@@ -124,17 +131,17 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   }
   return (
     <>
-      {item.dues.length > 0 && <p>{item.dues.length > 1 ? `${item.dues.length} are due: ` : 'Due '}{item.dues.map(showDate).join(', ')}</p>}
+      {item.dues.length > 0 && <p>{item.dues.length > 1 ? `${item.dues.length} ${byDate ? 'dates' : 'are due'}: ` : 'Due '}{item.dues.map(showDate).join(', ')}</p>}
       {bill && partPaid(bill) && <p><strong>{partPaid(bill)}.</strong> The rest is still owed.</p>}
       {card && minimumLeft > 0 && minimumPaid(card) && <p><strong>{minimumPaid(card)}.</strong> The other {formatMoney(minimumLeft)} is still owed.</p>}
       {bill?.notes && <p className="notes">{bill.notes}</p>}
-      {item.fromSavingsCents > 0 && (
-        <Notice><strong>Pay {formatMoney(item.fromSavingsCents)} of this from its savings{heldIn && ` in ${heldIn}`}.</strong>
+      {fromSavings > 0 && (
+        <Notice><strong>Pay {formatMoney(fromSavings)} of this from its savings{heldIn && ` in ${heldIn}`}.</strong>
           {rest > 0 ? ` The other ${formatMoney(rest)} comes from checking.` : " It does not come out of this month's money."}</Notice>
       )}
       {bill?.paidFrom === 'other' && <p>This one is paid from somewhere else, not from checking.</p>}
       {bill?.autopay && <Notice><strong>This is on autopay.</strong> Check that the payment went through, then record it.</Notice>}
-      {usual > 0 && !bill?.partPaidCents && <p>Usually {formatMoney(usual)}. If they ask for more than {formatMoney(usual + usualRoom(usual))}, find out why before you pay.</p>}
+      {usual > 0 && !bill?.partPaidCents && <p>Usually {formatMoney(usual)}{byDate && ' each time'}. If they ask for more than {formatMoney(usual + usualRoom(usual))}, find out why before you pay.</p>}
       {from.website && <a className="button primary" href={from.website} target="_blank" rel="noreferrer" onClick={() => setStage('ask')}>{bill?.autopay ? 'Check on their website' : 'Pay on their website'}</a>}
       {from.phone && <a className={`button${from.website ? '' : ' primary'}`} href={`tel:${from.phone.replace(/[^+\d]/g, '')}`} onClick={() => setStage('ask')}>Call {from.phone}</a>}
       <button className={from.website || from.phone ? '' : 'primary'} onClick={() => setStage('record')}>I've paid it</button>
@@ -160,7 +167,7 @@ export function UpdateExpected({ billId, cents, onDone }: { billId: string; cent
 /** True when the amount paid is different enough to ask about. */
 export const asksToUpdate = (state: AppState, key: string, cents: number, covered: number) => {
   const bill = state.bills.find((b) => `bill:${b.id}` === key);
-  return bill !== undefined && bill.everyMonths !== null && !bill.notPaying && covered === 1 && cents !== bill.expectedCents;
+  return bill !== undefined && isRepeating(bill) && !(isWeekly(bill) && bill.amountIsEstimate) && !bill.notPaying && covered === 1 && cents !== bill.expectedCents;
 };
 
 /** Paying one bill, debt or card on any day, without a session. */
@@ -173,7 +180,7 @@ export function PayScreen({ kind, id }: { kind: string; id: string }) {
     const due = bill && activeDue(bill);
     const cents = bill ? (bill.nextDue ? owedFor(bill) : 0) : card ? cardMinimum(card) : 0;
     const saved = state.funds.find((f) => f.billId === id)?.balanceCents ?? 0;
-    return { key: `${kind}:${id}`, label: bill?.name ?? card?.name ?? '', suggestedCents: cents, fromSavingsCents: Math.min(saved, cents), dues: due ? [due] : [], sure: !!bill?.nextDue && !bill.amountIsEstimate };
+    return { key: `${kind}:${id}`, label: bill?.name ?? card?.name ?? '', suggestedCents: cents, fromSavingsCents: Math.min(saved, cents), dues: !bill || !due ? [] : isWeekly(bill) && due < state.today ? duesUntil(bill, state.today) : [due], sure: !!bill?.nextDue && !bill.amountIsEstimate };
   });
   const back = backTo(kind === 'bill' ? `/bills/${id}` : `/cards/${id}`);
   if (!bill && !card) return <Screen title="Not found" back="/"><p>It may have been removed.</p></Screen>;

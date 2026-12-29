@@ -31,7 +31,7 @@ Have these ready:
 | **Paydays and time zone** | Choose how often money comes in: once a month, twice a month, every two weeks or every week. For once a month, enter the day you usually pay bills. |
 | **The other person** | Give a second person their own sign-in, if two of you share the bills. |
 | **Savings and accounts** | Add checking first, then the account that holds money for big bills. Never enter a full account number. |
-| **Bills and debts** | Add each one, starting with heat, water and power. For a bill that comes every few months or once a year, tick **Save for it a little each month**. |
+| **Bills and debts** | Add each one, starting with heat, water and power. For a bill that comes every few months or once a year, tick **Save for it a little each month**. A bill can also come every week or every two weeks, such as daycare. Each session then keeps money for every date before the next one. Put gas and groceries here or in living money, not in both. |
 | **Credit cards** | Add each card. The APR is needed for the payoff plan. Never enter a full card number. |
 | **Living money** | What an ordinary month of groceries, gas and everyday spending costs. Without it, everything left after the bills goes to your cards. |
 | **Reminders** | Choose how early to be reminded. |

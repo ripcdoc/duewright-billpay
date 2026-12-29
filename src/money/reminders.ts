@@ -6,7 +6,7 @@ import { sessionDay } from './paydays.ts';
 import type { PaySchedule, SessionKey } from './paydays.ts';
 import { activeDue, dueAfter, isPausedOn } from './schedule.ts';
 
-export const DEFAULT_LEAD_DAYS = { monthly: [7], other: [60, 30, 7] } as const;
+export const DEFAULT_LEAD_DAYS = { weekly: [1], monthly: [7], other: [60, 30, 7] } as const;
 const BILL_DAY_LEAD = 3;
 /** The twice-a-year savings account checkup, and how long it keeps reminding. */
 const CHECKUP_MONTHS = [2, 8];

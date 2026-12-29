@@ -4,6 +4,11 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## 0.18.0 (not released yet)
 
+The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.
+
+New:
+
+- **Bills every week or every two weeks,** such as daycare or gas. Each session keeps money for every date before the next one. You pay and record one date at a time, and the money for the others is never offered to a card. Spreadsheets can use "every week" and "every two weeks" too. Bills you already have work as before.
 - **The Update button now works with Docker.** It needs a short setup on the server, once: see [Set up the Update button](docs/server-notes.md#set-up-the-update-button). It works from version 0.17.0 on, so 0.18.0 itself can be installed with it. If a new version does not start, the old one and its data are put back.
 - **Help inside the app,** under More, Help: the whole user manual, one chapter at a time, readable on a phone. It can also be saved as a PDF.
 - **The version is at the bottom of every page,** in the menu on computers. When a new version is out, it is shown there. Press it to go to the update.
