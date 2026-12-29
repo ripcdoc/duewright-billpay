@@ -91,7 +91,7 @@ export type Outcome = {
   status: 'pending' | 'skipped' | 'paid' | 'part' | 'notPaying';
   paidCents: Cents;
   fromCheckingCents: Cents;
-  /** Only for a bill that comes every week or two, with some of its dates paid: what its other dates in this session still need from checking. */
+  /** Only for a bill that is partly paid: what is left of it in this session, other dates too, still needs from checking. */
   openCents?: Cents;
 };
 

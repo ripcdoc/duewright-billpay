@@ -87,7 +87,7 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
   }
   for (const b of bills) {
     const o = outcomes[`bill:${b.id}`];
-    if (o?.status === 'part' && isWeekly(b)) o.openCents = stillOwed([b], readFunds(db), row.month, schedule);
+    if (o?.status === 'part') o.openCents = stillOwed([b], readFunds(db), row.month, schedule);
   }
   for (const s of db.prepare('SELECT * FROM skips WHERE session_id = ?').all(row.id) as Array<PaidRow & { reason: string }>) {
     outcomes[keyOf(s)] = { status: 'skipped', paidCents: 0, fromCheckingCents: 0 };
@@ -334,9 +334,9 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     db.prepare('UPDATE bills SET balance_cents = balance_cents - ? WHERE id = ?').run(owedCents, id);
   }
   if (row && item) {
-    // Paying one week does not close the others.
+    // Paying one date does not close the others.
     const bill = kind === 'bill' ? readBills(db).find((b) => b.id === id) : undefined;
-    const isOpen = restIsOwed || (bill !== undefined && isWeekly(bill) && duesInSession(bill, row.month, scheduleOf(db)).length > 0);
+    const isOpen = restIsOwed || (bill !== undefined && duesInSession(bill, row.month, scheduleOf(db)).length > 0);
     row.progress.part = [...(row.progress.part ?? []).filter((k) => k !== item.key), ...(isOpen ? [item.key] : [])];
   }
   else if (row?.progress.plan) row.progress.otherSpentCents += fromChecking;
