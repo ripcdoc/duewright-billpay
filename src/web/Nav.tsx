@@ -2,7 +2,7 @@ import { branding } from './branding.ts';
 import { Icon } from './icons.tsx';
 import type { IconName } from './icons.tsx';
 import { comeBackTo } from './nav.ts';
-import { Row, Screen } from './ui.tsx';
+import { Row, Screen, useApp } from './ui.tsx';
 
 type Place = { href: string; title: string; icon: IconName; detail?: string; areas: string[] };
 const MAIN: Place[] = [
@@ -20,6 +20,7 @@ const MORE: Place[] = [
   { href: '/handover', title: 'If something happens to me', icon: 'shield', detail: 'One page to print for someone who takes over', areas: ['handover'] },
   { href: '/history', title: 'History', icon: 'clock', detail: 'Who changed what', areas: ['history'] },
   { href: '/settings', title: 'Settings', icon: 'settings', detail: 'People, paydays, backup and import', areas: ['settings', 'backup', 'import', 'import-bills', 'reminder-days', 'calendar', 'email', 'two-step', 'about'] },
+  { href: '/help', title: 'Help', icon: 'help', detail: 'How to use Duewright, with pictures', areas: ['help'] },
 ];
 
 const isAt = (place: Place, path: string) => {
@@ -32,6 +33,16 @@ const current = (on: boolean) => (on ? { 'aria-current': 'page' as const } : {})
 
 export const Logo = () => <a className="logo-link" href="#/" onClick={leave}><img src={branding.logo.onDark} width="743" height="104" alt={`${branding.fullName} home`} /></a>;
 
+/** The version, and a newer one when there is one. It opens About, where the Update button is, so nothing starts with one press. */
+export function Version() {
+  const { state: { version, update, selfUpdate } } = useApp();
+  return (
+    <a className={update?.newer ? 'version newer' : 'version'} href="#/about" onClick={leave}>
+      {update?.newer ? <span><strong>Version {update.newer} is available</strong><span>{selfUpdate ? `Update from ${version}` : `You have ${version}. See how to update`}</span></span> : `Version ${version}`}
+    </a>
+  );
+}
+
 /** On computers. */
 export const SideMenu = ({ path }: { path: string }) => (
   <nav className="side" aria-label="Main">
@@ -39,6 +50,7 @@ export const SideMenu = ({ path }: { path: string }) => (
     {MAIN.map((p) => <a key={p.href} href={`#${p.href}`} onClick={leave} {...current(isAt(p, path))}><Icon name={p.icon} />{p.title}</a>)}
     <p>More</p>
     {MORE.map((p) => <a key={p.href} href={`#${p.href}`} onClick={leave} {...current(isAt(p, path))}><Icon name={p.icon} />{p.title}</a>)}
+    <Version />
   </nav>
 );
 

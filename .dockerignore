@@ -9,3 +9,7 @@
 !src
 !public
 !assets
+# The manual and the quick-start card, for the Help page.
+!docs/duewright-user-manual.pdf
+!docs/manual
+!docs/quick-start

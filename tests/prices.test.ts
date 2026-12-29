@@ -17,6 +17,21 @@ describe('price increases', () => {
       expect(rise(cents), String(cents)).toBeNull();
     }
   });
+  it('takes an exact double or triple as a new price only after two payments in a row', () => {
+    expect(rise([1_000, 1_000, 1_000, 2_000])).toBeNull();
+    expect(rise([1_000, 1_000, 1_000, 2_000, 1_000])).toBeNull();
+    expect(rise([1_000, 1_000, 1_000, 2_000, 2_000])).toEqual({ fromCents: 1_000, toCents: 2_000, since: '2030-11-03', kind: 'jump' });
+    expect(rise([1_000, 1_000, 1_000, 3_000, 3_000, 3_000])).toMatchObject({ toCents: 3_000, since: '2030-10-03' });
+    // Someone who now pays two months at once, every other month, still pays the same price.
+    const on = (paidOn: string, cents: number) => ({ paidOn, cents });
+    const everyOther = [on('2030-04-03', 1_000), on('2030-05-03', 1_000), on('2030-06-03', 1_000), on('2030-08-03', 2_000), on('2030-10-03', 2_000), on('2030-12-03', 2_000)];
+    expect(priceRise(everyOther, 1, today)).toBeNull();
+  });
+  it('sees a yearly bill that doubled once the second year is paid', () => {
+    const paid = [{ paidOn: '2028-12-03', cents: 5_000 }, { paidOn: '2029-12-03', cents: 10_000 }];
+    expect(priceRise(paid, 12, '2029-12-20')).toBeNull();
+    expect(priceRise([...paid, { paidOn: '2030-12-03', cents: 10_000 }], 12, today)).toMatchObject({ fromCents: 5_000, toCents: 10_000, since: '2029-12-03' });
+  });
   it('compares a bill that changes with the same time a year ago, so a cold month is not an increase', () => {
     const year = [9_000, 8_000, 6_000, 5_000, 4_000, 4_100, 4_200, 4_000, 5_000, 6_000, 7_000, 9_000];
     expect(rise([...year, ...year])).toBeNull();

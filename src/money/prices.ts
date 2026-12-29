@@ -14,6 +14,8 @@ const middle = (values: Cents[]): Cents => [...values].sort((a, b) => a - b)[Mat
 const NEWS_DAYS = 365;
 /** How far apart two payments may be and still count as "the same time last year". */
 const SAME_TIME_DAYS = 20;
+/** Payments for one month each come closer together than this, for each month the bill covers. */
+const USUAL_GAP_DAYS = 45;
 
 /**
  * Whether a regular bill has gone up, from its payments, oldest first. Three ways to tell, most certain first:
@@ -31,9 +33,11 @@ export function priceRise(payments: PricePaid[], everyMonths: number, today: ISO
   const steady = everyMonths >= 6 ? 1 : everyMonths >= 2 ? 2 : 3;
   const before = paid.slice(Math.max(0, start - steady), start);
   const from = before.at(-1)?.cents ?? 0;
+  // One payment of exactly double or triple is somebody paying for two or three months at once. A second one, at the usual time, is a new price.
+  const sure = last.cents % from !== 0 ? paid[start]
+    : paid.slice(start + 1).find((p, i) => daysBetween(paid[start + i]!.paidOn, p.paidOn) < everyMonths * USUAL_GAP_DAYS);
   if (before.length === steady && before.every((p) => p.cents === from) && isRise(from, last.cents)
-    // Exactly double or triple is somebody paying for two or three months at once.
-    && last.cents % from !== 0 && daysBetween(paid[start]!.paidOn, today) <= NEWS_DAYS) {
+    && sure && daysBetween(sure.paidOn, today) <= NEWS_DAYS) {
     return { fromCents: from, toCents: last.cents, since: paid[start]!.paidOn, kind: 'jump' };
   }
   if (everyMonths >= 6) return null;

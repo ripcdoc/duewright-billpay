@@ -2,7 +2,7 @@
 
 For the people who pay the bills. No computer knowledge needed. If Duewright is not running yet, start with the [install guide](install.md).
 
-For more detail, with pictures of each step, see the [user manual](duewright-user-manual.pdf).
+For more detail, with pictures of each step, see the [user manual](duewright-user-manual.pdf). The same manual is inside Duewright, under **More, Help**.
 
 Duewright helps you decide and remember. **It never moves money.** You pay at the biller's own site or by phone, then tell Duewright what you paid.
 

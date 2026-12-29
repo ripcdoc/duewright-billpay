@@ -86,7 +86,7 @@ HTTPS must be recognized, so that sign-ins are only sent encrypted. In the brows
 
 ## 3. Backups
 
-Duewright makes a checked copy each night in `data/backups` and keeps 30. It also makes one before every upgrade, restore and removal of sample data. **Settings** shows when the last good one was made.
+Duewright makes a checked copy each night in `data/backups` and keeps 30. It also makes one before every upgrade, restore, import and removal of sample data, and when you press **Make a backup now**. Those are removed only when they are more than 90 days old and there are at least 5 newer ones of the same kind. Files with a name you gave them are never removed. **Settings** shows when the last good one was made.
 
 Those copies are on the same disk, so send them somewhere else each night. Use both of these if you can:
 
@@ -177,7 +177,7 @@ docker compose pull
 docker compose up -d
 ```
 
-7. Run `docker compose ps`. The image should show the new version, and the status `healthy` after about 30 seconds. Then check that **Settings, About** shows the new version, and that bills and balances look right.
+7. Run `docker compose ps`. The image should show the new version, and the status `healthy` after about 30 seconds. Then check that the bottom of any page shows the new version, and that bills and balances look right.
 
 ## 6. Go back to the old version
 
