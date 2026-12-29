@@ -276,6 +276,7 @@ Assumed, please confirm:
 3. With two or more checking accounts, it is shown for the one bills are usually paid from. The one in use stays when another is added. A session's balance is stored in it too. If nobody has said which one it is, the app asks once, on the Savings screen or in a session.
 4. In the upgrade, an earlier transfer from checking starts as "not left yet", so the next session asks about it once. If checking was entered by hand after the last session began, nothing recorded before the upgrade is taken off it.
 5. Version 16 of the database picks the account whose balance is the one the last session started from, when only one fits. Nothing that session paid can be off that balance yet, so all of it is taken off, even if the balance was entered by hand during the session.
+6. A tick says that a payment has left the account. It does not say that the balance typed in before it already has it taken off. Versions 15 and 16 mixed these up for payments ticked before the update. Version 18 puts it right while the last session's starting balance is still the one in use. A newer balance is left alone.
 
 ## Paid from
 

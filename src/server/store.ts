@@ -263,11 +263,17 @@ export function changeBillAccount(db: Db, make: () => { choose?: string } | void
     throw new UserError('Finish or cancel the open bill session first. Then change which account usually pays the bills.', 409);
   }
   if (!now || before) return;
-  // What the last session paid is only known to be missing from the balance that session started from.
-  const last = db.prepare("SELECT json_extract(progress, '$.checkingCents') AS cents FROM sessions WHERE json_extract(progress, '$.checkingCents') IS NOT NULL ORDER BY started_at DESC LIMIT 1").get() as { cents: number } | undefined;
+  // What the last session paid is only known to be missing from the balance that session started from. There a tick says nothing about the balance.
+  const last = db.prepare("SELECT id, started_at AS at, progress, json_extract(progress, '$.checkingCents') AS cents FROM sessions WHERE json_extract(progress, '$.checkingCents') IS NOT NULL ORDER BY started_at DESC LIMIT 1")
+    .get() as { id: string; at: string; progress: string; cents: number } | undefined;
   const isStart = now.balanceOn !== null && last?.cents === now.balanceCents;
-  for (const [table, column] of [['payments', 'account_id'], ['transfers', 'from_account_id']]) {
-    db.prepare(`UPDATE ${table} SET in_balance = ? WHERE ${column} IS NULL ${isStart ? 'AND cleared = 0' : ''}`).run(Number(!isStart));
+  const ofSession = {
+    payments: 'session_id = @id OR (session_id IS NULL AND paid_on > date(@at))',
+    transfers: `reason LIKE 'Set aside for %' AND moved_on >= date(@at, '-1 day') AND EXISTS (SELECT 1 FROM json_each(@progress, '$.transfers') d WHERE d.key = to_account_id AND d.value = 'done')`,
+  };
+  for (const [table, column] of [['payments', 'account_id'], ['transfers', 'from_account_id']] as const) {
+    if (isStart) db.prepare(`UPDATE ${table} SET in_balance = 0 WHERE ${column} IS NULL AND (cleared = 0 OR ${ofSession[table]})`).run(last!);
+    else db.prepare(`UPDATE ${table} SET in_balance = 1 WHERE ${column} IS NULL`).run();
   }
 }
 
