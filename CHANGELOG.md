@@ -4,8 +4,9 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## Unreleased
 
-The database is not changed.
+The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.
 
+- **Fixed: what is left in checking could be too high after an update.** Payments you had already ticked as having left the account were not taken off, although your last session made them after you typed in the balance. The update puts this right, so you don't need to type anything again.
 - **Changing a bill in the middle of a session now counts right away.** The session keeps what the bill needs now before it suggests anything extra for a card. Before, it kept using the amount from when you agreed the plan. A bill you add during a session is shown and counted too.
 - **The bill form says when a session is open,** and what to do if you have already paid the bill.
 - **Fixed: a due date could move twice.** That happened when a bill was marked as already paid, or got a new date, and was then recorded in the session too. The month in between got no reminder.
