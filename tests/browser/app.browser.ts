@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -591,6 +593,61 @@ it('points out a price increase, compares months, prints the page for someone el
   await press('Turn it off');
   await page.getByRole('button', { name: 'Turn it on' }).waitFor();
   expect((await fetch(address)).status).toBe(404);
+});
+
+it('sets up reminders by email without touching the server, and sends a test', async () => {
+  await createAccount();
+  await open('/settings');
+  await follow(/^Reminders by email/);
+  await heading('Get an app password');
+  await fits();
+  const provider = page.getByLabel('Who provides the email account that sends them?');
+  await provider.selectOption({ label: 'Outlook.com or Hotmail' });
+  await page.getByText('This one cannot send them.').waitFor();
+  await provider.selectOption({ label: 'Another provider' });
+  await type('Email address that sends them', 'bills@example.com');
+  // A name that can never exist, so nothing leaves this machine.
+  await type('Outgoing mail server', 'smtp.nowhere.invalid');
+  await type('App password', 'made-up-password');
+  await press('Send a test and turn it on');
+  await page.getByText('Enter your Duewright password.').waitFor();
+  await type('Your Duewright password', 'correct horse');
+  await press('Send a test and turn it on');
+  await page.getByText(/No mail server was found with that name|could not be reached/).waitFor({ timeout: 30_000 });
+  await fits();
+  expect(problems.every((p) => p.includes('The test email was not sent') && !p.includes('made-up-password'))).toBe(true);
+  problems = [];
+  expect(readdirSync(folder)).not.toContain('email.json');
+
+  // The app refuses a mail server on its own machine, so this one is put in place by hand.
+  const heard: string[] = [];
+  const mail = createServer((socket) => {
+    let inBody = false;
+    socket.write('220 test\r\n');
+    socket.on('data', (chunk) => {
+      for (const line of String(chunk).split('\r\n').filter(Boolean)) {
+        heard.push(line);
+        if (inBody && line !== '.') continue;
+        inBody = line === 'DATA';
+        socket.write(inBody ? '354 go\r\n' : '250 ok\r\n');
+      }
+    });
+  });
+  await new Promise<void>((ready) => mail.listen(0, '127.0.0.1', ready));
+  writeFileSync(join(folder, 'email.json'), JSON.stringify({ host: '127.0.0.1', port: (mail.address() as AddressInfo).port, user: null, password: null, from: 'bills@example.com', to: ['alex@example.com', 'sam@example.com'] }));
+  await page.reload();
+  await page.getByText('✓ It is on.').waitFor();
+  await press('Send test');
+  await page.getByText('✓ Sent.').waitFor();
+  expect(heard).toContain('RCPT TO:<sam@example.com>');
+  await fits();
+  mail.close();
+  await press('Change the settings');
+  expect(await page.getByLabel('Who gets the reminders?').inputValue()).toBe('alex@example.com, sam@example.com');
+  await press('Go back');
+  await press('Turn it off');
+  await heading('Get an app password');
+  expect(readdirSync(folder)).not.toContain('email.json');
 });
 
 it('closes an account when someone changes banks, and opens it again', async () => {

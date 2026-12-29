@@ -125,6 +125,18 @@ The owner found it wrong that every regular bill counted as a subscription. A bi
 7. The page for someone else includes amounts, balances, last four digits and the notes on each bill. It never has passwords.
 8. The calendar has one secret address for the household, with names and dates but no amounts. Only its hash is stored, so it is shown once.
 
+## Reminders by email
+
+The owner decided (2026-12-28) that email reminders are offered only because they can be set up entirely inside the app.
+
+Assumed, please confirm:
+
+1. Anyone with an account may set it up, change it or turn it off. Setting it up or changing it asks for their own Duewright password, and the History names who did it and where the reminders go.
+2. What is chosen in the app wins over email settings made on the server, also after turning it off in the app.
+3. The mail password is in a file beside the database, not in it. No backup, download or practice copy has it. It is not encrypted there.
+4. New settings are kept only if a test message was sent with them.
+5. A failed reminder shows on the home screen for everyone.
+
 ## Interface refresh
 
 The owner chose the design, accepted a "Total" line under the due bills, and accepted reusing the session's introduction on the home screen.

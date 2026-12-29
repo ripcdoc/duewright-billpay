@@ -48,6 +48,9 @@ export function Home() {
         <div className="problem"><strong>Backups have stopped.</strong> {state.lastBackup ? `The last good one was made ${showTime(state.lastBackup)}.` : 'There is no good backup yet.'}{' '}
           <a href="#/backup">Make one now</a>, then tell whoever looks after the server.</div>
       )}
+      {state.email?.problem && (
+        <div className="problem"><strong>Reminder emails are not going out.</strong> {state.email.problem}{' '}<a href="#/email">Check the email settings</a></div>
+      )}
       {state.bills.length === 0 && <EmptyState>No bills yet. <a href="#/bills/new">Add one</a>, <a href="#/import-bills">use a spreadsheet</a>, or <a href="#/import">bring them in from the old app</a>.</EmptyState>}
       <div className="page-grid">
         <div className="stack">

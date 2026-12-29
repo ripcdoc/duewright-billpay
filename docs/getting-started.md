@@ -94,6 +94,15 @@ Under **More, Settings, Two-factor sign-in**, Duewright can ask for a six-digit 
 
 Duewright uses dark colors when your phone or computer does. To choose for yourself, go to **More, Settings, Light or dark**. The choice is for that device only, so each person can have their own. Printed pages are always light.
 
+## Reminders by email
+
+Under **More, Settings, Reminders by email**, choose who provides your email, follow the steps to get an app password, and press **Send a test and turn it on**. It is turned on only if the test was sent.
+
+- Gmail, Yahoo and iCloud are filled in for you. Outlook.com and Hotmail cannot send the reminders, but they can get them.
+- Up to five addresses can get them. They name the bill and the date, never an amount.
+- If a reminder cannot be sent, the home screen says so.
+- Changing your Google password cancels its app passwords. Make a new one and enter it here.
+
 ## Due dates in your calendar
 
 Under **More, Settings, Due dates in your calendar**, turn it on and paste the address into your calendar app. It shows names and dates, never amounts.
