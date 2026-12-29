@@ -4,7 +4,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## 0.19.0
 
-The database is not changed. A fix and two small additions.
+The database is not changed. A fix and a few small additions.
 
 - **Skipping a bill or card can also put off its reminder.** Choose a day under "Remind me again on", for example when a company cannot take payments. The due date, what is owed and the money kept for it stay as they are. A reminder can be put off to any day too, not only for 3 days.
 - **A savings goal you never used can be removed,** such as holiday money. Open it under Savings. If your plans put money into it, that becomes $0.00, and the screen says so first.
