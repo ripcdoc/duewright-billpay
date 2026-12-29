@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { contributionFor, formatMoney, heldFor, parseMoney, reconcile } from '../../money/index.ts';
-import type { FundKind } from '../../money/index.ts';
+import type { Fund, FundKind } from '../../money/index.ts';
 import type { Account, AccountType, SavingsMove } from '../../server/store.ts';
 import { backTo, go } from '../nav.ts';
 import { RefillRow } from './Refill.tsx';
@@ -179,6 +179,29 @@ export const MOVE_FIRST = 'Say whether the money has been moved.';
 
 const KINDS: Array<[Exclude<FundKind, 'bill'>, string]> = [['emergency', 'Emergency fund'], ['unexpected', 'Unexpected expenses'], ['holiday', 'Holidays and gifts']];
 
+const IN_PLAN = { emergency: 'emergencyCents', unexpected: 'unexpectedCents', holiday: 'holidayCents' } as const;
+
+function RemoveFund({ fund: f }: { fund: Fund }) {
+  const { state } = useApp();
+  const { busy, error, save } = useSave();
+  if (f.kind === 'bill') return null;
+  const setting = IN_PLAN[f.kind];
+  const plans = state.plans.filter((p) => p.settings[setting] > 0);
+  return (
+    <details>
+      <summary>Remove {f.label}</summary>
+      {f.balanceCents > 0 ? <p>It still holds {formatMoney(f.balanceCents)}. Give that to something else first, with "Enter the real balance" on the account.</p> : (
+        <>
+          <p>For a goal you never used. Nothing happens at the bank, and you can add it again.</p>
+          {plans.length > 0 && <Notice>Your plans put money into it each month: {plans.map((p) => `${p.name} ${formatMoney(p.settings[setting])}`).join(', ')}. That becomes $0.00. To save it for something else, raise that amount under <a href="#/plans">Monthly plans</a>.</Notice>}
+          <Problem text={error} />
+          <button disabled={busy} onClick={() => void save('POST', `/api/funds/${f.id}/remove`, undefined, '/savings')}>Remove it</button>
+        </>
+      )}
+    </details>
+  );
+}
+
 export function FundForm({ id }: { id: string | null }) {
   const { state } = useApp();
   const old = state.funds.find((f) => f.id === id);
@@ -211,6 +234,7 @@ export function FundForm({ id }: { id: string | null }) {
         {asks && <MoveQuestion cents={old.balanceCents} from={old.accountId} to={accountId} value={move} onValue={setMove} />}
         <MoneyField label="Goal (optional)" value={target} onValue={setTarget} />
       </Form>
+      {old && <RemoveFund fund={old} />}
     </Screen>
   );
 }

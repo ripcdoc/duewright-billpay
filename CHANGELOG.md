@@ -5,6 +5,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 ## Unreleased
 
 - **Skipping a bill or card can also put off its reminder.** Choose a day under "Remind me again on", for example when a company cannot take payments. The due date, what is owed and the money kept for it stay as they are. A reminder can be put off to any day too, not only for 3 days.
+- **A savings goal you never used can be removed,** such as holiday money. Open it under Savings. If your plans put money into it, that becomes $0.00, and the screen says so first.
 - **Fixed:** a reminder put off before the due date came back early, once the bill was overdue.
 
 ## 0.18.0

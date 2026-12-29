@@ -405,6 +405,26 @@ it('puts a reminder off to a chosen day, from a skipped bill or from the reminde
   await page.getByRole('heading', { name: 'Sample water' }).waitFor({ state: 'detached' });
 });
 
+it('removes a savings goal that was never used, after saying what the plans put into it', async () => {
+  await createAccount();
+  await page.evaluate(async () => {
+    const send = (method: string, url: string, body: object) => fetch(url, { method, headers: { 'content-type': 'application/json', 'x-duewright': '1' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const state = await send('POST', '/api/accounts', { name: 'Sample vault', type: 'vault', lastFour: null, ableFeatures: false });
+    for (const [kind, label] of [['emergency', 'Emergency fund'], ['holiday', 'Holidays and gifts']]) await send('POST', '/api/funds', { kind, label, accountId: state.accounts[0].id, targetCents: 50_000 });
+    await send('PUT', '/api/plans/normal', { name: 'Normal', settings: { livingCents: 40_000, holidayCents: 2_500, unexpectedCents: 0, emergencyCents: 0, extraCard: { mode: 'rest' } } });
+  });
+  await open('/savings');
+  await page.reload();
+  await follow(/Holidays and gifts/);
+  await page.getByText('Remove Holidays and gifts').click();
+  await page.getByText('Normal $25.00').waitFor();
+  await fits();
+  await press('Remove it');
+  await heading('Savings and accounts');
+  await page.getByText('Emergency fund').waitFor();
+  expect(await page.getByText('Holidays and gifts').count()).toBe(0);
+});
+
 it('signs in with a second step, and warns when backups stop', async () => {
   await createAccount();
   await open('/settings');

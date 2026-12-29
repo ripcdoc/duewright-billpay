@@ -58,3 +58,46 @@ it('waits until an open session is finished', async () => {
   await s.ok('POST', '/api/session/cancel');
   expect((await close(id, null, null)).statusCode).toBe(200);
 });
+
+it('removes a savings goal that was never used, and stops the plans from putting money into it', async () => {
+  const vault = await account('Vault', 'vault');
+  for (const [kind, label] of [['emergency', 'Emergency'], ['unexpected', 'Surprises'], ['holiday', 'Gifts']]) await s.ok('POST', '/api/funds', { kind, label, accountId: vault, targetCents: 50_000 });
+  const settings = { livingCents: 10_000, holidayCents: 2_000, unexpectedCents: 3_000, emergencyCents: 4_000, extraCard: { mode: 'fixed', cents: 0 } };
+  await s.ok('PUT', '/api/plans/normal', { name: 'Normal', settings });
+  await s.ok('PUT', '/api/months/2031-01', { planId: 'normal', overrides: { holidayCents: 9_000, livingCents: 11_000 } });
+  let state = await s.ok('GET', '/api/state');
+  const id = (label: string) => state.funds.find((f) => f.label === label)!.id;
+  const remove = (label: string) => s.send('POST', `/api/funds/${id(label)}/remove`);
+
+  // One that holds money, or ever did, stays.
+  state = await s.ok('PUT', `/api/accounts/${vault}/balance`, { realCents: 500, changes: { [id('Surprises')]: 500 } });
+  expect((await remove('Surprises')).json().message).toContain('still holds $5.00');
+  state = await s.ok('PUT', `/api/accounts/${vault}/balance`, { realCents: 0, changes: { [id('Surprises')]: -500 } });
+  expect((await remove('Surprises')).json().message).toContain('has been used');
+
+  const gone = await remove('Gifts');
+  expect(gone.statusCode).toBe(200);
+  state = gone.json();
+  expect(state.funds.map((f) => f.label)).toEqual(['Emergency', 'Surprises']);
+  expect(state.plans.find((p) => p.id === 'normal')!.settings).toEqual({ ...settings, holidayCents: 0 });
+  expect(state.monthPlans).toEqual([{ month: '2031-01', planId: 'normal', overrides: { livingCents: 11_000 } }]);
+  expect((await s.send('GET', '/api/audit')).body).toContain('Removed the savings item');
+  // It can be added again.
+  await s.ok('POST', '/api/funds', { kind: 'holiday', label: 'Gifts', accountId: vault, targetCents: null });
+});
+
+it('does not remove a savings goal, or one saved for a bill, while an agreed session counts on it', async () => {
+  const vault = await account('Vault', 'vault');
+  await s.ok('POST', '/api/bills', billInput({ name: 'Tax', everyMonths: 12, saveAhead: true, heldIn: vault }));
+  await s.ok('PUT', '/api/plans/normal', { name: 'Normal', settings: { livingCents: 0, holidayCents: 2_000, unexpectedCents: 0, emergencyCents: 0, extraCard: { mode: 'fixed', cents: 0 } } });
+  let state = await s.ok('POST', '/api/funds', { kind: 'holiday', label: 'Gifts', accountId: vault, targetCents: null });
+  const id = (label: string) => state.funds.find((f) => f.label === label)!.id;
+  expect((await s.send('POST', `/api/funds/${id('Tax')}/remove`)).statusCode).toBe(400);
+  await s.ok('POST', '/api/session', { month: state.nextSession, payerId: state.me.id });
+  await s.ok('PUT', '/api/session/step', { step: 'plan', checkingCents: 300_000 });
+  await s.ok('POST', '/api/session/plan', { planId: 'normal', overrides: {}, saveAhead: {}, acceptShort: true });
+  expect((await s.send('POST', `/api/funds/${id('Gifts')}/remove`)).statusCode).toBe(409);
+  await s.ok('POST', '/api/session/cancel');
+  state = await s.ok('POST', `/api/funds/${id('Gifts')}/remove`);
+  expect(state.funds.map((f) => f.label)).toEqual(['Tax']);
+});

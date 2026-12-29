@@ -240,3 +240,8 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 1. Skipping something in a session never changes its due date. A day chosen under "Remind me again on" only keeps the reminder quiet until then, on screen, by email and on phones. The month stays owed, and its money stays kept.
 2. A reminder that was put off stays quiet until the chosen day, also when the bill turns overdue in the meantime.
 3. Taking back a skip brings the reminder back at once.
+
+## Assumed, please confirm (removing a savings goal)
+
+1. Only emergency, unexpected or holiday money that never held anything can be removed. One with a history stays, because old records point to it.
+2. Removing it sets its amount to $0.00 in every plan, after the screen names those plans. Otherwise that money would be kept back in checking each month with no place to go. It is not added to another goal by itself.
