@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.18.0 (not released yet)
+
+- **The Update button now works with Docker.** It needs a short setup on the server, once: see [Set up the Update button](docs/server-notes.md#set-up-the-update-button). It works from version 0.17.0 on, so 0.18.0 itself can be installed with it. If a new version does not start, the old one and its data are put back.
+
 ## 0.17.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.

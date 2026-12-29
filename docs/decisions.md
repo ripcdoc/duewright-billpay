@@ -104,8 +104,11 @@ The owner found it wrong that every regular bill counted as a subscription. A bi
 
 1. Anyone with an account may press it. It installs only the newest published release, so the worst a stolen sign-in can do with it is update Duewright.
 2. The app never installs anything itself. It leaves a version number in a folder, and a separate service on the server does the work.
-3. It is off until whoever looks after the server turns it on, and is only for a Duewright without Docker. With Docker, the app would need control of the whole server.
-4. Old versions and data copies are kept until a person deletes them.
+3. It is off until whoever looks after the server turns it on.
+4. Without Docker, old versions and data copies are kept until a person deletes them.
+5. With Docker (the owner asked for the button there too), the app gets no access to Docker, because that would give it control of the whole server. The service outside it does the work as root, but touches the app's data folder only as the app's own user.
+6. With Docker, a copy of the database is kept from every update. Downloaded versions older than the previous one are removed, because they can be downloaded again.
+7. With Docker, the updater does not replace itself. A person downloads a new one when `CHANGELOG.md` says so.
 
 ## Assumed, please confirm (closing an account)
 

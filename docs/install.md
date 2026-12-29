@@ -85,7 +85,7 @@ nano /opt/stacks/duewright/.env
 | Setting | Meaning |
 |---|---|
 | `DUEWRIGHT_IMAGE` | The image, without a version |
-| `DUEWRIGHT_VERSION` | The exact version to run. It never updates by itself. |
+| `DUEWRIGHT_VERSION` | The exact version to run. It never updates by itself. The Update button changes it for you. |
 | `DUEWRIGHT_PUBLISHED_PORT` | The port on this machine, 8080 unless something else uses it |
 | `DUEWRIGHT_DATA` | The data folder. `./data` is the one made in step 2. |
 | `DUEWRIGHT_NTFY_…` | Phone reminders. Leave empty to keep them off. |
@@ -174,5 +174,6 @@ Tailscale must be connected whenever the app is used. If it is not, the app says
 - [ ] Copy backups to other hardware every night.
 - [ ] Restore one, to prove it works.
 - [ ] Run a practice session.
+- [ ] If you like, [set up the Update button](server-notes.md#set-up-the-update-button), so new versions can be installed from inside the app.
 
 The [server notes](server-notes.md) cover the first two.

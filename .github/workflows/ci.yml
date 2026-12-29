@@ -29,3 +29,4 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker build -t duewright:check .
       - run: scripts/check-image.sh duewright check
+      - run: sudo --preserve-env=CI scripts/check-update.sh duewright:check

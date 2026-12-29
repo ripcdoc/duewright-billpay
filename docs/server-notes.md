@@ -151,7 +151,66 @@ curl http://127.0.0.1:8080/healthz
 
 ## 5. Update
 
-Nothing updates by itself. The Update button in the app is only for a Duewright that [runs without Docker](without-docker.md).
+Nothing updates by itself. Someone presses the Update button in the app, or you do it by hand. (For a Duewright without Docker, see [its own guide](without-docker.md).)
+
+### Set up the Update button
+
+This lets anyone who can sign in to Duewright install a new version from **Settings, About**. It is off until you set it up, once. It needs Debian, Ubuntu or another Linux that runs systemd.
+
+Take a snapshot first. Then, as `root` on the machine that runs Docker (for an LXC container, inside it), go to the folder that holds `docker-compose.yml` and `.env`:
+
+```bash
+cd /opt/stacks/duewright
+```
+
+Download the updater:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ripcdoc/duewright-billpay/main/scripts/docker/update-duewright
+```
+
+Turn the button on:
+
+```bash
+bash update-duewright --enable-button
+```
+
+It says `Done`. Check that it is waiting. This should print `active`:
+
+```bash
+systemctl is-active duewright-update.path
+```
+
+The button shows only when there is a newer version. Duewright looks once a day. To make it look now:
+
+```bash
+docker compose restart
+```
+
+How it works:
+
+- The app only leaves a version number in `data/update`. It cannot reach Docker. A service on the server sees the number and runs the updater.
+- The app offers only the newest published release, and the updater refuses anything that is not a newer version.
+- The new version is downloaded while the old one keeps running. Then Duewright stops for a moment, the database is copied to `data/before-updates`, and the new version starts. `DUEWRIGHT_VERSION` in `.env` is changed for you.
+- If the new version does not start, the old one and its data are put back.
+- The updater deletes no records. It removes downloaded images older than the previous version, so the disk does not fill up.
+- It cannot take a snapshot of the server, and it does not change `docker-compose.yml` or itself. If a version needs that, `CHANGELOG.md` says so.
+
+To take the button away again:
+
+```bash
+bash update-duewright --disable-button
+```
+
+### Update with one command
+
+The same updater works without the button. Read `CHANGELOG.md`, take a snapshot, then put the version you want in place of `1.2.3`:
+
+```bash
+bash update-duewright 1.2.3
+```
+
+### Update by hand
 
 1. Read `CHANGELOG.md` for the new version.
 2. Take a snapshot of the container.
@@ -185,6 +244,8 @@ An older version cannot open a database a newer one has upgraded. Restore the co
 
 1. Set `DUEWRIGHT_VERSION` in `.env` back to the old version.
 2. Follow "From a nightly file" in section 4, using the newest file from before the update. Upgrades leave one whose name starts with `before-migration`.
+
+If the updater did the update, there is also a complete copy from that moment in `data/before-updates`, in the folder named after the new version, under `old-data`. After step 2 of section 4, copy every `duewright.db` file from there into `data` with `cp -a`, in place of the nightly file.
 
 Anything recorded since the update is only in the files you set aside.
 
@@ -245,6 +306,8 @@ People turn this on in the app, under **Settings**. No server setting is needed.
 | Someone forgot their password | Run `docker exec duewright node dist/server/server/reset-password.js "Their name"` in the container. It prints a new password once and signs that person out everywhere. They sign in with it, then choose their own under Settings. It also turns off their two-factor sign-in. It works while the app is running and changes nothing else. |
 | Someone lost their phone and their backup codes | The same command. It turns off two-factor sign-in for that person, who can then set it up again. |
 | Codes from the authenticator app are refused | The server's or the phone's clock is wrong. Compare `date` on the server with the phone. |
+| The Update button says the update did not work | `journalctl -u duewright-update --no-pager -n 50` |
+| Pressing the Update button does nothing | `systemctl status duewright-update.path`. If it is not active, turn the button on again as in section 5 |
 | Reminder emails do not arrive | Send the test message in section 7, then `docker compose logs --tail 50` |
 
 ## 9. Publish a new version
@@ -253,4 +316,4 @@ For the person who maintains the code.
 
 1. In a pull request, change the version in `package.json` and add it to `CHANGELOG.md`. Merge it once it is approved.
 2. Tag that commit `vX.Y.Z` and push the tag. GitHub tests it and puts the image in the registry.
-3. Nothing changes on the server until someone follows section 5.
+3. Nothing changes on the server until someone presses the Update button or follows section 5.

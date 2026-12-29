@@ -1,0 +1,159 @@
+#!/bin/bash
+# Updates a Duewright that runs in Docker. It belongs beside docker-compose.yml and .env. Run it as root.
+#   bash update-duewright --enable-button   show an Update button in the app from now on
+#   bash update-duewright --disable-button  take the button away again
+#   bash update-duewright 1.2.3             update to that version now
+# If the new version does not start, the old one and its data are put back.
+# Every update keeps a copy of the data in before-updates, in the data folder. No records are ever deleted.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Run this as root."; exit 1; }
+umask 077
+export HOME="${HOME:-/root}"
+self="$(readlink -f "$0")"
+stack="$(dirname "$self")"
+cd "$stack"
+[ -f .env ] || { echo "Put this script in the folder that holds docker-compose.yml and .env."; exit 1; }
+unit=/etc/systemd/system/duewright-update
+
+compose() { DUEWRIGHT_VERSION="$1" docker compose "${@:2}" < /dev/null; }
+is_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+installed="$(sed -n "s/^DUEWRIGHT_VERSION=[\"']\{0,1\}\([0-9.]*\).*/\1/p" .env | tail -n 1)"
+is_version "$installed" || { echo "DUEWRIGHT_VERSION in .env must be a version number, such as 1.2.3."; exit 1; }
+container="$(compose "$installed" ps -aq duewright)"
+[ -n "$container" ] || { echo "Start Duewright first: docker compose up -d"; exit 1; }
+data="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}' "$container")"
+[ -d "$data" ] || { echo "The data folder was not found."; exit 1; }
+# The app can put anything it likes in its data folder, so root never reads or writes there. This works in it as the app's own user.
+as_app() { (cd "$data" && exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs bash -c "$1" update "${@:2}"); }
+
+case "${1:-}" in
+  --enable-button)
+    [ -d /run/systemd/system ] || { echo "The Update button needs a server that runs systemd. This one does not."; exit 1; }
+    [[ "$self$data" =~ ^[A-Za-z0-9/._-]+$ ]] || { echo "The folder names may hold only letters, digits, dots, dashes and underscores."; exit 1; }
+    as_app 'mkdir -p update' || { echo "The data folder must belong to user 1000: chown 1000:1000 $data"; exit 1; }
+    cat > "$unit.path" <<END
+# Waits for someone to press Update in the app. The app only leaves a version number in this file.
+[Unit]
+Description=Waits for a Duewright update request
+
+[Path]
+PathExists=$data/update/request
+
+[Install]
+WantedBy=multi-user.target
+END
+    cat > "$unit.service" <<END
+[Unit]
+Description=Updates Duewright
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $self --requested
+TimeoutStartSec=20min
+TimeoutStopSec=5min
+NoNewPrivileges=true
+END
+    chmod 644 "$unit.path" "$unit.service"
+    systemctl daemon-reload
+    systemctl enable --now duewright-update.path
+    echo "Done. When a new version is out, the app shows an Update button under Settings, About."
+    exit 0 ;;
+  --disable-button)
+    systemctl disable --now duewright-update.path
+    as_app '[ ! -d update ] || mv update "update-off-$(date +%Y-%m-%d-%H%M%S)"'
+    echo "Done. The app no longer shows an Update button."
+    exit 0 ;;
+esac
+
+# One update at a time. A request waits its turn.
+exec 9< "$self"
+if [ "${1:-}" = --requested ]; then
+  flock 9
+  # Taken away first, so that a request is never tried twice. Only a version number is ever used from it.
+  version="$(as_app 'cd update && mv -T request request-taken && head -c 20 request-taken | tr -d "[:space:]\0"')"
+else
+  flock -n 9 || { echo "Another update is running."; exit 1; }
+  version="${1:-}"
+fi
+is_version "$version" || { echo "Say which version, for example: bash update-duewright 1.2.3"; exit 1; }
+
+# Tells the app how it is going.
+tell() {
+  as_app '[ ! -d update ] || { printf "{\"version\":\"%s\",\"state\":\"%s\",\"at\":\"%s\"}\n" "$1" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > update/result.new && mv -T update/result.new update/result; }' "$version" "$1"
+}
+# Answers, and is the version it should be. One that keeps stopping is given up on early.
+healthy() {
+  for _ in $(seq 60); do
+    compose "$1" exec -T duewright node -e 'fetch(`http://127.0.0.1:${process.env.DUEWRIGHT_PORT}/healthz`).then((r) => process.exit(r.ok && require("/app/package.json").version === process.argv[1] ? 0 : 1), () => process.exit(1))' "$1" > /dev/null 2>&1 && return 0
+    [ "$(docker inspect -f '{{.RestartCount}}' "$(compose "$1" ps -aq duewright)")" -lt 5 ] || return 1
+    sleep 1
+  done
+  return 1
+}
+
+# Whatever goes wrong, this leaves the old version running with its data as it was.
+keep="before-updates/$(date +%Y-%m-%d-%H%M%S)-to-$version"
+stage=preparing
+finish() {
+  code=$?
+  trap - EXIT
+  trap '' TERM INT HUP
+  set +e
+  [ "$stage" != finished ] || exit 0
+  if [ "$stage" != preparing ]; then
+    echo "The update did not work. Putting the old version back."
+    compose "$installed" stop duewright
+    # The copy is made and compared first. Only then does it take the place of the upgraded one, so the data folder is never empty.
+    if [ "$stage" = switched ] && ! as_app '
+      mkdir "$1/failed-data" "$1/put-back" && cp -a "$1/old-data/"duewright.db* "$1/put-back/" || exit 1
+      for file in "$1/old-data/"duewright.db*; do cmp -s "$file" "$1/put-back/${file##*/}" || exit 1; done
+      mv duewright.db* "$1/failed-data/" && mv "$1/put-back/"duewright.db* .' "$keep"; then
+      echo "The old data could not be put back, so Duewright is stopped. Do not start it yet."
+      echo "Your records are safe in $data/$keep/old-data. Check that the disk is not full, then copy the files from there into $data."
+      tell failed
+      exit 1
+    fi
+    compose "$installed" up -d --no-deps duewright
+    if healthy "$installed"; then echo "Version $installed is running again, with its data as it was."
+    else echo "Version $installed did not start either. Its data is safe in $data/$keep/old-data"; fi
+  fi
+  tell failed
+  [ "$code" -ne 0 ] || code=1
+  exit "$code"
+}
+trap finish EXIT
+trap 'exit 1' TERM INT HUP
+
+# An older version cannot open a database that a newer one has upgraded.
+if [ "$version" = "$installed" ] || [ "$(printf '%s\n' "$version" "$installed" | sort -V | tail -n 1)" != "$version" ]; then
+  echo "Version $version is not newer than $installed. Nothing was changed."; exit 1
+fi
+tell running
+image="$(compose "$version" config --images duewright)"
+[ "${image##*:}" = "$version" ] || { echo "docker-compose.yml does not use DUEWRIGHT_VERSION from .env. Nothing was changed."; exit 1; }
+
+echo "1/3 Downloading $version. Duewright keeps running meanwhile."
+docker image inspect "$image" > /dev/null 2>&1 || compose "$version" pull --quiet duewright \
+  || { echo "Version $version could not be downloaded. Nothing was changed."; exit 1; }
+
+echo "2/3 Copying the data and switching"
+stage=stopped
+compose "$installed" stop duewright
+as_app 'mkdir -p "$1/old-data" && cp -a duewright.db* "$1/old-data/"' "$keep"
+stage=switched
+compose "$version" up -d --no-deps duewright
+
+echo "3/3 Checking it"
+healthy "$version"
+sed -i --follow-symlinks "s/^DUEWRIGHT_VERSION=.*/DUEWRIGHT_VERSION=$version/" .env
+stage=finished
+tell done || true
+echo "Done. Duewright $version is running. A copy of the data from before is in $data/$keep"
+
+# Keep the disk from filling up: only this version and the one before it stay downloaded. Older ones can be downloaded again.
+for old in $(docker image ls --format '{{.Tag}}' "${image%:*}"); do
+  if is_version "$old" && [ "$(printf '%s\n' "$old" "$installed" | sort -V | tail -n 1)" != "$old" ]; then
+    docker image rm "${image%:*}:$old" > /dev/null 2>&1 || true
+  fi
+done
