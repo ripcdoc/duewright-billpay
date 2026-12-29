@@ -4,6 +4,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## 0.18.0 (not released yet)
 
+- **The Update button now works with Docker.** It needs a short setup on the server, once: see [Set up the Update button](docs/server-notes.md#set-up-the-update-button). It works from version 0.17.0 on, so 0.18.0 itself can be installed with it. If a new version does not start, the old one and its data are put back.
 - **Help inside the app,** under More, Help: the whole user manual, one chapter at a time, readable on a phone. It can also be saved as a PDF.
 - **The version is at the bottom of every page,** in the menu on computers. When a new version is out, it is shown there. Press it to go to the update.
 - **A price that exactly doubles or triples** is noticed after two payments in a row. Before, it was always taken as paying for several months at once.
