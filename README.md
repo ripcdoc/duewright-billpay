@@ -45,6 +45,7 @@ It is one container with one data folder.
 | Guide | For |
 |---|---|
 | [Install guide](docs/install.md) | Putting it on a server, starting from an empty machine |
+| [Quick-start card](docs/quick-start/duewright-quick-start.png) | The whole month on one page, to print. Also in the app |
 | [User manual (PDF)](docs/duewright-user-manual.pdf) | How to use it, with pictures and a monthly checklist. Also inside the app, under **More, Help** |
 | [Getting started](docs/getting-started.md) | The people paying the bills |
 | [Server notes](docs/server-notes.md) | Backups, restoring, updates, the Update button and problems |

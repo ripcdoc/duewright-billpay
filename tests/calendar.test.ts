@@ -28,7 +28,8 @@ it('is off until someone turns it on, and only the newest address works', async 
 
 it('lists a year of due dates with no amounts, and leaves out what is not being paid', async () => {
   const { today } = await s.ok('GET', '/api/state');
-  const first = `${Number(today.slice(0, 4)) + 1}-01-31`;
+  // The next January 31, so February is always inside the year the calendar covers, also in January.
+  const first = `${Number(today.slice(0, 4)) + (today.slice(5, 7) === '01' ? 0 : 1)}-01-31`;
   await s.ok('POST', '/api/bills', billInput({ name: 'Sample power', nextDue: first, dueDay: 31, expectedCents: 98_765, autopay: true }));
   const state = await s.ok('POST', '/api/bills', billInput({ name: 'Old clinic', nextDue: first, dueDay: 31 }));
   await s.ok('POST', '/api/not-paying', { billIds: [state.bills.find((b) => b.name === 'Old clinic')!.id], cardIds: [], choice: { mode: 'none' } });

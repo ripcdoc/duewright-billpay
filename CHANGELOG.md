@@ -10,7 +10,7 @@ New:
 
 - **Bills every week or every two weeks,** such as daycare or gas. Each session keeps money for every date before the next one. You pay and record one date at a time, and the money for the others is never offered to a card. Spreadsheets can use "every week" and "every two weeks" too. Bills you already have work as before.
 - **The Update button now works with Docker.** It needs a short setup on the server, once: see [Set up the Update button](docs/server-notes.md#set-up-the-update-button). It works from version 0.17.0 on, so 0.18.0 itself can be installed with it. If a new version does not start, the old one and its data are put back.
-- **Help inside the app,** under More, Help: the whole user manual, one chapter at a time, readable on a phone. It can also be saved as a PDF.
+- **Help inside the app,** under More, Help: the whole user manual, one chapter at a time, readable on a phone, and a one-page quick-start card. Both can be saved to print.
 - **The version is at the bottom of every page,** in the menu on computers. When a new version is out, it is shown there. Press it to go to the update.
 - **A price that exactly doubles or triples** is noticed after two payments in a row. Before, it was always taken as paying for several months at once.
 - **Old backups are cleared out.** Backups made by hand, or before an update, restore, import or database upgrade, are removed when they are more than 90 days old and at least 5 newer ones of the same kind exist. The newest 30 nightly backups stay, as before.

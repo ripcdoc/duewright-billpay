@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addDays, addMonths, monthOf, todayIn } from '../src/money/index.ts';
+import { addDays, addMonths, dateInMonth, monthOf, todayIn } from '../src/money/index.ts';
 import { exportData } from '../src/server/backup.ts';
 import type { AppState, BillInput } from '../src/server/store.ts';
 import { billInput, testServer } from './server.ts';
@@ -27,7 +27,8 @@ beforeEach(async () => {
   const savings = (await s.ok('POST', '/api/accounts', { name: 'Savings', type: 'savings', lastFour: null, ableFeatures: true })).accounts[0]!.id;
   await s.ok('POST', '/api/funds', { kind: 'emergency', label: 'Emergency', accountId: savings, targetCents: 100_000 });
   await s.ok('POST', '/api/bills', billInput({ name: 'Power', expectedCents: 8_000, ...due(today) }));
-  const later = addDays(`${addMonths(month, 5)}-01`, Math.min(billDay, 28) - 1);
+  // Never before that month's bill day, or the session before it would pay this bill.
+  const later = dateInMonth(addMonths(month, 5), billDay);
   const state = await s.ok('POST', '/api/bills', billInput({
     name: 'Insurance', priority: 'required', everyMonths: 6, expectedCents: 60_000, saveAhead: true, heldIn: savings, ...due(later) }));
   const [emergency, portion] = ['emergency', 'bill'].map((k) => state.funds.find((f) => f.kind === k)!.id) as [string, string];
