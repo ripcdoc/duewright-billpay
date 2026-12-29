@@ -429,4 +429,22 @@ ALTER TABLE payments ADD COLUMN account_id TEXT REFERENCES accounts(id);
 ALTER TABLE transfers ADD COLUMN loads INTEGER NOT NULL DEFAULT 0 CHECK (loads IN (0, 1));
 `,
   },
+  {
+    version: 18,
+    name: 'ticked payments that the balance does not have yet',
+    sql: `
+-- Versions 15 and 16 took a tick to mean that the balance already had the payment off it. But a session's payments all come after its starting balance.
+-- So while that balance is still the one in use, they are not off it, ticked or not. A newer balance is left alone.
+CREATE TEMP TABLE start AS SELECT a.id AS account_id, s.id AS session_id, s.started_at, s.progress
+  FROM accounts a JOIN (SELECT * FROM sessions WHERE json_extract(progress, '$.checkingCents') IS NOT NULL ORDER BY started_at DESC LIMIT 1) s
+  WHERE a.type = 'checking' AND a.closed_on IS NULL AND a.balance_on IS NOT NULL AND a.balance_cents = json_extract(s.progress, '$.checkingCents')
+    AND (a.id = (SELECT value FROM settings WHERE key = 'billsFrom') OR (SELECT count(*) FROM accounts WHERE type = 'checking' AND closed_on IS NULL) = 1);
+UPDATE payments SET in_balance = 0 WHERE EXISTS (SELECT 1 FROM start s WHERE coalesce(payments.account_id, s.account_id) = s.account_id
+  AND (payments.session_id = s.session_id OR (payments.session_id IS NULL AND payments.paid_on > date(s.started_at))));
+UPDATE transfers SET in_balance = 0 WHERE EXISTS (SELECT 1 FROM start s WHERE coalesce(transfers.from_account_id, s.account_id) = s.account_id
+  AND transfers.reason LIKE 'Set aside for %' AND transfers.moved_on >= date(s.started_at, '-1 day')
+  AND EXISTS (SELECT 1 FROM json_each(s.progress, '$.transfers') d WHERE d.key = transfers.to_account_id AND d.value = 'done'));
+DROP TABLE start;
+`,
+  },
 ];

@@ -113,6 +113,17 @@ describe('with a second checking account, such as a prepaid card', () => {
     const [moved] = (await s.send('GET', '/api/transfers')).json() as Transfer[];
     expect(moved!.from).toBe('Checking');
   });
+  it('takes the finished session off when the account is chosen later, also what was ticked by then', async () => {
+    await add();
+    forget();
+    await balance('Checking', 100_000);
+    await session();
+    await send('POST', '/api/payments/cleared', { ids: state.uncleared.map((u) => u.id), cleared: true });
+    // As a database from 0.20.0 holds them.
+    s.db.exec('UPDATE payments SET in_balance = 1; UPDATE transfers SET in_balance = 1');
+    await choose('Checking');
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 });
+  });
   it('is not known until someone says, and then shows the finished session', async () => {
     await add();
     forget();
@@ -246,7 +257,7 @@ describe('records from before version 15', () => {
       expect(upgrade('2030-01-04T10:00:00.000Z', { start: second === 100_000 ? 100_000 : 70_000, second })).toEqual({ old: [1, 1], p: [0, 1], t: [0, 1], billsFrom: null });
     }
   });
-  const upgrade = (balanceAt: string, two?: { start: number; second: number }) => {
+  const upgrade = (balanceAt: string, two?: { start: number; second?: number }, more = '', in15 = '') => {
     const folder = mkdtempSync(join(tmpdir(), 'duewright-'));
     const file = join(folder, 'test.db');
     const old = openDatabase(file, migrations.filter((m) => m.version < 15));
@@ -257,9 +268,15 @@ describe('records from before version 15', () => {
         ('old', NULL, 'Old', 700, 0, 'checking', '2029-12-01', 'a', 1), ('p', 's', 'Power', 8000, 0, 'checking', '2030-01-03', 'a', 0);
       INSERT INTO transfers (id, from_account_id, to_account_id, amount_cents, reason, moved_on, moved_by) VALUES ('t', 'chk', 'v', 5000, 'Set aside', '2030-01-03', 'a');
       INSERT INTO audit_log (at, person_id, action, detail) VALUES ('${balanceAt}', 'a', 'balance', 'Entered $1,000.00 as the balance of "Checking"');`);
-    if (two) old.exec(`INSERT INTO accounts (id, name, type, balance_cents, balance_on) VALUES ('pre', 'Prepaid', 'checking', ${two.second}, '2030-01-01');
-      UPDATE sessions SET progress = '{"checkingCents":${two.start}}'; UPDATE transfers SET from_account_id = NULL;`);
+    if (two?.second !== undefined) old.exec(`INSERT INTO accounts (id, name, type, balance_cents, balance_on) VALUES ('pre', 'Prepaid', 'checking', ${two.second}, '2030-01-01'); UPDATE transfers SET from_account_id = NULL;`);
+    if (two) old.exec(`UPDATE sessions SET progress = '{"checkingCents":${two.start},"transfers":{"v":"done"}}'; UPDATE transfers SET reason = 'Set aside for Emergency';`);
+    old.exec(more);
     old.close();
+    if (in15) {
+      const at15 = openDatabase(file, migrations.filter((m) => m.version <= 15));
+      at15.exec(in15);
+      at15.close();
+    }
     const db = openDatabase(file);
     const read = (table: string) => Object.fromEntries((db.prepare(`SELECT id, cleared, in_balance FROM ${table}`).all() as Array<{ id: string; cleared: number; in_balance: number }>).map((r) => [r.id, [r.cleared, r.in_balance]]));
     const result = { ...read('payments'), ...read('transfers'), ...(two && { billsFrom: getSetting(db, 'billsFrom') ?? null }) };
@@ -269,6 +286,19 @@ describe('records from before version 15', () => {
   };
   it('takes the last session off the balance entered in it', () => {
     expect(upgrade('2030-01-02T10:00:00.000Z')).toEqual({ old: [1, 1], p: [0, 0], t: [0, 0] });
+  });
+  it('also takes off what was ticked before the update, when the balance is still the one the session started from', () => {
+    const ticked = "UPDATE payments SET cleared = 1; INSERT INTO payments (id, label, amount_cents, source, paid_on, paid_by, cleared) VALUES ('later', 'Tow', 900, 'checking', '2030-01-09', 'a', 1), ('before', 'Gas', 600, 'checking', '2030-01-02', 'a', 1);";
+    const right = { old: [1, 1], before: [1, 1], p: [1, 0], later: [1, 0], t: [0, 0] };
+    expect(upgrade('2030-01-02T10:00:00.000Z', { start: 100_000 }, ticked)).toEqual({ ...right, billsFrom: 'chk' });
+    // The balance was typed in again by hand, but it is still the same one.
+    for (const at of ['2030-01-02T10:00:00.000Z', '2030-01-04T10:00:00.000Z']) expect(upgrade(at, { start: 100_000, second: 3_500 }, ticked)).toEqual({ ...right, billsFrom: 'chk' });
+    // A newer balance may already have them taken off.
+    expect(upgrade('2030-01-04T10:00:00.000Z', { start: 70_000 }, ticked)).toMatchObject({ p: [1, 1], later: [1, 1] });
+  });
+  it('repairs a database that 0.21.0 already upgraded, also when a transfer was ticked in 0.20.0', () => {
+    const between = "UPDATE payments SET cleared = 1; UPDATE transfers SET cleared = 1, in_balance = 1;";
+    expect(upgrade('2030-01-04T10:00:00.000Z', { start: 100_000, second: 3_500 }, '', between)).toEqual({ old: [1, 1], p: [1, 0], t: [1, 0], billsFrom: 'chk' });
   });
   it('takes nothing off a balance entered by hand after that', () => {
     expect(upgrade('2030-01-04T10:00:00.000Z')).toEqual({ old: [1, 1], p: [0, 1], t: [0, 1] });
