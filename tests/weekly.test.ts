@@ -163,6 +163,19 @@ describe('a weekly bill in a session', () => {
     expect(state.bills[0]!.nextDue).toBe(addDays(today, 7));
     expect(stillOwed(state.bills, state.funds, month, billDay)).toBe((dates.length - 1) * 5_000);
   });
+  it('keeps the money for the other missed dates of a monthly bill too', async () => {
+    const last = dateInMonth(addMonths(month, -1), billDay);
+    await s.ok('POST', '/api/bills', billInput({ name: 'Water', nextDue: last, dueDay: billDay, expectedCents: 5_000 }));
+    let state = await begin(100_000);
+    expect(item(state, 'Water').dues).toHaveLength(2);
+    const { suggestedCents } = item(state, 'Blue');
+    state = await record(state, 'Water', 5_000);
+    expect(item(state, 'Water')).toMatchObject({ status: 'part', paidCents: 5_000 });
+    expect(item(state, 'Blue').suggestedCents).toBe(suggestedCents);
+    state = await record(state, 'Water', 5_000);
+    expect(item(state, 'Water').status).toBe('paid');
+    expect(item(state, 'Blue').suggestedCents).toBe(suggestedCents);
+  });
   it('frees the money of later weeks when it is no longer being paid', async () => {
     const id = (await s.ok('POST', '/api/bills', weekly())).bills[0]!.id;
     let state = await begin(100_000);

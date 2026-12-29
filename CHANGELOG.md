@@ -16,6 +16,7 @@ New:
 - **Old backups are cleared out.** Backups made by hand, or before an update, restore, import or database upgrade, are removed when they are more than 90 days old and at least 5 newer ones of the same kind exist. The newest 30 nightly backups stay, as before.
 - **Without Docker, old updates are cleared out too,** after an update that worked. The newest 3 stay whole. Older ones keep only their copy of the data, for 90 days. This starts with the update after this one.
 - **Reminders by email, set up inside the app,** under Settings. Choose Gmail, Yahoo, iCloud or another provider, enter an app password, and Duewright sends a test. Nothing has to be done on the server. The mail password is never shown again and is not in any Duewright backup. Settings already made on the server keep working until someone changes them in the app.
+- **Fixed:** when a bill had missed several dates and only one was paid, the money for the others was offered to a card. It now stays kept for them.
 
 ## 0.17.0
 
