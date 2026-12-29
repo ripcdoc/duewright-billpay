@@ -18,7 +18,7 @@ trap finish EXIT
 ok() { echo "✓ $1"; }
 
 # The same app under other version numbers. The broken one changes the database first, as a failed upgrade would.
-for version in 1.0.0 1.1.0 1.2.0 1.3.0 1.4.0 1.5.0; do
+for version in 1.0.0 1.1.0 1.2.0 1.3.0 1.4.0 1.4.1 1.5.0; do
   { echo "FROM $base"
     echo 'USER root'
     echo "RUN sed -i 's/\"version\": \"[^\"]*\"/\"version\": \"$version\"/' package.json"
@@ -84,8 +84,20 @@ ask 1.2.0; test "$code" = 1; grep -q 'does not use DUEWRIGHT_VERSION' "$log"; is
 sed -i 's/^    image: .*/    image: ${DUEWRIGHT_IMAGE}:${DUEWRIGHT_VERSION}/' docker-compose.yml
 ok 'A version written into docker-compose.yml is noticed before anything stops'
 
+copies="$data/before-updates"
+copy() { local folder; for folder in "$@"; do install -d -o 1000 -g 1000 "$copies/$folder"; done; }
+copy 2020-01-01-000000-to-0.1.0 2020-01-02-000000-to-0.1.1 2020-01-03-000000-to-0.1.2 2019-mine
+ask 1.3.0; test "$code" = 1; test -e "$copies/2020-01-01-000000-to-0.1.0"
 bash update-duewright 1.4.0 > "$log" 2>&1; is_now 1.4.0
-test "$(docker image ls --format '{{.Tag}}' "$name" | sort | tr '\n' ' ')" = '1.1.0 1.2.0 1.3.0 1.4.0 1.5.0 '
+# Four real ones by now, so the newest of the old ones is the fifth.
+test "$(ls "$copies" | grep -E '^20(19|20)-' | tr '\n' ' ')" = '2019-mine 2020-01-03-000000-to-0.1.2 '
+ok 'Only after an update that worked, old copies are cleared, but not the newest five or anything else'
+test "$(docker image ls --format '{{.Tag}}' "$name" | sort | tr '\n' ' ')" = '1.1.0 1.2.0 1.3.0 1.4.0 1.4.1 1.5.0 '
+recent="$(date -d '80 days ago' +%Y-%m-%d)"
+copy "$recent-000000-to-0.2.0" "$recent-000001-to-0.2.1"
+bash update-duewright 1.4.1 > "$log" 2>&1; is_now 1.4.1
+test ! -e "$copies/2020-01-03-000000-to-0.1.2"; test -e "$copies/$recent-000000-to-0.2.0"; test -e "$copies/2019-mine"
+ok 'A copy less than 90 days old stays, however many there are'
 ok 'It also works by hand, and older downloads are cleared'
 
 # On GitHub only, because it sets up a service on the machine it runs on.

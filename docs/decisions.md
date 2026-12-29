@@ -107,7 +107,7 @@ The owner found it wrong that every regular bill counted as a subscription. A bi
 3. It is off until whoever looks after the server turns it on.
 4. Without Docker, old versions and data copies are kept until a person deletes them.
 5. With Docker (the owner asked for the button there too), the app gets no access to Docker, because that would give it control of the whole server. The service outside it does the work as root, but touches the app's data folder only as the app's own user.
-6. With Docker, a copy of the database is kept from every update. Downloaded versions older than the previous one are removed, because they can be downloaded again.
+6. With Docker, a copy of the database is kept from every update. After an update that worked, copies more than 90 days old are cleared out, but never the newest five. Downloaded versions older than the previous one are removed, because they can be downloaded again.
 7. With Docker, the updater does not replace itself. A person downloads a new one when `CHANGELOG.md` says so.
 
 ## Assumed, please confirm (closing an account)

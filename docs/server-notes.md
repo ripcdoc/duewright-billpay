@@ -193,7 +193,7 @@ How it works:
 - The app offers only the newest published release, and the updater refuses anything that is not a newer version.
 - The new version is downloaded while the old one keeps running. Then Duewright stops for a moment, the database is copied to `data/before-updates`, and the new version starts. `DUEWRIGHT_VERSION` in `.env` is changed for you.
 - If the new version does not start, the old one and its data are put back.
-- The updater deletes no records. It removes downloaded images older than the previous version, so the disk does not fill up.
+- After an update that worked, copies in `data/before-updates` that are more than 90 days old are cleared out, but never the newest five. Downloaded images older than the previous version are removed too, so the disk does not fill up.
 - It cannot take a snapshot of the server, and it does not change `docker-compose.yml` or itself. If a version needs that, `CHANGELOG.md` says so.
 
 To take the button away again:
