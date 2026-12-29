@@ -23,7 +23,7 @@ import { Refill } from './screens/Refill.tsx';
 import { Subscriptions } from './screens/Regular.tsx';
 import { DebtItemForm, MoveSavings, Reminders, TaskForm } from './screens/Reminders.tsx';
 import { MonthReport } from './screens/Report.tsx';
-import { AccountForm, BalanceForm, CloseAccount, FundForm, Savings } from './screens/Savings.tsx';
+import { AccountForm, BalanceForm, CloseAccount, LoadAccount, FundForm, Savings } from './screens/Savings.tsx';
 import { Done, Session } from './screens/Session.tsx';
 import { About, BackupScreen, History, Settings } from './screens/Settings.tsx';
 import { CatchUp, ReminderDays, Setup } from './screens/Setup.tsx';
@@ -51,6 +51,7 @@ function screenFor(path: string): ReactNode {
     case 'savings': return <Savings />;
     case 'accounts':
       if (action === 'balance') return <BalanceForm id={id!} />;
+      if (action === 'load') return <LoadAccount id={id!} />;
       if (action === 'close') return <CloseAccount id={id!} />;
       return <AccountForm id={id === 'new' ? null : id!} />;
     case 'funds': return <FundForm id={id === 'new' ? null : id!} />;

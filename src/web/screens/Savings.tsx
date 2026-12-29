@@ -15,18 +15,18 @@ function AccountCard({ account: a }: { account: Account }) {
   const { busy, error, save } = useSave();
   const funds = state.funds.filter((f) => f.accountId === a.id);
   const r = reconcile(state.funds, a.id, a.balanceCents);
-  const since = state.notInBalance;
+  const since = state.notInBalance[a.id];
   const gone = goneFrom(state, a);
   const type = `${TYPES[a.type]}${a.id === state.billsFrom && state.accounts.filter((x) => x.type === 'checking').length > 1 ? ' · usually pays the bills' : ''}`;
   return (
     <section className="card">
       <h2>{a.name}{a.lastFour && ` ··${a.lastFour}`}</h2>
       <p className="figure">{formatMoney(a.balanceCents - gone)}</p>
-      {gone > 0
+      {since && (since.paidCents > 0 || since.movedCents > 0 || since.loadedCents > 0)
         ? <>
           <p className="hint">{type} · about what should be left</p>
-          <p>You entered {formatMoney(a.balanceCents)} on {showDate(a.balanceOn!)}, less {[
-            since!.paidCents > 0 && `${formatMoney(since!.paidCents)} in payments`, since!.movedCents > 0 && `${formatMoney(since!.movedCents)} moved to savings`].filter(Boolean).join(' and ')}.{a.balanceCents < gone && ' That is more than you entered, so check your bank and enter the real balance.'}</p>
+          <p>You entered {formatMoney(a.balanceCents)} on {showDate(a.balanceOn!)}{since.loadedCents > 0 && `, plus ${formatMoney(since.loadedCents)} moved in from savings`}{since.paidCents + since.movedCents > 0 && `, less ${[
+            since.paidCents > 0 && `${formatMoney(since.paidCents)} in payments`, since.movedCents > 0 && `${formatMoney(since.movedCents)} moved to savings`].filter(Boolean).join(' and ')}`}.{a.balanceCents < gone && ' That is more than you entered, so check your bank and enter the real balance.'}</p>
           <p className="hint">Deposits and everyday spending are not in this, so your bank will show something else.</p>
         </>
         : <p className="hint">{type} · {a.balanceOn ? `entered ${showDate(a.balanceOn)}` : 'balance not entered yet'}</p>}
@@ -53,8 +53,9 @@ function AccountCard({ account: a }: { account: Account }) {
           <button disabled={busy} onClick={() => void save('POST', `/api/accounts/${a.id}/events`, { kind: 'exchange' })}>Record an investment change today</button>
         </details>
       ))}
-      <div>
+      <div className="buttons">
         <a className="button" href={`#/accounts/${a.id}/balance`}>Enter the real balance</a>
+        {a.type === 'checking' && a.id !== state.billsFrom && state.funds.some((f) => f.balanceCents > 0) && <a className="button" href={`#/accounts/${a.id}/load`}>Move money here from savings</a>}
         <a className="quiet" href={`#/accounts/${a.id}`}>Edit this account</a>
       </div>
     </section>
@@ -88,6 +89,34 @@ export function Savings() {
   );
 }
 
+/** Such as putting savings on a prepaid card. It is not a payment. */
+export function LoadAccount({ id }: { id: string }) {
+  const { state } = useApp();
+  const { busy, error, setError, save } = useSave();
+  const funds = state.funds.filter((f) => f.balanceCents > 0);
+  const [fundId, setFundId] = useState(funds.length === 1 ? funds[0]!.id : '');
+  const [amount, setAmount] = useState('');
+  const account = state.accounts.find((a) => a.id === id);
+  if (!account) return <Screen title="Account not found" back="/savings"><p>It may be closed.</p></Screen>;
+  const nameOf = (accountId: string) => state.accounts.find((a) => a.id === accountId)?.name;
+  return (
+    <Screen title={`Move money to ${account.name}`} back="/savings">
+      <p>This is moving money, not paying a bill. When {account.name} pays a bill, record that bill and choose it under "Paid from".</p>
+      <Form busy={busy} error={error} action="I've moved it" onSubmit={() => {
+        const cents = parseMoney(amount);
+        if (!fundId) return setError('Choose which savings it came from.');
+        if (cents === null || cents <= 0) return setError('Enter how much was moved, like 50.00.');
+        void save('POST', `/api/accounts/${id}/load`, { fundId, cents }, '/savings');
+      }}>
+        <Select label="Which savings did it come from?" value={fundId} onValue={setFundId}
+          options={[['', 'Choose one'], ...funds.map((f): [string, string] => [f.id, `${nameOf(f.accountId)}: ${f.label}, ${formatMoney(f.balanceCents)} there`])]} />
+        <MoneyField label="How much?" value={amount} onValue={setAmount} />
+      </Form>
+      <p className="hint">Duewright does not move money. Move it at the bank yourself.</p>
+    </Screen>
+  );
+}
+
 /** Asked once, when there are several checking accounts and none is known to pay the bills. */
 export function BillAccountQuestion() {
   const { state } = useApp();
@@ -95,7 +124,7 @@ export function BillAccountQuestion() {
   return (
     <>
       <h2>Which account do you usually pay bills from?</h2>
-      <p>You have more than one checking account. What you pay is taken off the one you choose. You can change it later under "Edit this account".</p>
+      <p>You have more than one checking account. Payments are taken off the one you choose, unless you say otherwise for a payment. You can change it later under "Edit this account".</p>
       <Problem text={error} />
       <div className="buttons">
         {state.accounts.filter((a) => a.type === 'checking').map((a) => (
@@ -194,7 +223,7 @@ export function AccountForm({ id }: { id: string | null }) {
         {type === 'savings' && <Check label="This is an ABLE account" hint="Turns on the February and August checkup, and counts the two investment changes allowed each year." checked={able} onValue={setAble} />}
         {isOther && (isBills
           ? <p>You usually pay bills from this account. To change that, edit the other checking account.</p>
-          : <Check label="I usually pay bills from this account" hint="Payments and savings transfers are taken off this one. Only one account can be chosen." checked={paysBills} onValue={setPaysBills} />)}
+          : <Check label="I usually pay bills from this account" hint="New payments start with this one filled in. Only one account can be chosen." checked={paysBills} onValue={setPaysBills} />)}
       </Form>
       {old && <a className="button" href={`#/accounts/${old.id}/close`}>Close this account</a>}
     </Screen>
@@ -282,8 +311,8 @@ export function BalanceForm({ id }: { id: string }) {
 }
 
 /** Payments and savings transfers to tick off once the bank shows them. */
-export function LeftChecking({ ticked, onTicked }: { ticked: string[]; onTicked: (ids: string[]) => void }) {
-  const { uncleared } = useApp().state;
+export function LeftChecking({ accountId, ticked, onTicked }: { accountId: string | null; ticked: string[]; onTicked: (ids: string[]) => void }) {
+  const uncleared = useApp().state.uncleared.filter((u) => u.accountId === accountId);
   const all = ticked.length === uncleared.length;
   return (
     <>
@@ -304,7 +333,7 @@ export function BalanceEditor({ account, action, onSaved }: { account: Account; 
   const funds = state.funds.filter((f) => f.accountId === id && (f.balanceCents > 0 || !state.bills.some((b) => b.id === f.billId && b.endDate)));
   const [real, setReal] = useState(asText(account.balanceOn ? account.balanceCents : null));
   const [ticked, setTicked] = useState<string[]>([]);
-  const asksCleared = id === state.billsFrom && state.uncleared.length > 0;
+  const asksCleared = state.uncleared.some((u) => u.accountId === id);
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(funds.map((f) => [f.id, asText(f.balanceCents)])));
   const realCents = parseMoney(real);
   const after = funds.map((f) => ({ ...f, typed: texts[f.id]!.trim() === '' ? 0 : parseMoney(texts[f.id]!) }));
@@ -325,7 +354,7 @@ export function BalanceEditor({ account, action, onSaved }: { account: Account; 
           <fieldset>
             <legend>What has left the account?</legend>
             <p className="hint">Look at the bank's list. Anything you leave unticked is kept back.</p>
-            <LeftChecking ticked={ticked} onTicked={setTicked} />
+            <LeftChecking accountId={id} ticked={ticked} onTicked={setTicked} />
           </fieldset>
         )}
         {funds.length > 0 && (

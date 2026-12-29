@@ -5,7 +5,7 @@ import type { Paid } from '../src/web/records.ts';
 import { testServer } from './server.ts';
 
 const paid = (over: Partial<Paid>): Paid => ({
-  id: 'x', key: 'bill:power', label: 'Sample power', amountCents: 5_000, paidOn: '2030-01-05', paidBy: 'Alex', confirmation: null, note: null, cleared: 1, month: '2030-01', payerId: 'a', inOpenSession: 0, ...over,
+  id: 'x', key: 'bill:power', label: 'Sample power', amountCents: 5_000, paidOn: '2030-01-05', paidBy: 'Alex', confirmation: null, note: null, cleared: 1, month: '2030-01', payerId: 'a', inOpenSession: 0, paidFrom: null, ...over,
 });
 const rows = [
   paid({ paidOn: '2030-12-31', label: 'Sample electric', amountCents: 123_450, confirmation: 'OK-77' }),

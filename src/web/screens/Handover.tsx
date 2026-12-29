@@ -100,7 +100,7 @@ export function Handover() {
         <section>
           <h2>Where the money is</h2>
           <div className="rows">{accounts.map((a) => <Entry key={a.id} title={`${a.name}${four(a)}`} {...(a.balanceOn && { amount: formatMoney(a.balanceCents - goneFrom(state, a)) })} lines={[
-            a.balanceOn ? `Balance entered ${showDate(a.balanceOn)}${goneFrom(state, a) > 0 ? ', less payments and transfers not in it yet' : ''}` : 'Balance not entered',
+            a.balanceOn ? `Balance entered ${showDate(a.balanceOn)}${goneFrom(state, a) !== 0 ? ', with payments and transfers since counted' : ''}` : 'Balance not entered',
             ...funds.filter((f) => f.accountId === a.id && f.balanceCents > 0).map((f) => `${formatMoney(f.balanceCents)} for ${f.label}`)]} />)}</div>
         </section>
       )}

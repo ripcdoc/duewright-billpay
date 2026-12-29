@@ -4,7 +4,7 @@ import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
 import type { FinishedMonth } from './report.ts';
-import { audit, moveFundMoney, readBills, readCards, readFunds, todayFor } from './store.ts';
+import { audit, billAccount, moveFundMoney, paidFromOf, readAccounts, readBills, readCards, readFunds, takeFromFund, todayFor } from './store.ts';
 
 type Pair<T> = [before: T, after: T];
 /** What recording one payment changed. Saved with it, so taking it back undoes that and nothing that was corrected since. */
@@ -20,7 +20,7 @@ export type Changed = {
 };
 type PaymentRow = {
   id: string; bill_id: string | null; card_id: string | null; session_id: string | null; label: string; due_date: ISODate | null; amount_cents: Cents;
-  from_fund_cents: Cents; fund_id: string | null; source: string; changed: string | null; rowid: number;
+  from_fund_cents: Cents; fund_id: string | null; source: string; account_id: string | null; changed: string | null; rowid: number;
 };
 
 /** Payments recorded before 0.17 did not note what they changed. This works out what it can. */
@@ -59,8 +59,9 @@ export function reversePayment(db: Db, me: Person, paymentId: string, reason: st
   db.prepare('UPDATE fund_movements SET payment_id = NULL WHERE payment_id = ?').run(p.id);
   const funds = readFunds(db);
   const saved = changed.contributedThrough;
-  moveFundMoney(db, funds, funds.map((f) => (f.id !== p.fund_id ? f : {
-    ...f, balanceCents: f.balanceCents + p.from_fund_cents, contributedThrough: saved && f.contributedThrough === saved[1] ? saved[0] : f.contributedThrough,
+  moveFundMoney(db, funds, funds.map((f) => ({
+    ...f, balanceCents: f.balanceCents + (f.id === p.fund_id ? p.from_fund_cents : 0),
+    contributedThrough: saved && f.billId !== null && f.billId === p.bill_id && f.contributedThrough === saved[1] ? saved[0] : f.contributedThrough,
   })), reason, me, { sessionId });
   if (changed.living) {
     const row = db.prepare("SELECT progress FROM sessions WHERE id = ? AND status = 'active'").get(changed.living.sessionId) as { progress: string } | undefined;
@@ -115,7 +116,7 @@ function noteInReport(db: Db, p: PaymentRow): void {
   db.prepare('UPDATE sessions SET progress = ? WHERE id = ?').run(JSON.stringify(progress), p.session_id);
 }
 
-export type FixInput = { amountCents: Cents; paidOn: ISODate; payerId: string; confirmation: string | null };
+export type FixInput = { amountCents: Cents; paidOn: ISODate; payerId: string; confirmation: string | null; paidFrom?: string };
 /** Corrects what was typed for a payment. Balances move by the difference. A due date that has moved on stays there. */
 export function fixPayment(db: Db, me: Person, id: string, input: FixInput): void {
   const p = find(db, id);
@@ -127,8 +128,34 @@ export function fixPayment(db: Db, me: Person, id: string, input: FixInput): voi
     checkNoPlan(db);
     changeAmount(db, me, p, input.amountCents);
   }
+  const moved = input.paidFrom !== undefined && input.paidFrom !== paidFromKey(db, id);
+  if (moved) {
+    checkNoPlan(db);
+    changePaidFrom(db, me, find(db, id), input.paidOn, input.paidFrom!);
+  }
   db.prepare('UPDATE payments SET paid_on = ?, paid_by = ?, confirmation = ? WHERE id = ?').run(input.paidOn, input.payerId, input.confirmation, id);
-  audit(db, me, 'payment_corrected', `Corrected the payment for "${p.label}"${by === 0 ? '' : ` from ${formatMoney(p.amount_cents)} to ${formatMoney(input.amountCents)}`}`);
+  audit(db, me, 'payment_corrected', `Corrected the payment for "${p.label}"${by === 0 ? '' : ` from ${formatMoney(p.amount_cents)} to ${formatMoney(input.amountCents)}`}${moved ? ', and where it was paid from' : ''}`);
+}
+
+/** The same words as `paidFromOf` takes. `mixed` is savings and an account together. null when nobody has said which account usually pays. */
+export const PAID_FROM = `CASE WHEN p.from_fund_cents > 0 AND p.from_fund_cents < p.amount_cents THEN 'mixed' WHEN p.from_fund_cents > 0 THEN 'fund:' || p.fund_id
+  WHEN p.source = 'other' THEN 'untracked' ELSE 'account:' || coalesce(p.account_id, @billsFrom) END`;
+const paidFromKey = (db: Db, id: string) =>
+  (db.prepare(`SELECT ${PAID_FROM} AS key FROM payments p WHERE id = @id`).get({ id, billsFrom: billAccount(db)?.id ?? null }) as { key: string | null }).key;
+
+/** Puts back what the payment took from where it was said to come from, and takes it from the right place. */
+function changePaidFrom(db: Db, me: Person, p: PaymentRow, paidOn: ISODate, key: string): void {
+  const to = paidFromOf(db, key);
+  const funds = readFunds(db);
+  const back = funds.map((f) => (f.id === p.fund_id ? { ...f, balanceCents: f.balanceCents + p.from_fund_cents } : f));
+  const after = to.fund ? takeFromFund(back, to.fund, p.amount_cents) : back;
+  moveFundMoney(db, funds, after, `Corrected where "${p.label}" was paid from`, me, { paymentId: p.id });
+  const isOneOff = p.bill_id === null && p.card_id === null;
+  const source = isOneOff && (to.fund?.kind === 'emergency' || to.fund?.kind === 'unexpected') ? to.fund.kind : to.source;
+  const balanceOn = readAccounts(db).find((a) => a.id === to.accountId)?.balanceOn ?? null;
+  // A balance entered on a later day already has it taken off.
+  db.prepare('UPDATE payments SET from_fund_cents = ?, fund_id = ?, from_account_id = ?, source = ?, account_id = ?, in_balance = ? WHERE id = ?')
+    .run(to.fund ? p.amount_cents : 0, to.fund?.id ?? null, to.fund && p.amount_cents > 0 ? to.fund.accountId : null, source, to.accountId, Number(balanceOn !== null && paidOn < balanceOn), p.id);
 }
 
 function changeAmount(db: Db, me: Person, p: PaymentRow, amountCents: Cents): void {
@@ -169,10 +196,11 @@ function changeAmount(db: Db, me: Person, p: PaymentRow, amountCents: Cents): vo
 
   const funds = readFunds(db);
   const fund = funds.find((f) => f.id === p.fund_id);
-  const isOneOff = p.source === 'unexpected' || p.source === 'emergency';
+  /** Someone chose this savings item, so all of it must come from there. */
+  const isChosen = fund !== undefined && p.from_fund_cents > 0 && (fund.billId === null || fund.billId !== p.bill_id);
   // Savings are used first. If some of it came from checking, there were none left.
   const more = fund && p.from_fund_cents === p.amount_cents ? Math.min(fund.balanceCents, Math.max(0, by)) : 0;
-  if (isOneOff && by > more) throw new UserError('That savings item does not have enough money');
+  if (isChosen && by > more) throw new UserError('That savings item does not have enough money');
   const fromFund = by > 0 ? p.from_fund_cents + more : Math.min(p.from_fund_cents, amountCents);
   if (fund) {
     moveFundMoney(db, funds, funds.map((f) => (f === fund ? { ...f, balanceCents: f.balanceCents + p.from_fund_cents - fromFund } : f)),

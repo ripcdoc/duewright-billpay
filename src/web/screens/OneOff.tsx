@@ -5,7 +5,8 @@ import {
 import type { SourceKind } from '../../money/index.ts';
 import type { AppState, BillInput } from '../../server/store.ts';
 import { newPaymentId, setDraft } from '../nav.ts';
-import { billsFromHint, Field, Form, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { UNTRACKED } from './PaidFrom.tsx';
+import { billsFromHint, Field, Form, goneFrom, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 const NAMES: Record<SourceKind, string> = { unexpected: 'Money set aside for unexpected expenses', checking: 'Checking', living: 'Living money', emergency: 'Emergency fund' };
 
@@ -33,6 +34,8 @@ export function OneOff() {
   const [due, setDue] = useState(state.today);
   const [checking, setChecking] = useState('');
   const [source, setSource] = useState<SourceKind | null>(null);
+  /** Another checking account, or one that is not in Duewright. */
+  const [elsewhere, setElsewhere] = useState('');
   const [payerId, setPayerId] = useState(state.me.id);
   const [paidOn, setPaidOn] = useState(state.today);
   const cents = parseMoney(amount) ?? 0;
@@ -96,11 +99,16 @@ export function OneOff() {
     .filter((s) => (s.kind === 'checking' || s.kind === 'living' ? checkingCents !== null : state.funds.some((f) => f.kind === s.kind)));
   const fund = state.funds.find((f) => f.kind === source);
   const chosen = sources.find((s) => s.kind === source);
+  const others = [
+    ...state.accounts.filter((a) => a.type === 'checking' && a.id !== state.billsFrom && state.billsFrom !== null)
+      .map((a) => [`account:${a.id}`, a.name, a.balanceOn ? `About ${formatMoney(a.balanceCents - goneFrom(state, a))} there.` : 'Its balance is not entered yet.'] as const),
+    ['untracked', UNTRACKED, 'It is recorded as paid. No balance in Duewright changes.'] as const,
+  ];
   return (
     <Screen title={`Pay ${label.trim()}, ${formatMoney(cents)}`}>
       <Form busy={busy} error={error} action="Record it as paid" goBack={() => next('wait')} onSubmit={() => {
-        if (!chosen) return setError('Choose where the money comes from.');
-        void save('POST', '/api/one-offs', { id, label, amountCents: cents, source, paidOn, payerId, confirmation: null }, () => next('again'));
+        if (!chosen && !elsewhere) return setError('Choose where the money comes from.');
+        void save('POST', '/api/one-offs', { id, label, amountCents: cents, source: elsewhere ? 'checking' : source, paidOn, payerId, confirmation: null, ...(elsewhere && { paidFrom: elsewhere }) }, () => next('again'));
       }}>
         <MoneyField label="How much is in checking right now?" hint={`${billsFromHint(state)}${formatMoney(state.unclearedCents)} of payments and transfers has not left it yet, and ${formatMoney(kept.unpaidCents)} is for bills and savings not paid yet. Both are kept back.`}
           value={checking} onValue={setChecking} />
@@ -108,8 +116,14 @@ export function OneOff() {
           <legend>Where should the money come from?</legend>
           {sources.map((s) => (
             <label className="check" key={s.kind}>
-              <input type="radio" name="source" checked={source === s.kind} onChange={() => setSource(s.kind)} disabled={!s.coversIt && (s.kind === 'unexpected' || s.kind === 'emergency')} />
+              <input type="radio" name="source" checked={source === s.kind} onChange={() => { setSource(s.kind); setElsewhere(''); }} disabled={!s.coversIt && (s.kind === 'unexpected' || s.kind === 'emergency')} />
               <span>{NAMES[s.kind]}<small>{formatMoney(s.availableCents)} there. {s.coversIt ? `${formatMoney(s.remainingCents)} would be left.` : `⚠ ${formatMoney(-s.remainingCents)} short.`}</small></span>
+            </label>
+          ))}
+          {others.map(([key, name, hint]) => (
+            <label className="check" key={key}>
+              <input type="radio" name="source" checked={elsewhere === key} onChange={() => { setElsewhere(key); setSource(null); }} />
+              <span>{name}<small>{hint}</small></span>
             </label>
           ))}
         </fieldset>
