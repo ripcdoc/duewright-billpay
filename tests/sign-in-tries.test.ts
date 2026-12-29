@@ -38,7 +38,8 @@ describe('wrong passwords from a stranger', () => {
     expect(codes.filter((c) => c === 401)).toHaveLength(58);
     expect((await login(RIGHT, from('198.51.100.7'))).statusCode).toBe(429);
     expect((await login(RIGHT, { cookie: device })).statusCode).toBe(200);
-  });
+    // Checking 58 passwords is slow on purpose. With one processor it takes longer than the usual 5 seconds.
+  }, 30_000);
   it('do not stop someone who is signed in from changing their password', async () => {
     for (let i = 0; i < MAX_FAILURES; i++) await login('wrong wrong');
     expect((await s.send('POST', '/api/password', { current: RIGHT, next: 'another password' })).statusCode).toBe(200);

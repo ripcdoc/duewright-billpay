@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
-  activeCardDue, activeDue, allocate, assertDate, assertSession, cardAfterPayment, duesInSession, effectivePlan, isMonthly, isPausedOn, isWeekly, formatMoney, liveTransfers, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
+  activeCardDue, activeDue, allocate, assertDate, assertSession, cardAfterPayment, cardMinimum, duesInSession, effectivePlan, isMonthly, isPausedOn, isWeekly, formatMoney, liveTransfers, owedFor, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
   sessionAfter, sessionBefore, sessionDay, sessionMoney, sessionPlanFrom, stillOwed, sum,
 } from '../money/index.ts';
-import type { Cents, Household, ISODate, Outcome, PlanSettings, SessionItem, SessionKey, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
+import type { Cents, Household, ISODate, Outcome, PaySchedule, PlanSettings, SessionItem, SessionKey, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
 import type { Person } from './auth.ts';
 import { reversePayment } from './corrections.ts';
 import type { Changed } from './corrections.ts';
@@ -41,9 +41,11 @@ type SessionRow = { id: string; month: SessionKey; startedBy: string; progress: 
 export type SessionState = {
   id: string; month: SessionKey; startedBy: string; payer: Person; step: string; checkingCents: Cents | null; addedCents: Cents;
   emergencyCents: Cents; livingSpentCents: Cents;
-  /** null until this month's plan is agreed. */
+  /** null until this month's plan is agreed. The dates, and what is suggested, follow a bill or card that was changed since. */
   items: Array<SessionItem & Outcome & { reason: string | null; suggestedCents: Cents }> | null;
   transfers: Array<SessionTransfer & { accountName: string; status: 'pending' | 'done' | 'skipped' }>;
+  /** Unpaid bills due in this session that joined it after the plan was agreed, so they are not in `items`. */
+  added: Array<{ billId: string; label: string; due: ISODate; cents: Cents }>;
   planId: string | null;
   livingCents: Cents;
   /** Left in checking for later paydays. */
@@ -75,6 +77,7 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
   const stillDue = (id: string) => bills.some((b) => b.id === id && duesInSession(b, row.month, schedule).length > 0)
     || cards.some((c) => c.id === id && (c.partPaidCents ?? 0) > 0 && c.balanceCents > 0 && c.notPaying?.mode !== 'none');
   const usual = billAccount(db)?.id ?? null;
+  const funds = readFunds(db);
   const outcomes: Record<string, Outcome> = {};
   const reasons: Record<string, string> = {};
   const keyOf = (r: { bill_id: string | null; card_id: string | null }) => (r.bill_id ? `bill:${r.bill_id}` : `card:${r.card_id}`);
@@ -82,13 +85,14 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
     const key = keyOf(p);
     const { paidCents, fromCheckingCents } = outcomes[key] ?? { paidCents: 0, fromCheckingCents: 0 };
     outcomes[key] = {
-      status: row.progress.part?.includes(key) && stillDue((p.bill_id ?? p.card_id)!) ? 'part' : 'paid',
+      // A bill can also be due again because its date was changed after the payment.
+      status: (p.bill_id !== null || row.progress.part?.includes(key)) && stillDue((p.bill_id ?? p.card_id)!) ? 'part' : 'paid',
       paidCents: paidCents + p.amount_cents, fromCheckingCents: fromCheckingCents + (p.source === 'other' || (p.account_id ?? usual) !== usual ? 0 : p.amount_cents - p.from_fund_cents),
     };
   }
   for (const b of bills) {
     const o = outcomes[`bill:${b.id}`];
-    if (o?.status === 'part') o.openCents = stillOwed([b], readFunds(db), row.month, schedule);
+    if (o?.status === 'part') o.openCents = stillOwed([b], funds, row.month, schedule);
   }
   for (const s of db.prepare('SELECT * FROM skips WHERE session_id = ?').all(row.id) as Array<PaidRow & { reason: string }>) {
     outcomes[keyOf(s)] = { status: 'skipped', paidCents: 0, fromCheckingCents: 0 };
@@ -101,9 +105,22 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
     const paused = now?.notPaying?.mode === 'paused'
       && (item.kind === 'bill' ? !stillDue(item.refId) : isPausedOn(now.notPaying, sessionDay(row.month, schedule)));
     const dropped = !now || now.endDate !== null || now.notPaying?.mode === 'none' || paused;
-    outcomes[item.key] = { status: dropped ? 'notPaying' : 'pending', paidCents: 0, fromCheckingCents: 0 };
+    const notDue = item.kind === 'bill' ? item.dues.length > 0 && !stillDue(item.refId) : (now as CardRecord | undefined)?.balanceCents === 0;
+    outcomes[item.key] = { status: dropped ? 'notPaying' : notDue ? 'notDue' : 'pending', paidCents: 0, fromCheckingCents: 0 };
+  }
+  for (const item of row.progress.plan?.items ?? []) {
+    const o = outcomes[item.key]!;
+    if (o.status !== 'pending' && o.status !== 'skipped') continue;
+    const bill = item.kind === 'bill' ? bills.find((b) => b.id === item.refId) : undefined;
+    const card = item.kind === 'card' && !item.extraOnly ? cards.find((c) => c.id === item.refId) : undefined;
+    if (bill && item.dues.length > 0) o.needCents = stillOwed([bill], funds, row.month, schedule);
+    if (card) o.needCents = cardMinimum(card);
   }
   return { outcomes, reasons };
+}
+/** Bills due in this session that the agreed plan did not know about. */
+function addedTo(plan: SessionPlan, month: SessionKey, bills: BillRecord[], schedule: PaySchedule): Array<{ bill: BillRecord; dues: ISODate[] }> {
+  return bills.filter((b) => !plan.items.some((i) => i.key === `bill:${b.id}`)).map((bill) => ({ bill, dues: duesInSession(bill, month, schedule) })).filter((x) => x.dues.length > 0);
 }
 /** A plan's transfers as they are now. */
 const transfersOf = (db: Db, row: SessionRow, bills: BillRecord[]) =>
@@ -122,15 +139,26 @@ export function readSession(db: Db, bills: BillRecord[], cards: CardRecord[], ac
     emergencyCents: p.emergencyCents ?? p.addedCents, livingSpentCents: p.livingSpentCents ?? 0,
     planId: p.planId, canChangePlan: nothingRecorded(db, row),
   };
-  if (!plan) return { ...base, items: null, transfers: [], livingCents: 0, heldCents: 0, noPlaceCents: 0, leftCents: 0, heldBackCents: 0 };
+  if (!plan) return { ...base, items: null, transfers: [], added: [], livingCents: 0, heldCents: 0, noPlaceCents: 0, leftCents: 0, heldBackCents: 0 };
   const { outcomes, reasons } = outcomesOf(db, row, bills, cards);
   const live = transfersOf(db, row, bills);
+  const schedule = scheduleOf(db);
+  const funds = readFunds(db);
+  const added = addedTo(plan, row.month, bills, schedule);
   const { leftCents, heldBackCents, suggested } = sessionMoney({
-    plan: { ...plan, transfers: live }, outcomes, cards, otherSpentCents: p.otherSpentCents, transfersSkipped: Object.keys(p.transfers).filter((a) => p.transfers[a] === 'skipped'),
+    plan: { ...plan, transfers: live }, outcomes, cards, otherSpentCents: p.otherSpentCents, addedCents: stillOwed(added.map((a) => a.bill), funds, row.month, schedule), transfersSkipped: Object.keys(p.transfers).filter((a) => p.transfers[a] === 'skipped'),
   });
+  /** An unpaid bill as it is now: its dates, and what to pay. */
+  const asItIs = (i: SessionItem) => {
+    const bill = i.kind === 'bill' && i.dues.length > 0 && outcomes[i.key]!.status === 'pending' ? bills.find((b) => b.id === i.refId) : undefined;
+    if (!bill) return {};
+    const dues = duesInSession(bill, row.month, schedule);
+    const suggestedCents = owedFor(bill, dues.length);
+    return { dues, suggestedCents, fromSavingsCents: Math.min(suggestedCents, funds.find((f) => f.billId === bill.id)?.balanceCents ?? 0) };
+  };
   return {
-    ...base, leftCents, heldBackCents, livingCents: plan.livingCents, heldCents: plan.heldCents ?? 0, noPlaceCents: plan.noPlaceCents ?? 0,
-    items: plan.items.map((i) => ({ ...i, ...outcomes[i.key]!, reason: reasons[i.key] ?? null, suggestedCents: suggested[i.key] ?? i.plannedCents }))
+    ...base, leftCents, heldBackCents, added: added.map(({ bill, dues }) => ({ billId: bill.id, label: bill.name, due: dues[0]!, cents: owedFor(bill, dues.length) })), livingCents: plan.livingCents, heldCents: plan.heldCents ?? 0, noPlaceCents: plan.noPlaceCents ?? 0,
+    items: plan.items.map((i) => ({ ...i, ...outcomes[i.key]!, reason: reasons[i.key] ?? null, suggestedCents: suggested[i.key] ?? i.plannedCents, ...asItIs(i) }))
       // A card that belongs to another payday is only a step when there is extra money for it.
       .filter((i) => !i.extraOnly || i.status === 'paid' || i.status === 'skipped' || (i.status === 'pending' && i.suggestedCents > 0)),
     transfers: live.map((t) => ({ ...t, accountName: accounts.find((a) => a.id === t.accountId)?.name ?? '', status: p.transfers[t.accountId] ?? 'pending' })),
@@ -261,6 +289,8 @@ export type PayInput = {
   note?: string | null;
   /** Less than the bill, or a card's minimum, was paid, and the rest is still owed. For a card, false means that nothing more is due now. */
   restOwed?: boolean;
+  /** The due date the screen showed for a bill. If the bill has another one by now, nothing is recorded, or its date would move twice. */
+  due?: ISODate;
   /** Left out, a bill's own savings are used first and the rest comes from the usual account. Otherwise all of it came from here. See `paidFromOf`. */
   paidFrom?: string;
 };
@@ -309,6 +339,9 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     const bill = bills.find((b) => b.id === id);
     if (!bill) throw new UserError('That bill was not found', 404);
     label = bill.name;
+    if (input.due !== undefined && input.due !== activeDue(bill)) {
+      throw new UserError(`The due date of "${label}" has changed since this page was opened. Reload this page, then check whether it still needs to be recorded.`, 409);
+    }
     const funds = readFunds(db);
     const fund = funds.find((f) => f.billId === id);
     const owedCents = Math.min(bill.balanceCents ?? 0, input.amountCents);
@@ -434,7 +467,7 @@ function summarize(db: Db, row: SessionRow): FinishedMonth {
   return {
     finishedOn: todayFor(db), payer: payer.name, planName: readPlans(db).find((p) => p.id === row.progress.planId)?.name ?? '',
     moneyInCents: row.progress.plan!.moneyInCents, livingCents, heldCents, noPlaceCents, leftCents,
-    items: items!.flatMap(({ key, label, kind, status, plannedCents, reason }) => (status === 'pending' ? []
+    items: items!.flatMap(({ key, label, kind, status, plannedCents, reason }) => (status === 'pending' || status === 'notDue' ? []
       : [{ key, label, kind, status, plannedCents, reason, ...(bills.some((b) => key === `bill:${b.id}` && isWeekly(b)) && { weekly: true }) }])),
     transfers: transfers.map(({ status, ...t }) => ({ ...t, done: status === 'done' })),
     goals: readFunds(db).flatMap((f) => {

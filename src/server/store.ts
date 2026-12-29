@@ -258,6 +258,10 @@ export function changeBillAccount(db: Db, make: () => { choose?: string } | void
   const choose = make()?.choose;
   if (choose) setSetting(db, 'billsFrom', choose);
   const now = billAccount(db);
+  // An open session counts its payments against the account it started with.
+  if (before && now?.id !== before.id && db.prepare("SELECT 1 FROM sessions WHERE status = 'active'").get()) {
+    throw new UserError('Finish or cancel the open bill session first. Then change which account usually pays the bills.', 409);
+  }
   if (!now || before) return;
   // What the last session paid is only known to be missing from the balance that session started from.
   const last = db.prepare("SELECT json_extract(progress, '$.checkingCents') AS cents FROM sessions WHERE json_extract(progress, '$.checkingCents') IS NOT NULL ORDER BY started_at DESC LIMIT 1").get() as { cents: number } | undefined;

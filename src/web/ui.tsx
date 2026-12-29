@@ -167,6 +167,19 @@ export function SignOut() {
 
 export const Notice = ({ children }: { children: ReactNode }) => <div className="notice">{children}</div>;
 
+/** On the form of a bill or card while a session is being paid, because the change counts in it. */
+export function SessionOpenNote({ kind, isNew }: { kind: 'bill' | 'card'; isNew: boolean }) {
+  const { session } = useApp().state;
+  if (!session?.items) return null;
+  return (
+    <Notice>
+      <p><strong>A bill session is open, and changes here count in it right away.</strong> {kind === 'bill' ? 'What this bill needs is kept before anything extra goes to a card.' : 'The suggested payments follow what you enter.'}</p>
+      {kind === 'bill' && !isNew && <p>Already paid it? Record the payment first, and leave the due date alone. It moves to the next one by itself.</p>}
+      <a href="#/session">Back to the session</a>
+    </Notice>
+  );
+}
+
 /** For the About screen. The logo is never recolored, so dark screens show the white one, which has no tagline. */
 export const BigLogo = () => (
   <>

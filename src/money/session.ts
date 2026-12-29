@@ -87,17 +87,26 @@ export function sessionPlanFrom(
 }
 
 export type Outcome = {
-  /** 'part' is a bill, or a card's minimum, with something paid and the rest still owed. */
-  status: 'pending' | 'skipped' | 'paid' | 'part' | 'notPaying';
+  /**
+   * 'part' is a bill, or a card's minimum, with something paid and the rest still owed.
+   * 'notDue' is an unpaid bill whose date was moved past this session, or a card that owes nothing any more.
+   */
+  status: 'pending' | 'skipped' | 'paid' | 'part' | 'notPaying' | 'notDue';
   paidCents: Cents;
   fromCheckingCents: Cents;
   /** Only for a bill that is partly paid: what is left of it in this session, other dates too, still needs from checking. */
   openCents?: Cents;
+  /** Only for an unpaid item: what it needs from this month's money now. It differs from the plan when the bill or card was changed since. */
+  needCents?: Cents;
 };
+
+/** What an unpaid item needs beyond what the plan counted on. */
+const moreThanPlanned = (i: Pick<SessionItem, 'reservedCents' | 'shortCents'>, o: Outcome): Cents =>
+  (o.needCents === undefined ? 0 : Math.max(0, o.needCents - i.reservedCents - i.shortCents));
 
 /** What stays in checking for one item: all of it until it is dealt with, then only what is still owed. */
 export function keptFor(i: Pick<SessionItem, 'reservedCents' | 'shortCents'>, o: Outcome): Cents {
-  if (o.status === 'paid' || o.status === 'notPaying') return 0;
+  if (o.status === 'paid' || o.status === 'notPaying' || o.status === 'notDue') return 0;
   if (o.status !== 'part') return i.reservedCents;
   return o.openCents === undefined ? Math.max(0, i.reservedCents - o.fromCheckingCents) : o.openCents - Math.min(i.shortCents, o.openCents);
 }
@@ -113,6 +122,8 @@ export function sessionMoney(input: {
   transfersSkipped: string[];
   /** One-offs paid from checking since the plan was agreed. */
   otherSpentCents: Cents;
+  /** Needed by bills that joined this session after the plan was agreed. */
+  addedCents?: Cents;
   cards: Card[];
 }) {
   const { plan, outcomes } = input;
@@ -130,15 +141,15 @@ export function sessionMoney(input: {
   let free = Math.max(0, leftCents);
   const topUps: Record<string, Cents> = {};
   for (const i of pending) {
-    topUps[i.key] = Math.min(i.shortCents, free);
+    topUps[i.key] = Math.min(i.shortCents + moreThanPlanned(i, outcome(i.key)), free);
     free -= topUps[i.key]!;
   }
   /** Still owed now, or needed by a later payday, with no money kept for it. */
-  const heldBackCents = (plan.heldShortCents ?? 0) + sum(plan.items.map((i) => {
+  const heldBackCents = (plan.heldShortCents ?? 0) + (input.addedCents ?? 0) + sum(plan.items.map((i) => {
     const o = outcome(i.key);
     if (o.openCents !== undefined) return Math.min(i.shortCents, o.openCents);
     if (o.status === 'part') return Math.max(0, i.reservedCents + i.shortCents - Math.max(o.fromCheckingCents, i.reservedCents));
-    return o.status === 'skipped' || (o.status === 'pending' && i.kind === 'bill') ? i.shortCents : 0;
+    return o.status === 'skipped' || (o.status === 'pending' && i.kind === 'bill') ? i.shortCents + moreThanPlanned(i, o) : 0;
   }));
   free = Math.max(0, free - heldBackCents);
   const extra = Math.max(0, plan.extraCard.mode === 'rest' ? free : Math.min(free, plan.extraCard.cents - extraPaid));
@@ -146,7 +157,8 @@ export function sessionMoney(input: {
     const card = input.cards.find((c) => c.id === i.refId && c.notPaying?.mode !== 'part');
     return card ? [i.extraOnly ? withoutMinimum(card) : card] : [];
   }), extra);
-  const suggested: Record<string, Cents> = Object.fromEntries(pending.map((i) => [i.key, i.reservedCents + topUps[i.key]! + (extras[i.refId] ?? 0)]));
+  const owed = (i: SessionItem) => input.cards.find((c) => c.id === i.refId)?.balanceCents ?? Infinity;
+  const suggested: Record<string, Cents> = Object.fromEntries(pending.map((i) => [i.key, Math.min(owed(i), i.reservedCents + topUps[i.key]! + (extras[i.refId] ?? 0))]));
   return { leftCents, heldBackCents, suggested };
 }
 

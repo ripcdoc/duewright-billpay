@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  activeDue, addDays, allocate, amountDue, contributionsFor, effectivePlan, formatMoney, keptFor, isCardInSession, isFrequent, isMonthly, isWeekly, owedFor, parseMoney, payingSession, planForSession, sessionAfter,
+  activeDue, addDays, allocate, amountDue, cardMinimum, contributionsFor, effectivePlan, formatMoney, keptFor, isCardInSession, isFrequent, isMonthly, isWeekly, owedFor, parseMoney, payingSession, planForSession, sessionAfter,
 } from '../../money/index.ts';
 import type { PlanSettings } from '../../money/index.ts';
 import type { SessionState } from '../../server/session.ts';
@@ -321,7 +321,19 @@ function PlanStep({ session }: { session: SessionState }) {
 /** Comes every week or two, so what is not paid yet is mostly for dates still to come. */
 const isWeeklyItem = (state: AppState, item: { key: string }) => state.bills.some((b) => `bill:${b.id}` === item.key && isWeekly(b));
 
-const STATUS = { pending: 'To do', paid: '✓ Paid', part: 'Part paid', skipped: 'Skipped', notPaying: 'Not paying' };
+const STATUS = { pending: 'To do', paid: '✓ Paid', part: 'Part paid', skipped: 'Skipped', notPaying: 'Not paying', notDue: 'Not due in this session any more' };
+
+/** Bills that joined after the plan was agreed. They are paid from their own page. */
+function AddedBills({ session }: { session: SessionState }) {
+  if (session.added.length === 0) return null;
+  return (
+    <section>
+      <h2>Added after the plan</h2>
+      <div className="rows">{session.added.map((a) => <Row key={a.billId} href={`#/pay/bill/${a.billId}`} date={a.due} title={a.label} amount={formatMoney(a.cents)} detail="Pay or record it" goes />)}</div>
+      <p className="hint">Due before the next session. They come before anything extra for a card.</p>
+    </section>
+  );
+}
 
 function PayStep({ session }: { session: SessionState }) {
   const { state } = useApp();
@@ -335,8 +347,10 @@ function PayStep({ session }: { session: SessionState }) {
   const after = session.transfers.some((t) => t.status === 'pending') ? 'transfer' : 'finish';
   const step = (name: string) => void save('PUT', '/api/session/step', { step: name });
   const bill = item && state.bills.find((b) => `bill:${b.id}` === item.key);
-  const statement = item && state.cards.find((c) => `card:${c.id}` === item.key)?.statementCents;
-  const uncovered = item ? (item.kind === 'card' ? Math.max(0, item.plannedCents - item.suggestedCents) : item.shortCents) : 0;
+  const card = item && state.cards.find((c) => `card:${c.id}` === item.key);
+  const minimum = card && !item.extraOnly ? cardMinimum(card) : 0;
+  const uncovered = item ? (item.kind === 'card' ? Math.max(0, minimum - item.suggestedCents) : item.shortCents) : 0;
+  const statement = card?.statementCents;
   const byDate = bill !== undefined && isWeekly(bill);
   const paysStatement = !!statement && item!.suggestedCents >= statement;
   return (
@@ -351,11 +365,12 @@ function PayStep({ session }: { session: SessionState }) {
             <h1>{item.label}</h1>
             <p className="figure">{formatMoney(item.suggestedCents)}</p>
             <p className="hint">{item.kind === 'card'
-              ? item.extraOnly ? `Extra, from what is left. Its minimum belongs to a later payday.${paysStatement ? ' This pays the whole statement.' : ''}` : `Minimum ${formatMoney(item.plannedCents)}${item.suggestedCents > item.plannedCents ? `, plus ${formatMoney(item.suggestedCents - item.plannedCents)} extra from what is left` : ''}${paysStatement ? '. This pays the whole statement.' : ''}`
+              ? item.extraOnly ? `Extra, from what is left. Its minimum belongs to a later payday.${paysStatement ? ' This pays the whole statement.' : ''}` : `Minimum ${formatMoney(minimum)}${item.suggestedCents > minimum ? `, plus ${formatMoney(item.suggestedCents - minimum)} extra from what is left` : ''}${paysStatement ? '. This pays the whole statement.' : ''}`
               : byDate ? `${formatMoney(amountDue(bill))} for each date. ${bill.amountIsEstimate ? 'Estimates. Pay the real amounts.' : 'Fixed amount.'}`
               : bill?.amountIsEstimate ? 'Estimate. Pay the real amount.' : 'Fixed amount'}</p>
+            {bill && item.dues.length > 0 && item.suggestedCents !== item.plannedCents && <Notice>This bill was changed. The plan had {formatMoney(item.plannedCents)} for it.</Notice>}
             {uncovered > 0 && <p className="problem"><strong>{formatMoney(uncovered)} of this is not covered</strong> by this {period(state)}'s money.</p>}
-            {item.kind === 'card' && session.heldBackCents > 0 && session.leftCents > 0 && item.suggestedCents <= item.plannedCents && (
+            {item.kind === 'card' && session.heldBackCents > 0 && session.leftCents > 0 && item.suggestedCents <= minimum && (
               <Notice><strong>No extra is suggested for this card.</strong> Unpaid bills{!isMonthly(state.settings.schedule) && ' and the next paydays'} still need {formatMoney(session.heldBackCents)}.</Notice>
             )}
             {session.leftCents < 0 && <Notice>What is left to do needs {formatMoney(-session.leftCents)} more than there is. Real amounts were higher than planned.</Notice>}
@@ -387,6 +402,7 @@ function PayStep({ session }: { session: SessionState }) {
             <button className="primary" disabled={busy} onClick={() => step(after)}>Next</button>
           </>
         )}
+      <AddedBills session={session} />
       <ItemList session={session} />
       <details>
         <summary>Stop or finish early</summary>
@@ -396,6 +412,12 @@ function PayStep({ session }: { session: SessionState }) {
       </details>
     </>
   );
+}
+
+/** Where a bill went that was moved past this session. */
+function nextDueOf(state: AppState, item: { key: string }): string {
+  const due = state.bills.filter((b) => `bill:${b.id}` === item.key).map(activeDue)[0];
+  return due ? `. Now due ${showDate(due)}` : '';
 }
 
 function ItemList({ session }: { session: SessionState }) {
@@ -409,7 +431,7 @@ function ItemList({ session }: { session: SessionState }) {
       <ul className="log">
         {session.items!.map((i) => (
           <li key={i.key}>
-            <strong>{i.label}</strong>: {isWeeklyItem(state, i) && (i.status === 'part' || i.status === 'skipped') ? `${formatMoney(i.paidCents)} paid so far. The other dates are still to pay` : <>{STATUS[i.status]}{i.status === 'paid' && ` ${formatMoney(i.paidCents)}`}{i.status === 'part' && `, ${formatMoney(i.paidCents)} of ${formatMoney(i.plannedCents)}. The rest is still owed`}{i.reason && `. ${i.reason}`}</>}
+            <strong>{i.label}</strong>: {isWeeklyItem(state, i) && (i.status === 'part' || i.status === 'skipped') ? `${formatMoney(i.paidCents)} paid so far. The other dates are still to pay` : <>{STATUS[i.status]}{i.status === 'paid' && ` ${formatMoney(i.paidCents)}`}{i.status === 'part' && `, ${formatMoney(i.paidCents)} of ${formatMoney(i.plannedCents)}. The rest is still owed`}{i.reason && `. ${i.reason}`}{i.status === 'notDue' && nextDueOf(state, i)}</>}
             {isWeeklyItem(state, i) ? (i.status === 'part' || i.status === 'skipped') && <a className="button" href={`#/pay/${i.kind}/${i.refId}`}>Pay the next one</a>
               : i.status === 'part' && <a className="button" href={`#/pay/${i.kind}/${i.refId}`}>Pay more of it</a>}
             {(i.status === 'paid' || i.status === 'part' || i.status === 'skipped') && <button disabled={busy} onClick={() => void save('POST', '/api/session/undo', { key: i.key }, () => void save('PUT', '/api/session/step', { step: 'pay' }))}>Take this back</button>}
@@ -476,6 +498,7 @@ function FinishStep({ session }: { session: SessionState }) {
       {by('part').length > 0 && <><h2>Paid in part, the rest still owed</h2><ul>{by('part').map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)} of {formatMoney(i.plannedCents)}</li>)}</ul></>}
       {by('skipped').length > 0 && <><h2>Skipped, still owed</h2><ul>{by('skipped').map((i) => <li key={i.key}>{i.label}: {i.reason}</li>)}</ul></>}
       {later.length > 0 && <><h2>Still to pay on later dates</h2><ul>{later.map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)} of {formatMoney(i.plannedCents)} paid. Keep {formatMoney(keptFor(i, i))} in checking for it</li>)}</ul></>}
+      {session.added.length > 0 && <><h2>Added after the plan, not paid yet</h2><ul>{session.added.map((a) => <li key={a.billId}><a href={`#/pay/bill/${a.billId}`}>{a.label}</a>: {formatMoney(a.cents)}, due {showDate(a.due)}</li>)}</ul></>}
       <h2>What is left</h2>
       {checking && <p>In checking, after what you recorded: about <strong>{formatMoney(checking.balanceCents - goneFrom(state, checking))}</strong>. The amounts below are part of it.</p>}
       <p>Living money: <strong>{formatMoney(session.livingCents + Math.min(0, session.leftCents))}</strong></p>

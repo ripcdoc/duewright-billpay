@@ -252,6 +252,19 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 1. Only emergency, unexpected or holiday money that never held anything can be removed. One with a history stays, because old records point to it.
 2. Removing it sets its amount to $0.00 in every plan, after the screen names those plans. Otherwise that money would be kept back in checking each month with no place to go. It is not added to another goal by itself.
 
+## Assumed, please confirm (changes during an open session)
+
+The rules for assigning money stay the same: every unpaid bill in a session comes before extra card payments. They now also count what was changed after the plan was agreed.
+
+1. Bills and cards can be changed during a session. The form says that a session is open and that the change counts right away.
+2. When a bill costs more than planned, the difference is kept before anything extra goes to a card, also when the bill is skipped. When it costs less, the planned money stays kept until the bill is paid.
+3. A bill added after the plan, and due before the next session, is kept back the same way. It is listed apart and paid from its own page. It does not stop anyone from finishing the session.
+4. A bill whose date is moved past this session leaves the list, and its money is free. A skipped bill keeps its money.
+5. A payment is not recorded when the bill's due date changed after the screen was opened. Otherwise the date would move twice, and a month would be missed.
+6. "Take this back" still leaves a corrected due date as it is. The bill then follows that date, so it is not asked for again in this session.
+7. A card's suggested payment is never more than what is owed on it. A higher minimum is covered before extra.
+8. Which account usually pays the bills cannot change while a session is open, because the session counts its payments from that account.
+
 ## What is left in checking
 
 The owner asked for savings transfers to be kept back like payments, and for checking to show what is left after a session.

@@ -1355,7 +1355,8 @@ it('shows the version on every page but not in a session, and the manual inside 
   await open('/bills');
   await page.reload();
   await page.getByRole('link', { name: /Version 9\.9\.9 is available.*See how to update/ }).click();
-  await page.getByRole('link', { name: 'How to update' }).waitFor();
+  // Exact, or it also finds "See how to update" while the page before is still there.
+  await page.getByRole('link', { name: 'How to update', exact: true }).waitFor();
   await fits();
   selfUpdate = { last: null };
   await open('/savings');
@@ -1402,4 +1403,43 @@ it('shows the version on every page but not in a session, and the manual inside 
   await press('Start for real');
   await heading('How much is in checking right now?');
   expect(await page.locator('.version').count()).toBe(0);
+});
+it('a bill changed or added during a session counts right away', async () => {
+  await createAccount();
+  await page.evaluate(async (today) => {
+    const send = (method: string, url: string, body: object) => fetch(url, { method, headers: { 'x-duewright': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const dueDay = Number(today.slice(8));
+    await send('PUT', '/api/settings', { billDay: dueDay, timeZone: 'America/New_York' });
+    const state = await send('POST', '/api/bills', { name: 'Sample power', category: null, website: null, phone: null, notes: null, autopay: false, priority: 'survival', everyMonths: 1, nextDue: today, dueDay, expectedCents: 8_000, amountIsEstimate: true, balanceCents: null, paidFrom: 'checking', saveAhead: false, heldIn: null, leadDays: [7], consequence: null });
+    await send('POST', '/api/session', { month: today.slice(0, 7), payerId: state.me.id });
+    await send('PUT', '/api/session/step', { step: 'plan', checkingCents: 90_000 });
+    await send('POST', '/api/session/plan', { planId: 'normal', overrides: {}, saveAhead: {}, acceptShort: false });
+  }, day(0));
+  await open('/bills');
+  await page.reload();
+  await heading('Bills and debts');
+  await page.locator('main').getByRole('link', { name: /Sample power/ }).first().click();
+  await page.getByText('A bill session is open').waitFor();
+  await fits();
+  await type('Expected amount', '300');
+  await press('Save changes');
+  await heading('Bills and debts');
+  await open('/bills/new');
+  await type('Who is it from?', 'Sample water');
+  await type('Next due date', day(0));
+  await type('Expected amount', '60');
+  await press('Save this bill');
+  await heading('Bills and debts');
+  await open('/session');
+  await page.getByText('The plan had $80.00 for it.').waitFor();
+  await heading('Added after the plan');
+  await fits();
+  await follow(/Sample water/);
+  await press("I've paid it");
+  await type('How much did you really pay?', '60');
+  await press('Save this payment');
+  await page.getByText('✓ Recorded.').waitFor();
+  await open('/session');
+  await heading('Sample power');
+  expect(await page.getByText('Added after the plan').count()).toBe(0);
 });
