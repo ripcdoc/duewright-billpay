@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.18.0 (not released yet)
+
+- **Reminders by email, set up inside the app,** under Settings. Choose Gmail, Yahoo, iCloud or another provider, enter an app password, and Duewright sends a test. Nothing has to be done on the server. The mail password is never shown again and is not in any Duewright backup. Settings already made on the server keep working until someone changes them in the app.
+
 ## 0.17.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.

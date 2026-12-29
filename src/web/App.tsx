@@ -7,6 +7,7 @@ import { BillForm, Bills, NotPayingForm, RetireBill } from './screens/Bills.tsx'
 import { CalendarFeed } from './screens/Calendar.tsx';
 import { CardForm, Cards } from './screens/Cards.tsx';
 import { CompareMonths } from './screens/Compare.tsx';
+import { EmailReminders } from './screens/Email.tsx';
 import { Handover } from './screens/Handover.tsx';
 import { Home } from './screens/Home.tsx';
 import { Import } from './screens/Import.tsx';
@@ -80,6 +81,7 @@ function screenFor(path: string): ReactNode {
     case 'subscriptions': return <Subscriptions />;
     case 'handover': return <Handover />;
     case 'calendar': return <CalendarFeed />;
+    case 'email': return <EmailReminders />;
     case 'more': return <More />;
     case 'history': return <History />;
     case 'about': return <About />;

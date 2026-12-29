@@ -36,6 +36,7 @@ export function Settings() {
         <Row href="/backup" title="Backup and restore" detail={state.lastBackup ? `Last good backup: ${showTime(state.lastBackup)}` : 'No backup yet'} />
         <Row href="/two-step" title="Two-factor sign-in" detail={state.twoStep ? 'On for you' : 'Off for you. Asks for a code from your phone as well as your password.'} />
         <Row href="/calendar" title="Due dates in your calendar" detail={state.settings.calendarOn ? 'On' : 'Off'} />
+        <Row href="/email" title="Reminders by email" detail={state.email?.problem ? 'Not working. The last one could not be sent.' : state.email?.on ? 'On' : 'Off'} />
         <Row href="/import-bills" title="Add bills from a spreadsheet" />
         {!settings.legacyImported && <Row href="/import" title="Import from the old app" />}
         <Row href="/setup" title="Setup steps" detail="Paydays, accounts, bills, cards and reminders" />

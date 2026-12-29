@@ -1,12 +1,18 @@
-import { emailTargetFrom, mailerFor } from './email.ts';
+import { resolve } from 'node:path';
+import { emailSettings, forLog } from './email-settings.ts';
+import { emailTargetFrom, mailerFor, TEST_MESSAGE } from './email.ts';
 
-/** Run on the server to check the email settings without waiting for a reminder. */
-try {
-  const target = emailTargetFrom(process.env);
-  if (!target) throw new Error('Email is off. Set DUEWRIGHT_EMAIL_HOST, DUEWRIGHT_EMAIL_FROM and DUEWRIGHT_EMAIL_TO first.');
-  await mailerFor(target)({ from: target.from, to: target.to, subject: 'Duewright: test message', text: 'Email reminders are set up. Bill reminders will arrive like this one.\n' });
-  console.log('Sent. Check the inbox, and the spam folder.');
-} catch (error) {
-  console.error(`Not sent. ${error instanceof Error ? error.message : String(error)}`);
+/** Run on the server to check the email settings in use, without waiting for a reminder. The app has a button that does the same. */
+const target = emailSettings(resolve(process.env.DUEWRIGHT_DATA_DIR ?? 'data'), emailTargetFrom(process.env)).target();
+if (!target) {
+  console.error('Not sent. Email is off. Set it up in the app, under Settings.');
   process.exitCode = 1;
+} else {
+  try {
+    await mailerFor(target)({ from: target.from, to: target.to, ...TEST_MESSAGE });
+    console.log('Sent. Check the inbox, and the spam folder.');
+  } catch (error) {
+    console.error(`Not sent. ${forLog(error)}`);
+    process.exitCode = 1;
+  }
 }
