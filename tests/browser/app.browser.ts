@@ -370,6 +370,61 @@ it('asks again when an amount is far from the usual one, and keeps the reason', 
   await fits();
 });
 
+it('puts a reminder off to a chosen day, from a skipped bill or from the reminder', async () => {
+  await createAccount();
+  await page.evaluate(async (nextDue) => {
+    const send = (method: string, url: string, body: object) => fetch(url, { method, headers: { 'content-type': 'application/json', 'x-duewright': '1' }, body: JSON.stringify(body) });
+    const bill = (name: string) => send('POST', '/api/bills', { name, category: null, website: null, phone: null, notes: null, autopay: false, priority: 'required', everyMonths: 1, everyWeeks: null,
+      nextDue, dueDay: Number(nextDue.slice(8)), expectedCents: 5_000, amountIsEstimate: false, balanceCents: null, paidFrom: 'checking', saveAhead: false, heldIn: null, leadDays: [7], consequence: null });
+    await send('PUT', '/api/settings', { billDay: 1, timeZone: 'America/New_York' });
+    for (const name of ['Sample cable', 'Sample water']) await bill(name);
+    await send('POST', '/api/setup-done', {});
+  }, day(1));
+  await open('/session');
+  await page.reload();
+  await press('Start for real');
+  await answerBalances('1000');
+  await press('Use this plan and start paying');
+  await heading('Sample cable');
+  await page.getByText('Not paying it now').click();
+  await type('Why skip it?', 'They cannot take payments');
+  await type('Remind me again on', day(30));
+  await page.getByText('The due date stays the same.').waitFor();
+  await fits();
+  await press('Skip it this month');
+  await heading('Sample water');
+  await open('/reminders');
+  await heading('Sample water');
+  expect(await page.getByRole('heading', { name: 'Sample cable' }).count()).toBe(0);
+  await page.getByText('Remind me on another day').click();
+  await press('Remind me then');
+  await page.getByText('Choose a later day.').waitFor();
+  await type('Remind me again on', day(30));
+  await fits();
+  await press('Remind me then');
+  await page.getByRole('heading', { name: 'Sample water' }).waitFor({ state: 'detached' });
+});
+
+it('removes a savings goal that was never used, after saying what the plans put into it', async () => {
+  await createAccount();
+  await page.evaluate(async () => {
+    const send = (method: string, url: string, body: object) => fetch(url, { method, headers: { 'content-type': 'application/json', 'x-duewright': '1' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const state = await send('POST', '/api/accounts', { name: 'Sample vault', type: 'vault', lastFour: null, ableFeatures: false });
+    for (const [kind, label] of [['emergency', 'Emergency fund'], ['holiday', 'Holidays and gifts']]) await send('POST', '/api/funds', { kind, label, accountId: state.accounts[0].id, targetCents: 50_000 });
+    await send('PUT', '/api/plans/normal', { name: 'Normal', settings: { livingCents: 40_000, holidayCents: 2_500, unexpectedCents: 0, emergencyCents: 0, extraCard: { mode: 'rest' } } });
+  });
+  await open('/savings');
+  await page.reload();
+  await follow(/Holidays and gifts/);
+  await page.getByText('Remove Holidays and gifts').click();
+  await page.getByText('Normal $25.00').waitFor();
+  await fits();
+  await press('Remove it');
+  await heading('Savings and accounts');
+  await page.getByText('Emergency fund').waitFor();
+  expect(await page.getByText('Holidays and gifts').count()).toBe(0);
+});
+
 it('signs in with a second step, and warns when backups stop', async () => {
   await createAccount();
   await open('/settings');

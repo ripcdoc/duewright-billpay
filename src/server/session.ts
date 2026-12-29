@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  allocate, assertDate, assertSession, cardAfterPayment, duesInSession, effectivePlan, isMonthly, isPausedOn, isWeekly, formatMoney, liveTransfers, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
+  activeCardDue, activeDue, allocate, assertDate, assertSession, cardAfterPayment, duesInSession, effectivePlan, isMonthly, isPausedOn, isWeekly, formatMoney, liveTransfers, payingSession, planForSession, recordBillPayment, recordContribution, recordOneOff,
   sessionAfter, sessionBefore, sessionDay, sessionMoney, sessionPlanFrom, stillOwed, sum,
 } from '../money/index.ts';
 import type { Cents, Household, ISODate, Outcome, PlanSettings, SessionItem, SessionKey, SessionPlan, SessionTransfer, SourceKind } from '../money/index.ts';
@@ -9,7 +9,7 @@ import { reversePayment } from './corrections.ts';
 import type { Changed } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
-import { audit, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, recordTransfer, refreshCardDue, scheduleOf, todayFor } from './store.ts';
+import { audit, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, recordTransfer, refreshCardDue, scheduleOf, snooze, todayFor } from './store.ts';
 import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
@@ -344,14 +344,29 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   audit(db, me, 'paid', `Recorded ${formatMoney(input.amountCents)} for "${label}", paid by ${payer.name}${restIsOwed ? ', with the rest still owed' : ''}${input.note ? `. Not the usual amount: ${input.note}` : ''}`);
 }
 
-export function skip(db: Db, me: Person, key: string, reason: string): void {
+/** The date a skipped item reminds about, or null when nothing would remind. */
+function reminderOf(db: Db, item: SessionItem): { kind: string; date: ISODate } | null {
+  const bill = item.kind === 'bill' ? readBills(db).find((b) => b.id === item.refId) : undefined;
+  const card = item.kind === 'card' ? readCards(db).find((c) => c.id === item.refId) : undefined;
+  const date = bill ? activeDue(bill) : card ? activeCardDue(card) : null;
+  return date === null ? null : { kind: bill ? 'due' : 'cardDue', date };
+}
+
+/** The item stays owed on its own due date. `remindOn` only keeps its reminder quiet until that day. */
+export function skip(db: Db, me: Person, key: string, reason: string, remindOn?: ISODate): void {
   const row = active(db);
   const item = row.progress.plan?.items.find((i) => i.key === key);
   if (!item) throw new UserError('That item is not in this session', 404);
   if (outcomesOf(db, row, readBills(db), readCards(db)).outcomes[key]!.status !== 'pending') throw new UserError(`${item.label} is already dealt with`, 409);
   db.prepare('INSERT INTO skips (id, session_id, bill_id, card_id, reason, skipped_by) VALUES (?, ?, ?, ?, ?, ?)')
     .run(randomUUID(), row.id, item.kind === 'bill' ? item.refId : null, item.kind === 'card' ? item.refId : null, reason, me.id);
-  audit(db, me, 'skipped', `Skipped "${item.label}" this month: ${reason}`);
+  if (remindOn !== undefined) {
+    orUserError(() => assertDate(remindOn));
+    if (remindOn <= todayFor(db)) throw new UserError('Choose a later day to be reminded again');
+    const r = reminderOf(db, item);
+    if (r) snooze(db, r.kind, item.refId, r.date, remindOn);
+  }
+  audit(db, me, 'skipped', `Skipped "${item.label}" this month: ${reason}${remindOn ? `. Remind again on ${remindOn}` : ''}`);
 }
 
 /** Takes back every payment for an item, or a skip, in the open session, and puts everything as it was. */
@@ -364,6 +379,8 @@ export function undo(db: Db, me: Person, key: string): void {
     Array<PaidRow & { id: string }>;
   if (payments.length === 0) {
     if (skipped.changes === 0) throw new UserError('There is nothing to take back', 409);
+    const r = reminderOf(db, item);
+    if (r) endSnooze(db, r.kind, item.refId, r.date);
     audit(db, me, 'undone', `Took back skipping "${item.label}"`);
     return;
   }

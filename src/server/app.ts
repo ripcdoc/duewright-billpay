@@ -28,7 +28,7 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, setSetting, todayFor, writeBill,
+  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, setSetting, snooze, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -600,8 +600,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: AgreeInput }>('/api/session/plan', body({
     planId: words(), overrides: exactly(planFields, Object.keys(planFields)), saveAhead: { type: 'object', additionalProperties: money }, acceptShort: flag,
   }), (req) => change(req, (p) => agreePlan(db, p, req.body)));
-  app.post<{ Body: { key: string; reason: string } }>('/api/session/skip', body({ key, reason: words(500) }), (req) =>
-    change(req, (p) => skip(db, p, req.body.key, req.body.reason.trim())));
+  app.post<{ Body: { key: string; reason: string; remindOn?: string } }>('/api/session/skip', body({ key, reason: words(500), remindOn: { type: 'string' } }, ['remindOn']), (req) =>
+    change(req, (p) => skip(db, p, req.body.key, req.body.reason.trim(), req.body.remindOn)));
   app.post<{ Body: { key: string } }>('/api/session/undo', body({ key }), (req) => change(req, (p) => undo(db, p, req.body.key)));
   app.post<{ Body: { accountId: string; done: boolean } }>('/api/session/transfer', body({ accountId: words(), done: flag }), (req) =>
     change(req, (p) => transfer(db, p, req.body.accountId, req.body.done)));
@@ -642,8 +642,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     body({ kind: words(20), refId: words(), date: { type: 'string' }, until: { type: 'string' } }), (req) => change(req, () => {
       const { kind, refId, date, until } = req.body;
       orUserError(() => { assertDate(date); assertDate(until); });
-      db.prepare(`INSERT INTO snoozes (kind, ref_id, date, until) VALUES (?, ?, ?, ?)
-        ON CONFLICT (kind, ref_id, date) DO UPDATE SET until = excluded.until`).run(kind, refId, date, until);
+      snooze(db, kind, refId, date, until);
     }));
   app.post<{ Body: { note: string } }>('/api/follow-ups', body({ note: words(500) }), (req) => change(req, (p) => {
     const note = req.body.note.trim();
@@ -800,6 +799,24 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     holdFundIn(db, p, old, f.accountId, f.savingsMove);
     db.prepare('UPDATE funds SET label = ?, target_cents = ? WHERE id = ?').run(f.label.trim(), f.targetCents, old.id);
     audit(db, p, 'savings_edited', `Edited the savings item "${f.label.trim()}"`);
+  }));
+  /** Only for one that was never used. Its history could not be explained without it. */
+  app.post<{ Params: { id: string } }>('/api/funds/:id/remove', (req) => change(req, (p) => {
+    const f = need(readFunds(db), req.params.id, 'savings item');
+    if (f.kind === 'bill') throw new UserError('This is money saved for a bill. Change the bill instead.');
+    if (f.balanceCents !== 0) throw new UserError(`"${f.label}" still holds ${formatMoney(f.balanceCents)}. Move that somewhere else first.`);
+    const open = db.prepare("SELECT progress FROM sessions WHERE status = 'active'").get() as { progress: string } | undefined;
+    if (open && JSON.parse(open.progress).plan) throw new UserError('Finish the open bill session first. It has already worked out what goes to each account.', 409);
+    if (db.prepare('SELECT 1 FROM payments WHERE fund_id = ? UNION ALL SELECT 1 FROM fund_movements WHERE fund_id = ?').get(f.id, f.id)) {
+      throw new UserError(`"${f.label}" has been used, so it stays for your records. Set its amount to $0.00 in your monthly plans, and nothing more goes into it.`);
+    }
+    // With no savings item to go to, the plans' amount would be kept back in checking every month.
+    const [column, setting] = ({ emergency: ['emergency_cents', 'emergencyCents'], unexpected: ['unexpected_cents', 'unexpectedCents'], holiday: ['holiday_cents', 'holidayCents'] } as const)[f.kind];
+    const stopped = (db.prepare(`SELECT name FROM plans WHERE ${column} > 0 ORDER BY rowid`).all() as Array<{ name: string }>).map((x) => x.name);
+    db.prepare(`UPDATE plans SET ${column} = 0`).run();
+    db.prepare("UPDATE month_plans SET overrides = json_remove(overrides, ?) WHERE month NOT IN (SELECT month FROM sessions WHERE status = 'completed')").run(`$.${setting}`);
+    db.prepare('DELETE FROM funds WHERE id = ?').run(f.id);
+    audit(db, p, 'savings_removed', `Removed the savings item "${f.label}", which was never used${stopped.length ? `. Nothing goes into it any more in the plan ${stopped.map((n) => `"${n}"`).join(', ')}` : ''}`);
   }));
   app.post<{ Body: { from: string; to: string; cents: number } }>('/api/funds/move', body({ from: words(), to: words(), cents: money }), (req) => change(req, (p) => {
     const { from, to, cents } = req.body;
