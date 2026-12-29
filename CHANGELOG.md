@@ -2,16 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## 0.20.1
+## 0.21.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.
-
-- **Fixed: with two checking accounts, checking still showed the balance you typed in.** A prepaid card you spend from often counts as the second one. Duewright now knows which account you usually pay bills from, and takes your payments and savings transfers off that one. It works that out from your last session when it can. Otherwise it asks once.
-- **Your session now updates that account's balance,** also when you have more than one checking account.
 
 - **Say where each payment came from.** "Paid from" lists your checking accounts, your savings items, and "An untracked account". It starts with the account you usually use. Each account then shows what should be left in it.
 - **Correct it later.** "Paid from" is also on "Correct or remove" under Payments, even after the session is finished.
 - **Load a prepaid card from savings.** "Move money here from savings" on the Savings screen counts as moving money, not as a bill.
+- **Fixed: with two checking accounts, checking still showed the balance you typed in.** A prepaid card you spend from often counts as the second one. Duewright now knows which account you usually pay bills from, and takes your payments and savings transfers off that one. It works that out from your last session when it can. Otherwise it asks once.
+- **Your session now updates that account's balance,** also when you have more than one checking account.
 
 ## 0.20.0
 
