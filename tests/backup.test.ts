@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createBackup, exportData, lastBackup, nightlyBackup, restoreData } from '../src/server/backup.ts';
+import { clearOldBackups, createBackup, exportData, lastBackup, nightlyBackup, restoreData, stamp } from '../src/server/backup.ts';
 import type { Export } from '../src/server/backup.ts';
 import { openDatabase, versionOf } from '../src/server/db.ts';
 import type { Db } from '../src/server/db.ts';
@@ -125,6 +125,47 @@ describe('backup and restore', () => {
     expect(files).toEqual(expect.arrayContaining(['manual-x.db', 'note.txt', 'nightly-2030-02-03.db']));
     expect(files.some((f) => f.endsWith('.partial'))).toBe(false);
     db.close();
+  });
+  describe('clearing out old backups', () => {
+    const backups = () => join(folder, 'backups');
+    const now = new Date(Date.UTC(2030, 5, 1, 12));
+    const ago = (days: number) => stamp(new Date(now.getTime() - days * 86_400_000));
+    const put = (...names: string[]) => { mkdirSync(backups(), { recursive: true }); for (const n of names) writeFileSync(join(backups(), n), 'x'); };
+    const left = () => readdirSync(backups()).sort();
+
+    it('removes only those past the newest five of their kind that are also over 90 days old', () => {
+      for (const kind of ['manual', 'before-update', 'before-restore', 'before-import', 'before-sample-removal']) {
+        put(...[1, 2, 3, 4, 89, 90, 91, 200].map((d) => `${kind}-${ago(d)}.db`));
+        expect(clearOldBackups(backups(), now).sort(), kind).toEqual([`${kind}-${ago(200)}.db`, `${kind}-${ago(91)}.db`]);
+      }
+    });
+    it('always keeps the newest five, however old they are', () => {
+      const all = [300, 400, 500, 600, 700].map((d) => `before-update-${ago(d)}.db`);
+      put(...all, `before-update-${ago(800)}.db`);
+      clearOldBackups(backups(), now);
+      expect(left()).toEqual([...all].sort());
+    });
+    it('counts copies made before a database upgrade together, by date and not by version', () => {
+      put(...[9, 10, 11, 12, 13, 14].map((v, i) => `before-migration-v${v}-${ago(600 - i * 100)}.db`));
+      expect(clearOldBackups(backups(), now)).toEqual([`before-migration-v9-${ago(600)}.db`]);
+    });
+    it('never touches a file it did not name itself', () => {
+      const others = ['manual-x.db', 'mine.db', `${ago(900)}.db`, `manual-${ago(900)}.db.partial`, `copy-of-manual-${ago(900)}.db`, `manual-${ago(900)}.db.bak`, 'manual-2020-99-99T00-00-00-000Z.db', 'nightly-2020-01-01.db'];
+      put(...others, ...[1, 2, 3, 4, 5].map((d) => `manual-${ago(d)}.db`));
+      expect(clearOldBackups(backups(), now)).toEqual([]);
+      expect(left()).toEqual(expect.arrayContaining(others));
+    });
+    it('happens only after a new nightly backup was made', () => {
+      const db = open('one');
+      const old = `manual-${ago(200)}.db`;
+      put(old, ...[1, 2, 3, 4, 5].map((d) => `manual-${ago(d)}.db`));
+      nightlyBackup(db, backups(), 'America/New_York', now);
+      expect(left()).not.toContain(old);
+      put(old);
+      expect(nightlyBackup(db, backups(), 'America/New_York', now)).toBeNull();
+      expect(left()).toContain(old);
+      db.close();
+    });
   });
   it('works through the app, without exporting sign-ins, and signs everyone out after a restore', async () => {
     const s = testServer();

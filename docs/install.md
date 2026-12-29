@@ -89,7 +89,7 @@ nano /opt/stacks/duewright/.env
 | `DUEWRIGHT_PUBLISHED_PORT` | The port on this machine, 8080 unless something else uses it |
 | `DUEWRIGHT_DATA` | The data folder. `./data` is the one made in step 2. |
 | `DUEWRIGHT_NTFY_…` | Phone reminders. Leave empty to keep them off. |
-| `DUEWRIGHT_EMAIL_…` | [Reminders by email](server-notes.md#reminders-by-email). Leave empty to keep them off. |
+| `DUEWRIGHT_EMAIL_…` | [Reminders by email](server-notes.md#reminders-by-email). Leave empty. People set this up in the app. |
 | `DUEWRIGHT_UPDATE_CHECK` | Write `off` to stop the daily look for a newer version |
 
 ## 4. Start it

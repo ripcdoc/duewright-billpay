@@ -32,6 +32,8 @@ import {
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
+import { MAIL_PORTS } from './email-settings.ts';
+import type { EmailInput, emailSettings } from './email-settings.ts';
 import type { selfUpdater } from './self-update.ts';
 import type { UpdateStatus } from './updates.ts';
 
@@ -40,6 +42,8 @@ export type AppOptions = {
   /** Left out when looking for updates is turned off. */
   update?: () => UpdateStatus;
   selfUpdate?: ReturnType<typeof selfUpdater>;
+  /** Left out in the practice copy, which never sends anything. */
+  email?: ReturnType<typeof emailSettings>;
   /** Set for the throwaway copy used when practicing. */
   practice?: boolean;
 };
@@ -97,7 +101,7 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
 };
 
-const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password', '/api/two-step/on', '/api/two-step/off']);
+const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password', '/api/two-step/on', '/api/two-step/off', '/api/email']);
 const PASSWORD_CHECKS_A_MINUTE = 20;
 /** From everyone together who has not signed in on that device before. */
 const PASSWORD_CHECKS_FROM_STRANGERS = 60;
@@ -109,7 +113,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   const changed = (who: Person) => {
     const last = lastBackup(options.backupFolder);
     return readState(db, who, {
-      version: options.version, lastBackup: last, backupLate: isBackupLate(last), update: options.update?.() ?? null, selfUpdate: options.selfUpdate?.status() ?? null, practice: options.practice ?? false,
+      version: options.version, lastBackup: last, backupLate: isBackupLate(last), update: options.update?.() ?? null, selfUpdate: options.selfUpdate?.status() ?? null, email: options.email?.status() ?? null, practice: options.practice ?? false,
     });
   };
   const cookieOf = (req: FastifyRequest, name: string) => new RegExp(`(?:^|; )${name}=([\\w.-]+)`).exec(req.headers.cookie ?? '')?.[1];
@@ -831,6 +835,37 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     const state = change(req, (p) => audit(db, p, 'update', `Asked for the update from ${options.version} to ${version}`));
     selfUpdate.ask(version);
     return { ...state, selfUpdate: selfUpdate.status() };
+  });
+
+  // ---- Reminders by email. Everyone here has equal rights, so anyone may change them, but only with their own password:
+  // a phone left open is not enough to point the server at another mail server or send the reminders to someone else.
+  const email = () => {
+    if (!options.email) throw new UserError('Email reminders are not available here');
+    return options.email;
+  };
+  const emailAddress = { type: 'string', maxLength: 254, pattern: '^[^\\s@,;<>"()\\\\]+@[^\\s@,;<>"()\\\\]+\\.[^\\s@,;<>"()\\\\]+$' };
+  app.get('/api/email', () => email().view());
+  app.post<{ Body: EmailInput & { password: string } }>('/api/email', body({
+    password: { type: 'string', maxLength: 200 },
+    // A name, never a bare address or this machine itself.
+    host: { type: 'string', maxLength: 253, pattern: '^([a-z0-9-]+\\.)+[a-z]{2,63}$' },
+    port: { type: 'integer', enum: MAIL_PORTS }, user: words(254), from: emailAddress,
+    to: { type: 'array', minItems: 1, maxItems: 5, uniqueItems: true, items: emailAddress }, mailPassword: orNull(words(500)),
+  }), async (req) => {
+    const { password, ...input } = req.body;
+    await confirmPassword(db, me(req), password);
+    await email().save(input);
+    return { state: change(req, (p) => audit(db, p, 'settings', `Set up reminders by email through ${input.host}, to ${input.to.join(' and ')}`)), email: email().view() };
+  });
+  app.post('/api/email/test', async () => {
+    await email().test();
+    return { ok: true };
+  });
+  app.post<{ Body: { to: 'off' | 'server' } }>('/api/email/switch', body({ to: oneOf('off', 'server') }), (req) => {
+    const off = req.body.to === 'off';
+    if (off) email().turnOff();
+    else email().useServerSettings();
+    return { state: change(req, (p) => audit(db, p, 'settings', off ? 'Turned off reminders by email' : "Reminders by email now use the server's own settings")), email: email().view() };
   });
 
   // ---- Backup, restore and import

@@ -266,6 +266,29 @@ main { flex: 1; width: 100%; max-width: 36rem; margin: 0 auto; padding: var(--s5
 .tabs a[aria-current] .pill { background: var(--line); }
 .page-grid > * + * { margin-top: var(--s6); }
 
+/* The version, at the end of the menu on computers and of every page on phones. */
+.version { display: flex; align-items: center; justify-content: center; min-height: var(--target); padding: var(--s2) var(--s4); color: var(--soft); text-align: center; }
+.version > span > * { display: block; }
+.version.newer { padding-block: var(--s3); border-top: 3px solid var(--gold); background: var(--gold-tint); color: var(--ink); }
+
+/* ---------- Help: the user manual */
+.manual > * + *, .manual .beside > * > * + * { margin-top: var(--s4); }
+.manual .beside > * > h2:not(:first-child) { margin-top: var(--s6); }
+.manual h3 { margin-top: var(--s5); }
+.manual li + li { margin-top: var(--s2); }
+.manual figure { max-width: 17rem; margin: var(--s4) auto; }
+.manual figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--round-m); }
+.manual figcaption { margin-top: var(--s2); color: var(--soft); }
+.manual table { border-top: 1px solid var(--line); }
+.manual th, .manual td { padding-right: var(--s3); text-align: left; vertical-align: top; }
+.manual tr:first-child th, .manual td:first-child { font-weight: 700; }
+.manual td:first-child { width: 38%; }
+.manual .checklist { padding: 0; list-style: none; }
+.manual .checklist li { padding: var(--s2) 0 var(--s2) 2rem; border-bottom: 1px solid var(--line); text-indent: -2rem; }
+.manual .checklist li::before { content: ''; display: inline-block; width: 1.1rem; height: 1.1rem; margin-right: .9rem; border: 2px solid var(--border); border-radius: .25rem; vertical-align: -.15rem; }
+.manual .notice { margin-block: var(--s4); }
+.quick-start { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--round-m); }
+
 /* Large text on a narrow phone: the bar wraps and stops covering the page. */
 @media (max-width: 19em) {
   .tabs { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -273,13 +296,16 @@ main { flex: 1; width: 100%; max-width: 36rem; margin: 0 auto; padding: var(--s5
 
 @media (min-width: 62em) {
   .app.with-menu { flex-direction: row; }
-  .with-menu .top, .tabs { display: none; }
-  .side { position: sticky; top: 0; flex: none; display: flex; flex-direction: column; gap: var(--s1); width: 16.25rem; height: 100vh; padding: var(--s6) var(--s4); overflow-y: auto; background: var(--plum); color: var(--white); }
+  .with-menu .top, .with-menu footer, .tabs { display: none; }
+  .side { position: sticky; top: 0; flex: none; display: flex; flex-direction: column; gap: var(--s1); width: 16.25rem; height: 100vh; padding: var(--s6) var(--s4) 0; overflow-y: auto; background: var(--plum); color: var(--white); }
   .side .logo-link { width: auto; margin: 0 var(--s2) var(--s6); padding: 0; }
   .side a:not(.logo-link) { display: flex; align-items: center; gap: var(--s3); min-height: var(--target); padding: var(--s2) var(--s3); border-radius: var(--round-s); text-decoration: none; }
   .side a:not(.logo-link):hover { background: var(--plum-hover); }
   .side a[aria-current] { background: var(--warm-white); color: var(--plum); font-weight: 700; }
   .side a[aria-current]:not(.logo-link):hover { background: var(--white); }
+  /* Stays in view when the menu is taller than the window. */
+  .side a.version:not(.logo-link) { position: sticky; bottom: 0; flex: none; justify-content: flex-start; margin: auto calc(-1 * var(--s4)) 0; padding: var(--s3) var(--s4); border-top: 1px solid var(--border); border-radius: 0; background: var(--plum); color: var(--white); text-align: left; }
+  .side a.version.newer:not(.logo-link) { border-top: 3px solid var(--gold); }
   .side p { margin: var(--s4) var(--s3) var(--s1); padding-top: var(--s4); border-top: 1px solid var(--border); font-weight: 700; }
   .with-menu main { max-width: 68rem; padding: var(--s8); }
   .with-menu .bar { max-width: none; width: auto; margin: var(--s4) var(--s8) 0; }
@@ -294,7 +320,7 @@ main { flex: 1; width: 100%; max-width: 36rem; margin: 0 auto; padding: var(--s5
   @page { margin: 1.5cm; }
   :root { --body: 10pt; --strong: 10.5pt; --s3: 5pt; --s4: 7pt; --s6: 9pt; }
   body { background: var(--white); }
-  .top, .side, .tabs, .bar, .back, main button, main .button { display: none !important; }
+  .top, .side, .tabs, footer, .bar, .back, main button, main .button { display: none !important; }
   .print-only { display: block; }
   .no-print { display: none !important; }
   .logo.print-only { width: 5cm; }

@@ -36,6 +36,7 @@ export function Settings() {
         <Row href="/backup" title="Backup and restore" detail={state.lastBackup ? `Last good backup: ${showTime(state.lastBackup)}` : 'No backup yet'} />
         <Row href="/two-step" title="Two-factor sign-in" detail={state.twoStep ? 'On for you' : 'Off for you. Asks for a code from your phone as well as your password.'} />
         <Row href="/calendar" title="Due dates in your calendar" detail={state.settings.calendarOn ? 'On' : 'Off'} />
+        <Row href="/email" title="Reminders by email" detail={state.email?.problem ? 'Not working. The last one could not be sent.' : state.email?.on ? 'On' : 'Off'} />
         <Row href="/import-bills" title="Add bills from a spreadsheet" />
         {!settings.legacyImported && <Row href="/import" title="Import from the old app" />}
         <Row href="/setup" title="Setup steps" detail="Paydays, accounts, bills, cards and reminders" />
@@ -213,6 +214,7 @@ export function About() {
       {state.update?.newer ? (
         <Notice><strong>Version {state.update.newer} is available.</strong> {!state.selfUpdate && 'Whoever looks after the server can install it. '}
           <a href={`${branding.source}/releases/tag/v${state.update.newer}`} target="_blank" rel="noreferrer">See what is new</a>
+          {!state.selfUpdate && <>{' · '}<a href={`${branding.source}/blob/main/docs/server-notes.md#5-update`} target="_blank" rel="noreferrer">How to update</a></>}
           {state.selfUpdate && <UpdateButton version={state.update.newer} last={state.selfUpdate.last} />}</Notice>
       ) : (
         <p className="hint">{!state.update ? 'Looking for updates is turned off on the server.'

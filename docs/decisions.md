@@ -105,7 +105,7 @@ The owner found it wrong that every regular bill counted as a subscription. A bi
 1. Anyone with an account may press it. It installs only the newest published release, so the worst a stolen sign-in can do with it is update Duewright.
 2. The app never installs anything itself. It leaves a version number in a folder, and a separate service on the server does the work.
 3. It is off until whoever looks after the server turns it on.
-4. Without Docker, old versions and data copies are kept until a person deletes them.
+4. Without Docker, old versions and data copies are cleared out by the rule under "Clearing out old backups".
 5. With Docker (the owner asked for the button there too), the app gets no access to Docker, because that would give it control of the whole server. The service outside it does the work as root, but touches the app's data folder only as the app's own user.
 6. With Docker, a copy of the database is kept from every update. After an update that worked, copies more than 90 days old are cleared out, but never the newest five. Downloaded versions older than the previous one are removed, because they can be downloaded again.
 7. With Docker, the updater does not replace itself. A person downloads a new one when `CHANGELOG.md` says so.
@@ -120,13 +120,25 @@ The owner found it wrong that every regular bill counted as a subscription. A bi
 ## Assumed, please confirm (prices, comparing, handing over and the calendar)
 
 1. A bill has gone up when it costs at least 5% and at least $1 more, in one of three ways: a steady price jumped, the last three payments are higher than at the same time a year ago, or four payments in a row each went up.
-2. Exactly double or triple a steady price is taken as paying for several months at once, not as an increase.
+2. One payment of exactly double or triple a steady price is taken as paying for several months at once. The owner asked for real doublings to be noticed, so a second payment in a row at that price counts as an increase. Assumed, please confirm: payments that also come further apart, such as double every other month, do not.
 3. The message goes away once someone has seen it, for both people. It comes back only for a still higher price.
 4. In the plan, a monthly bill is pointed out when its expected amount is more than 15% and more than $10 from the middle one of its last three payments. This is information only. It changes no amounts.
 5. The cost for a year uses each bill's expected amount.
 6. "Compare months" shows finished sessions only. Savings are everything held in savings when the session was finished.
 7. The page for someone else includes amounts, balances, last four digits and the notes on each bill. It never has passwords.
 8. The calendar has one secret address for the household, with names and dates but no amounts. Only its hash is stored, so it is shown once.
+
+## Reminders by email
+
+The owner decided (2026-12-28) that email reminders are offered only because they can be set up entirely inside the app.
+
+Assumed, please confirm:
+
+1. Anyone with an account may set it up, change it or turn it off. Setting it up or changing it asks for their own Duewright password, and the History names who did it and where the reminders go.
+2. What is chosen in the app wins over email settings made on the server, also after turning it off in the app.
+3. The mail password is in a file beside the database, not in it. No backup, download or practice copy has it. It is not encrypted there.
+4. New settings are kept only if a test message was sent with them.
+5. A failed reminder shows on the home screen for everyone.
 
 ## Interface refresh
 
@@ -191,3 +203,19 @@ The owner chose the design, accepted a "Total" line under the due bills, and acc
 4. Due dates that pass while a bill is paused or not being paid are not owed when it is switched back on. A one-time bill or debt keeps its date.
 5. A retired bill that was already due before its end date still shows until it is paid or marked Not paying.
 6. Monthly bills remind 7 days ahead.
+
+## Assumed, please confirm (clearing out old backups)
+
+The owner asked for old backups to be cleared out. These limits are assumed:
+
+1. Nightly backups: the newest 30 stay, as before.
+2. Every other backup is removed only when it is more than 90 days old and at least 5 newer ones of the same kind exist. The kinds are: made by hand, before an update, before a restore, before an import, before sample data is removed, and before a database upgrade.
+3. The age comes from the date in the file's name. A file with any other name is never touched.
+4. This happens once a day, only right after that day's backup was made and checked.
+5. Without Docker, a finished update also clears `~/duewright-updates`. The newest 3 updates stay whole. Older ones lose the old program, which can be downloaded again, and keep their copy of the data until it is more than 90 days old.
+
+## Assumed, please confirm (help and the version on every page)
+
+1. The version, and a newer one when there is one, are at the bottom of the menu on computers and at the end of every page on phones. They are left out during a session, like the menu, so an update cannot be started halfway through one. They are also not on the sign-in page, so strangers do not learn the version.
+2. It opens the About page, where the Update button is. Nothing is installed until that second press.
+3. The manual in the app and the PDF come from the same file, `docs/manual/manual.html`.

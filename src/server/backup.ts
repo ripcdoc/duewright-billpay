@@ -31,13 +31,33 @@ export function createBackup(db: Db, folder: string, name: string): string {
 
 export const stamp = (now = new Date()) => now.toISOString().replace(/[:.]/g, '-');
 
-/** Makes today's nightly backup if there is none yet, and removes nightly copies past the newest 30. */
+const KEEP_OF_A_KIND = 5;
+const KEEP_DAYS = 90;
+/** Every other backup the app makes, by kind, with the moment it was made. Any other name belongs to somebody else. */
+const OTHER_BACKUP = /^(manual|before-(?:update|restore|import|sample-removal)|before-migration(?=-v\d+-))(?:-v\d+)?-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.db$/;
+
+/** Removes backups that are more than 90 days old, but never the newest five of a kind. */
+export function clearOldBackups(folder: string, now = new Date()): string[] {
+  const kinds = new Map<string, Array<{ file: string; at: number }>>();
+  for (const file of readdirSync(folder)) {
+    const [, kind, day, hour, minute, second, ms] = OTHER_BACKUP.exec(file) ?? [];
+    const at = Date.parse(`${day}T${hour}:${minute}:${second}.${ms}Z`);
+    if (kind && !Number.isNaN(at)) kinds.set(kind, [...(kinds.get(kind) ?? []), { file, at }]);
+  }
+  const old = [...kinds.values()].flatMap((backups) => backups.sort((a, b) => b.at - a.at).slice(KEEP_OF_A_KIND))
+    .filter(({ at }) => now.getTime() - at > KEEP_DAYS * 86_400_000).map(({ file }) => file);
+  for (const file of old) rmSync(join(folder, file));
+  return old;
+}
+
+/** Makes today's nightly backup if there is none yet. Only then are old backups removed: nightly ones past the newest 30, and others by the rule above. */
 export function nightlyBackup(db: Db, folder: string, timeZone: string, now = new Date()): string | null {
   const name = `nightly-${todayIn(now, timeZone)}`;
   if (existsSync(join(folder, `${name}.db`))) return null;
   const file = createBackup(db, folder, name);
   const nightly = readdirSync(folder).filter((f) => /^nightly-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
   for (const old of nightly.slice(0, -KEEP_NIGHTLY)) rmSync(join(folder, old));
+  clearOldBackups(folder, now);
   return file;
 }
 

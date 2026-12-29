@@ -5,6 +5,12 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 ## 0.18.0 (not released yet)
 
 - **The Update button now works with Docker.** It needs a short setup on the server, once: see [Set up the Update button](docs/server-notes.md#set-up-the-update-button). It works from version 0.17.0 on, so 0.18.0 itself can be installed with it. If a new version does not start, the old one and its data are put back.
+- **Help inside the app,** under More, Help: the whole user manual, one chapter at a time, readable on a phone. It can also be saved as a PDF.
+- **The version is at the bottom of every page,** in the menu on computers. When a new version is out, it is shown there. Press it to go to the update.
+- **A price that exactly doubles or triples** is noticed after two payments in a row. Before, it was always taken as paying for several months at once.
+- **Old backups are cleared out.** Backups made by hand, or before an update, restore, import or database upgrade, are removed when they are more than 90 days old and at least 5 newer ones of the same kind exist. The newest 30 nightly backups stay, as before.
+- **Without Docker, old updates are cleared out too,** after an update that worked. The newest 3 stay whole. Older ones keep only their copy of the data, for 90 days. This starts with the update after this one.
+- **Reminders by email, set up inside the app,** under Settings. Choose Gmail, Yahoo, iCloud or another provider, enter an app password, and Duewright sends a test. Nothing has to be done on the server. The mail password is never shown again and is not in any Duewright backup. Settings already made on the server keep working until someone changes them in the app.
 
 ## 0.17.0
 

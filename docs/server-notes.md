@@ -86,7 +86,7 @@ HTTPS must be recognized, so that sign-ins are only sent encrypted. In the brows
 
 ## 3. Backups
 
-Duewright makes a checked copy each night in `data/backups` and keeps 30. It also makes one before every upgrade, restore and removal of sample data. **Settings** shows when the last good one was made.
+Duewright makes a checked copy each night in `data/backups` and keeps 30. It also makes one before every upgrade, restore, import and removal of sample data, and when you press **Make a backup now**. Those are removed only when they are more than 90 days old and there are at least 5 newer ones of the same kind. Files with a name you gave them are never removed. **Settings** shows when the last good one was made.
 
 Those copies are on the same disk, so send them somewhere else each night. Use both of these if you can:
 
@@ -236,7 +236,7 @@ docker compose pull
 docker compose up -d
 ```
 
-7. Run `docker compose ps`. The image should show the new version, and the status `healthy` after about 30 seconds. Then check that **Settings, About** shows the new version, and that bills and balances look right.
+7. Run `docker compose ps`. The image should show the new version, and the status `healthy` after about 30 seconds. Then check that the bottom of any page shows the new version, and that bills and balances look right.
 
 ## 6. Go back to the old version
 
@@ -260,7 +260,16 @@ Off by default. To turn them on, set the server and topic in `.env`, then run `d
 
 ### Reminders by email
 
-Off by default. Email and phone reminders are separate, so you can use either or both. Fill in these lines in `.env`:
+Off by default. People turn this on in the app, under **Settings, Reminders by email**. No server setting is needed. Email and phone reminders are separate, so you can use either or both.
+
+What to know as the person who runs the server:
+
+- The settings are in `email.json` in the data folder, readable only by the account that runs Duewright. The mail password in it is not encrypted, because Duewright needs it to sign in by itself.
+- That file is not in Duewright's nightly or other backups, nor in the downloaded file. A snapshot or backup of the whole server does include it. After moving to a new server, set email up again in the app.
+- Changing the mail account asks for the person's own Duewright password. The app only accepts a named mail server on port 587, 465 or 2525, with an encrypted connection.
+- Some hosting companies block outgoing mail. The app then says that the mail server could not be reached.
+
+You can also set it up on the server, for example to use a mail server on the same machine. Anything chosen in the app, including turning email off, wins over these. Fill in these lines in `.env`:
 
 | Setting | Meaning |
 |---|---|
@@ -308,7 +317,7 @@ People turn this on in the app, under **Settings**. No server setting is needed.
 | Codes from the authenticator app are refused | The server's or the phone's clock is wrong. Compare `date` on the server with the phone. |
 | The Update button says the update did not work | `journalctl -u duewright-update --no-pager -n 50` |
 | Pressing the Update button does nothing | `systemctl status duewright-update.path`. If it is not active, turn the button on again as in section 5 |
-| Reminder emails do not arrive | Send the test message in section 7, then `docker compose logs --tail 50` |
+| Reminder emails do not arrive | Press **Send test** in the app, under Settings, Reminders by email. It says what is wrong. Failures are also in `docker compose logs --tail 50` |
 
 ## 9. Publish a new version
 
