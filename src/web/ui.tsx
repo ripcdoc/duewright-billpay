@@ -85,8 +85,11 @@ export function Field({ label, hint, onValue, ...input }: FieldProps) {
     </div>
   );
 }
-/** What was recorded since the checking balance was entered. Only shown: the balance someone typed is kept, and sessions work from that. */
-export const goneFrom = (state: AppState, a: AppState['accounts'][number]) => (a.id === state.billsFrom && state.notInBalance ? state.notInBalance.paidCents + state.notInBalance.movedCents : 0);
+/** What was recorded since a checking balance was entered, less what was moved in. Only shown: the balance someone typed is kept, and sessions work from that. */
+export const goneFrom = (state: AppState, a: AppState['accounts'][number]) => {
+  const since = state.notInBalance[a.id];
+  return since ? since.paidCents + since.movedCents - since.loadedCents : 0;
+};
 
 const checkingAccounts = (state: AppState) => state.accounts.filter((a) => a.type === 'checking');
 /** With several checking accounts, someone has to say once which one pays the bills. */

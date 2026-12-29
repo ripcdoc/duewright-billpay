@@ -9,7 +9,7 @@ import { reversePayment } from './corrections.ts';
 import type { Changed } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
-import { audit, billAccount, checkingEntered, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, readUncleared, recordTransfer, refreshCardDue, scheduleOf, setCleared, snooze, todayFor } from './store.ts';
+import { audit, billAccount, checkingEntered, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, paidFromOf, recordTransfer, refreshCardDue, scheduleOf, setCleared, snooze, takeFromFund, todayFor, unclearedForBills } from './store.ts';
 import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
@@ -69,11 +69,12 @@ function active(db: Db): SessionRow {
 }
 const saveProgress = (db: Db, row: SessionRow) => db.prepare('UPDATE sessions SET progress = ? WHERE id = ?').run(JSON.stringify(row.progress), row.id);
 
-type PaidRow = { bill_id: string | null; card_id: string | null; amount_cents: number; from_fund_cents: number; source: string };
+type PaidRow = { bill_id: string | null; card_id: string | null; amount_cents: number; from_fund_cents: number; source: string; account_id: string | null };
 function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRecord[]) {
   const schedule = scheduleOf(db);
   const stillDue = (id: string) => bills.some((b) => b.id === id && duesInSession(b, row.month, schedule).length > 0)
     || cards.some((c) => c.id === id && (c.partPaidCents ?? 0) > 0 && c.balanceCents > 0 && c.notPaying?.mode !== 'none');
+  const usual = billAccount(db)?.id ?? null;
   const outcomes: Record<string, Outcome> = {};
   const reasons: Record<string, string> = {};
   const keyOf = (r: { bill_id: string | null; card_id: string | null }) => (r.bill_id ? `bill:${r.bill_id}` : `card:${r.card_id}`);
@@ -82,7 +83,7 @@ function outcomesOf(db: Db, row: SessionRow, bills: BillRecord[], cards: CardRec
     const { paidCents, fromCheckingCents } = outcomes[key] ?? { paidCents: 0, fromCheckingCents: 0 };
     outcomes[key] = {
       status: row.progress.part?.includes(key) && stillDue((p.bill_id ?? p.card_id)!) ? 'part' : 'paid',
-      paidCents: paidCents + p.amount_cents, fromCheckingCents: fromCheckingCents + (p.source === 'other' ? 0 : p.amount_cents - p.from_fund_cents),
+      paidCents: paidCents + p.amount_cents, fromCheckingCents: fromCheckingCents + (p.source === 'other' || (p.account_id ?? usual) !== usual ? 0 : p.amount_cents - p.from_fund_cents),
     };
   }
   for (const b of bills) {
@@ -177,8 +178,8 @@ export function saveStep(db: Db, input: ProgressInput): void {
     // The emergency fund was already lowered, so its money must be counted once: here, or in the balance.
     row.progress.emergencyCents ??= row.progress.addedCents;
     if (input.includesEmergency !== undefined) row.progress.addedCents = input.includesEmergency ? 0 : row.progress.emergencyCents;
-    checkingEntered(db);
     const account = billAccount(db);
+    checkingEntered(db, account?.id ?? null);
     if (account) db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(input.checkingCents, todayFor(db), account.id);
   }
   if (input.clearedIds) setCleared(db, input.clearedIds, true, true);
@@ -226,7 +227,7 @@ export function agreePlan(db: Db, me: Person, input: AgreeInput): void {
   const cards = readCards(db).filter((c) => c.endDate === null);
   const funds = readFunds(db);
   const cardOrder = readCardOrder(db);
-  const unclearedCents = sum(readUncleared(db).map((u) => u.cents));
+  const unclearedCents = unclearedForBills(db);
   const result = orUserError(() => allocate({
     session: month, schedule, paycheckCents: paycheckOf(db), checkingCents: progress.checkingCents! + progress.addedCents, unclearedCents, bills, cards, funds, plan: settings, cardOrder,
     confirmedSaveAhead: input.saveAhead,
@@ -260,6 +261,8 @@ export type PayInput = {
   note?: string | null;
   /** Less than the bill, or a card's minimum, was paid, and the rest is still owed. For a card, false means that nothing more is due now. */
   restOwed?: boolean;
+  /** Left out, a bill's own savings are used first and the rest comes from the usual account. Otherwise all of it came from here. See `paidFromOf`. */
+  paidFrom?: string;
 };
 /** Records a bill or card payment, inside the open session if it is on its list, otherwise on its own. */
 export function pay(db: Db, me: Person, input: PayInput): void {
@@ -278,10 +281,14 @@ export function pay(db: Db, me: Person, input: PayInput): void {
   const sessionId = item ? row!.id : null;
   const [kind, id] = [input.key.slice(0, 4), input.key.slice(5)];
   const insert = (p: { billId?: string; cardId?: string; label: string; due: ISODate | null; fromFund: Cents; fundId: string | null; fromAccount?: string | undefined; source: string; changed: Changed }) =>
-    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, note, changed, from_account_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
-      p.fundId, p.source, input.paidOn, payer.id, input.confirmation, input.note ?? null, JSON.stringify(p.changed), p.fromFund > 0 ? p.fromAccount ?? null : null);
-  let fromChecking = input.amountCents;
+    db.prepare(`INSERT INTO payments (id, bill_id, card_id, session_id, label, due_date, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, note, changed, from_account_id, account_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.id, p.billId ?? null, p.cardId ?? null, sessionId, p.label, p.due, input.amountCents, p.fromFund,
+      p.fundId, p.source, input.paidOn, payer.id, input.confirmation, input.note ?? null, JSON.stringify(p.changed), p.fromFund > 0 ? p.fromAccount ?? null : null, p.source === 'other' ? null : from?.accountId ?? usual);
+  const usual = billAccount(db)?.id ?? null;
+  const from = input.paidFrom === undefined ? null : paidFromOf(db, input.paidFrom);
+  /** What goes with a payment when someone chose where all of it came from. */
+  const chosen = from && { source: from.source, fromFund: from.fund ? input.amountCents : 0, fundId: from.fund?.id ?? null, fromAccount: from.fund?.accountId };
+  let fromChecking = from && (from.source !== 'checking' || from.accountId !== usual) ? 0 : input.amountCents;
   let label: string;
   let restIsOwed = false;
 
@@ -293,7 +300,7 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     // Extra on an earlier payday may arrive before the statement does, so it never counts as the minimum.
     const after = item?.extraOnly ? { nextDue: card.nextDue, partPaidCents: part, restIsOwed: false } : cardAfterPayment(card, input.amountCents, input.paidOn, input.restOwed, item !== undefined);
     const [owedCents, statementCents] = [Math.min(card.balanceCents, input.amountCents), Math.min(card.statementCents ?? 0, input.amountCents)];
-    insert({ cardId: id, label, due: null, fromFund: 0, fundId: null, source: 'checking',
+    insert({ cardId: id, label, due: null, fromFund: 0, fundId: null, source: 'checking', ...chosen,
       changed: { due: [card.nextDue, after.nextDue], part: [part, after.partPaidCents], owedCents, statementCents } });
     db.prepare('UPDATE cards SET balance_cents = balance_cents - ?, statement_cents = statement_cents - ?, next_due = ?, part_paid_cents = ? WHERE id = ?')
       .run(owedCents, statementCents, after.nextDue, after.partPaidCents, id);
@@ -307,25 +314,29 @@ export function pay(db: Db, me: Person, input: PayInput): void {
     const owedCents = Math.min(bill.balanceCents ?? 0, input.amountCents);
     if (bill.nextDue === null && bill.balanceCents !== null) {
       // A debt with no due date: any payment just lowers what is owed.
-      insert({ billId: id, label, due: null, fromFund: 0, fundId: null, source: bill.paidFrom === 'other' ? 'other' : 'checking', changed: { owedCents } });
-      if (bill.paidFrom === 'other') fromChecking = 0;
+      insert({ billId: id, label, due: null, fromFund: 0, fundId: null, source: bill.paidFrom === 'other' ? 'other' : 'checking', ...chosen, changed: { owedCents } });
+      if (!from && bill.paidFrom === 'other') fromChecking = 0;
     } else {
       const home: Household = { bills, funds, payments: [], sessions: row ? [{ id: row.id, month: row.month, status: 'active', startedBy: '' }] : [] };
       const { household, payment } = orUserError(() => recordBillPayment(home, {
-        paymentId: input.id, billId: id, sessionId, amountCents: input.amountCents, paidOn: input.paidOn, paidBy: payer.id, duesCovered: input.duesCovered, restOwed: input.restOwed,
+        paymentId: input.id, billId: id, sessionId, amountCents: input.amountCents, paidOn: input.paidOn, paidBy: payer.id, duesCovered: input.duesCovered, restOwed: input.restOwed, keepSavings: from !== null,
       }));
       const source = bill.paidFrom === 'other' ? 'other' : payment.fromFundCents > 0 && payment.fromFundCents === input.amountCents ? 'savings' : 'checking';
       const after = household.bills.find((b) => b.id === id)!;
       const savedThrough = household.funds.find((f) => f.billId === id)?.contributedThrough ?? null;
-      insert({ billId: id, label, due: bill.nextDue, fromFund: payment.fromFundCents, fundId: payment.fundId, fromAccount: fund?.accountId, source, changed: {
+      insert({ billId: id, label, due: bill.nextDue, fromFund: payment.fromFundCents, fundId: payment.fundId, fromAccount: fund?.accountId, source, ...chosen, changed: {
         due: [bill.nextDue, after.nextDue], part: [bill.partPaidCents, after.partPaidCents], owedCents, ...(fund && { contributedThrough: [fund.contributedThrough, savedThrough] }),
       } });
       moveFundMoney(db, funds, household.funds, `Paid "${label}"`, me, { sessionId, paymentId: input.id });
       db.prepare('UPDATE bills SET next_due = ?, part_paid_cents = ? WHERE id = ?').run(after.nextDue, after.partPaidCents, id);
       restIsOwed = input.restOwed === true;
-      fromChecking = source === 'other' ? 0 : input.amountCents - payment.fromFundCents;
+      if (!from) fromChecking = source === 'other' ? 0 : input.amountCents - payment.fromFundCents;
     }
     db.prepare('UPDATE bills SET balance_cents = balance_cents - ? WHERE id = ?').run(owedCents, id);
+  }
+  if (from?.fund) {
+    const funds = readFunds(db);
+    moveFundMoney(db, funds, takeFromFund(funds, from.fund, input.amountCents), `Paid "${label}"`, me, { sessionId, paymentId: input.id });
   }
   if (row && item) {
     // Paying one date does not close the others.
@@ -465,7 +476,10 @@ export function cancelSession(db: Db, me: Person): void {
   audit(db, me, 'session', `Cancelled the ${row.month} bill session before anything was paid`);
 }
 
-export type OneOffInput = { id: string; label: string; amountCents: Cents; source: SourceKind; paidOn: ISODate; payerId: string; confirmation: string | null };
+export type OneOffInput = { id: string; label: string; amountCents: Cents; source: SourceKind; paidOn: ISODate; payerId: string; confirmation: string | null;
+  /** For money from checking: another checking account, or `untracked`. */
+  paidFrom?: string;
+};
 /** Records something unexpected. It never opens or changes a session's own list. */
 export function oneOff(db: Db, me: Person, input: OneOffInput): void {
   if (alreadySaved(db, input.id)) return;
@@ -476,17 +490,21 @@ export function oneOff(db: Db, me: Person, input: OneOffInput): void {
     paymentId: input.id, label: input.label, amountCents: input.amountCents, source: input.source, paidOn: input.paidOn, paidBy: payer.id,
   }));
   const p = home.payments[0]!;
+  const usual = billAccount(db)?.id ?? null;
+  const from = input.paidFrom === undefined ? null : paidFromOf(db, input.paidFrom);
+  if (from && (input.source !== 'checking' || from.fund)) throw new UserError('Choose where it was paid from');
+  const accountId = from ? from.accountId : usual;
   const row = activeRow(db);
   const plan = row?.progress.plan;
   /** Living money is already kept back in the plan, so spending it lowers that and leaves the rest alone. */
   const livingCents = plan && input.source === 'living' ? Math.min(plan.livingCents, input.amountCents) : 0;
   const changed: Changed = livingCents > 0 ? { living: { sessionId: row!.id, cents: livingCents } } : {};
-  db.prepare(`INSERT INTO payments (id, label, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, changed, from_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(input.id, input.label, input.amountCents, p.fromFundCents, p.fundId, input.source, input.paidOn, payer.id, input.confirmation, JSON.stringify(changed),
-      p.fromFundCents > 0 ? funds.find((f) => f.id === p.fundId)?.accountId ?? null : null);
+  db.prepare(`INSERT INTO payments (id, label, amount_cents, from_fund_cents, fund_id, source, paid_on, paid_by, confirmation, changed, from_account_id, account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(input.id, input.label, input.amountCents, p.fromFundCents, p.fundId, from?.source ?? input.source, input.paidOn, payer.id, input.confirmation, JSON.stringify(changed),
+      p.fromFundCents > 0 ? funds.find((f) => f.id === p.fundId)?.accountId ?? null : null, accountId);
   moveFundMoney(db, funds, home.funds, `Paid "${input.label}"`, me, { paymentId: input.id });
   if (row && plan) {
-    row.progress.otherSpentCents += input.amountCents - p.fromFundCents;
+    row.progress.otherSpentCents += from && from.accountId !== usual ? 0 : input.amountCents - p.fromFundCents;
     plan.livingCents -= livingCents;
     row.progress.livingSpentCents = (row.progress.livingSpentCents ?? 0) + livingCents;
     saveProgress(db, row);

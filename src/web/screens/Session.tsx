@@ -37,7 +37,7 @@ function useOthers(isOpen: boolean): string[] {
 
 /** The questions before paying starts, one per screen. */
 const questionsFor = (state: AppState): string[] => [
-  'checking', ...(state.uncleared.length ? ['cleared'] : []),
+  'checking', ...(state.uncleared.some((u) => u.accountId === state.billsFrom) ? ['cleared'] : []),
   ...state.cards.filter((c) => c.endDate === null && c.notPaying?.mode !== 'none' && isCardInSession(c, state.nextSession, state.settings.schedule)).map((c) => `card:${c.id}`),
   ...state.accounts.filter((a) => a.type !== 'checking').map((a) => `account:${a.id}`),
   'new', 'plan',
@@ -165,12 +165,13 @@ function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { sessio
 }
 
 function ClearedQuestion({ busy, error, onDone }: Ask & { onDone: (ids: string[]) => void }) {
+  const { billsFrom } = useApp().state;
   const [ticked, setTicked] = useState<string[]>([]);
   return (
     <>
       <h1>Which of these have left your account?</h1>
       <p>Look at the bank's list. Anything you leave unticked is kept back, so it isn't spent twice.</p>
-      <LeftChecking ticked={ticked} onTicked={setTicked} />
+      <LeftChecking accountId={billsFrom} ticked={ticked} onTicked={setTicked} />
       <Problem text={error} />
       <button className="primary" disabled={busy} onClick={() => onDone(ticked)}>Next</button>
     </>
@@ -458,7 +459,7 @@ function FinishStep({ session }: { session: SessionState }) {
   const { busy, error, save } = useSave();
   const [sure, setSure] = useState(false);
   const items = session.items!;
-  const checking = state.notInBalance && state.accounts.find((a) => a.id === state.billsFrom);
+  const checking = state.accounts.find((a) => a.id === state.billsFrom && a.balanceOn !== null);
   const later = items.filter((i) => isWeeklyItem(state, i) && (i.status === 'part' || i.status === 'skipped'));
   const by = (status: string) => items.filter((i) => i.status === status && !later.includes(i));
   const open = [...by('pending').map((i) => i.label), ...session.transfers.filter((t) => t.status === 'pending').map((t) => `Move ${formatMoney(t.totalCents)} to ${t.accountName}`)];

@@ -37,7 +37,7 @@ export type Plan = { id: string; name: string; settings: PlanSettings };
 export type MonthPlan = { month: SessionKey; planId: string; overrides: Partial<PlanSettings> };
 
 /** A payment or a savings transfer that nobody has ticked as having left checking. */
-export type Uncleared = { id: string; kind: 'payment' | 'transfer'; label: string; cents: number; paidOn: string };
+export type Uncleared = { id: string; kind: 'payment' | 'transfer'; label: string; cents: number; paidOn: string; accountId: string | null };
 export type AppState = {
   version: string;
   today: string;
@@ -76,12 +76,12 @@ export type AppState = {
   funds: Fund[];
   plans: Plan[];
   monthPlans: MonthPlan[];
-  /** Payments from checking that have not left the account yet. */
+  /** Payments and transfers that have not left the account that usually pays the bills. */
   unclearedCents: number;
-  /** Those payments one by one, so they can be ticked off. */
+  /** The same one by one for every checking account, so they can be ticked off. */
   uncleared: Uncleared[];
-  /** What was recorded but is not taken off the checking balance that was entered. null before the balance of the account that pays the bills is entered. */
-  notInBalance: { paidCents: number; movedCents: number } | null;
+  /** What was recorded since, or is not taken off, the balance that was entered. By checking account, for those with a balance. */
+  notInBalance: Record<string, { paidCents: number; movedCents: number; loadedCents: number }>;
   /** Months, or paydays when there are several a month. */
   completedMonths: SessionKey[];
   /** The session still to do, or the one that is open. */
@@ -246,40 +246,76 @@ export function billAccount(db: Db): Account | null {
   const checking = readAccounts(db).filter((a) => a.type === 'checking');
   return checking.length === 1 ? checking[0]! : checking.find((a) => a.id === getSetting(db, 'billsFrom')) ?? null;
 }
-/** Makes a change that may also change which account pays the bills. The one in use stays, unless it is no longer there or `choose` names another. */
+/** Makes a change that may also change which account usually pays the bills. That one stays, unless it is no longer there or `choose` names another. */
 export function changeBillAccount(db: Db, make: () => { choose?: string } | void): void {
   const before = billAccount(db);
-  if (before) setSetting(db, 'billsFrom', before.id);
+  if (before) {
+    setSetting(db, 'billsFrom', before.id);
+    // What it paid so far stays with it.
+    db.prepare("UPDATE payments SET account_id = ? WHERE account_id IS NULL AND source <> 'other'").run(before.id);
+    db.prepare('UPDATE transfers SET from_account_id = ? WHERE from_account_id IS NULL').run(before.id);
+  }
   const choose = make()?.choose;
   if (choose) setSetting(db, 'billsFrom', choose);
   const now = billAccount(db);
-  if (!now || now.id === before?.id) return;
+  if (!now || before) return;
   // What the last session paid is only known to be missing from the balance that session started from.
   const last = db.prepare("SELECT json_extract(progress, '$.checkingCents') AS cents FROM sessions WHERE json_extract(progress, '$.checkingCents') IS NOT NULL ORDER BY started_at DESC LIMIT 1").get() as { cents: number } | undefined;
   const isStart = now.balanceOn !== null && last?.cents === now.balanceCents;
-  for (const table of ['payments', 'transfers']) db.prepare(`UPDATE ${table} SET in_balance = ? ${isStart ? 'WHERE cleared = 0' : ''}`).run(Number(!isStart));
+  for (const [table, column] of [['payments', 'account_id'], ['transfers', 'from_account_id']]) {
+    db.prepare(`UPDATE ${table} SET in_balance = ? WHERE ${column} IS NULL ${isStart ? 'AND cleared = 0' : ''}`).run(Number(!isStart));
+  }
 }
 
-/** A transfer with no account named came from the account that pays the bills. */
-const isFromChecking = (t: string) => `(${t}.from_account_id IS NULL OR ${t}.from_account_id = @billsFrom)`;
+/** A payment or transfer with no account named came from the account that usually pays the bills. */
+const isFromChecking = (t: string) => `(${t}.from_account_id IS NULL OR ${t}.from_account_id IN (SELECT id FROM accounts WHERE type = 'checking'))`;
 const FROM_CHECKING = `
-  SELECT id, 'payment' AS kind, label, amount_cents - from_fund_cents AS cents, paid_on AS paidOn, cleared, in_balance, rowid AS n
+  SELECT id, 'payment' AS kind, label, amount_cents - from_fund_cents AS cents, paid_on AS paidOn, coalesce(account_id, @billsFrom) AS accountId, cleared, in_balance, rowid AS n
     FROM payments WHERE source <> 'other' AND amount_cents > from_fund_cents
   UNION ALL
-  SELECT t.id, 'transfer', 'Moved to ' || a.name, t.amount_cents, t.moved_on, t.cleared, t.in_balance, t.rowid
+  SELECT t.id, 'transfer', 'Moved to ' || a.name, t.amount_cents, t.moved_on, coalesce(t.from_account_id, @billsFrom), t.cleared, t.in_balance, t.rowid
     FROM transfers t JOIN accounts a ON a.id = t.to_account_id WHERE ${isFromChecking('t')}`;
 const billsFrom = (db: Db) => ({ billsFrom: billAccount(db)?.id ?? null });
+/** Payments and transfers that have not left their checking account yet. */
 export const readUncleared = (db: Db) =>
-  db.prepare(`SELECT id, kind, label, cents, paidOn FROM (${FROM_CHECKING}) WHERE cleared = 0 ORDER BY paidOn, kind, n`).all(billsFrom(db)) as Uncleared[];
-function readNotInBalance(db: Db): AppState['notInBalance'] {
-  if (!billAccount(db)?.balanceOn) return null;
-  const rows = db.prepare(`SELECT kind, sum(cents) AS cents FROM (${FROM_CHECKING}) WHERE in_balance = 0 GROUP BY kind`).all(billsFrom(db)) as Array<Pick<Uncleared, 'kind' | 'cents'>>;
-  const of = (kind: Uncleared['kind']) => rows.find((r) => r.kind === kind)?.cents ?? 0;
-  return { paidCents: of('payment'), movedCents: of('transfer') };
+  db.prepare(`SELECT id, kind, label, cents, paidOn, accountId FROM (${FROM_CHECKING}) WHERE cleared = 0 ORDER BY paidOn, kind, n`).all(billsFrom(db)) as Uncleared[];
+/** Only those from the account that usually pays the bills, which is the one a session counts. */
+export const unclearedForBills = (db: Db) => {
+  const usual = billAccount(db)?.id ?? null;
+  return sum(readUncleared(db).filter((u) => u.accountId === usual).map((u) => u.cents));
+};
+function readNotInBalance(db: Db, accounts: Account[]): AppState['notInBalance'] {
+  const rows = db.prepare(`SELECT accountId, kind, sum(cents) AS cents FROM (${FROM_CHECKING}) WHERE in_balance = 0 GROUP BY accountId, kind`).all(billsFrom(db)) as Array<Pick<Uncleared, 'accountId' | 'kind' | 'cents'>>;
+  const loads = db.prepare('SELECT to_account_id AS id, sum(amount_cents) AS cents FROM transfers WHERE loads = 1 GROUP BY to_account_id').all() as Array<{ id: string; cents: number }>;
+  return Object.fromEntries(accounts.filter((a) => a.type === 'checking' && a.balanceOn !== null).map((a) => {
+    const of = (kind: Uncleared['kind']) => rows.find((r) => r.accountId === a.id && r.kind === kind)?.cents ?? 0;
+    return [a.id, { paidCents: of('payment'), movedCents: of('transfer'), loadedCents: loads.find((l) => l.id === a.id)?.cents ?? 0 }];
+  }));
 }
-/** Call when the balance of the account that pays the bills is entered: what has left the account by then is already off it. The rest is not. */
-export function checkingEntered(db: Db): void {
-  for (const table of ['payments', 'transfers']) db.prepare(`UPDATE ${table} SET in_balance = cleared`).run();
+/** Call when a checking balance is entered: what has left that account by then is already off it, and the rest is not. null when nobody has said which account it is. */
+export function checkingEntered(db: Db, accountId: string | null): void {
+  for (const [table, column] of [['payments', 'account_id'], ['transfers', 'from_account_id']]) {
+    db.prepare(`UPDATE ${table} SET in_balance = cleared WHERE coalesce(${column}, @billsFrom) IS @accountId`).run({ ...billsFrom(db), accountId });
+  }
+  db.prepare('UPDATE transfers SET loads = 0 WHERE to_account_id = ?').run(accountId);
+}
+
+/** Where a payment came from: `account:` and a checking account, `fund:` and a savings item, or `untracked` for an account that is not in Duewright. */
+export type PaidFrom = { source: 'checking' | 'savings' | 'other'; accountId: string | null; fund: Fund | null };
+export function paidFromOf(db: Db, key: string): PaidFrom {
+  const id = key.slice(key.indexOf(':') + 1);
+  if (key === 'untracked') return { source: 'other', accountId: null, fund: null };
+  if (key.startsWith('fund:')) {
+    const fund = readFunds(db).find((f) => f.id === id);
+    if (fund) return { source: 'savings', accountId: null, fund };
+  } else if (key.startsWith('account:') && readAccounts(db).some((a) => a.id === id && a.type === 'checking')) return { source: 'checking', accountId: id, fund: null };
+  throw new UserError('Choose where it was paid from', 404);
+}
+/** Takes a payment out of a savings item that someone chose for it. */
+export function takeFromFund(funds: Fund[], fund: Fund, cents: number): Fund[] {
+  const now = funds.find((f) => f.id === fund.id)!;
+  if (now.balanceCents < cents) throw new UserError(`"${fund.label}" only has ${formatMoney(now.balanceCents)}`);
+  return funds.map((f) => (f.id === fund.id ? { ...f, balanceCents: f.balanceCents - cents } : f));
 }
 /** `withBalance` is for ticks made while entering the balance, so that balance already has them taken off. */
 export function setCleared(db: Db, ids: string[], cleared: boolean, withBalance = false): void {
@@ -335,7 +371,7 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
     ...otherReminders({ today, schedule, session: session || bills.length + cards.length === 0 ? null : next, checkups, tasks, choices }),
   ]).filter((r) => !isSnoozed(r, snoozes, today));
   return {
-    ...extra, me, today, completedMonths, session, uncleared, notInBalance: readNotInBalance(db), billsFrom: billAccount(db)?.id ?? null, debtItems, tasks, checkups, reminders,
+    ...extra, me, today, completedMonths, session, uncleared, notInBalance: readNotInBalance(db, accounts), billsFrom: billAccount(db)?.id ?? null, debtItems, tasks, checkups, reminders,
     nextSession: next, heldCents: lastPlan ? JSON.parse(lastPlan.progress).plan?.heldCents ?? 0 : 0, emergencyUsedCents: emergencyUsed(db).usedCents, refill: readRefill(db, funds),
     twoStep: hasTwoStep(db, me.id) ? { backupCodesLeft: backupCodesLeft(db, me.id) } : null,
     people: (db.prepare('SELECT id, name, password_hash IS NOT NULL AS can FROM people ORDER BY rowid').all() as Row[])
@@ -356,7 +392,7 @@ export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 
     plans: readPlans(db),
     monthPlans: (db.prepare('SELECT * FROM month_plans ORDER BY month').all() as Row[])
       .map((r) => ({ month: r.month, planId: r.plan_id, overrides: JSON.parse(r.overrides) })),
-    unclearedCents: sum(uncleared.map((u) => u.cents)),
+    unclearedCents: unclearedForBills(db),
   };
 }
 
@@ -387,10 +423,10 @@ export function moveFundMoney(db: Db, before: Fund[], after: Fund[], reason: str
 }
 
 /** Notes that money went from one account to another. Leave out an account for checking. */
-export function recordTransfer(db: Db, who: Person, t: { from?: string; to?: string; cents: number; reason: string }): void {
+export function recordTransfer(db: Db, who: Person, t: { from?: string; to?: string; cents: number; reason: string; loads?: boolean }): void {
   const usual = billAccount(db)?.id ?? null;
-  db.prepare('INSERT INTO transfers (id, from_account_id, to_account_id, amount_cents, reason, moved_on, moved_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(randomUUID(), t.from ?? usual, t.to ?? usual, t.cents, t.reason, todayFor(db), who.id);
+  db.prepare('INSERT INTO transfers (id, from_account_id, to_account_id, amount_cents, reason, moved_on, moved_by, loads) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(randomUUID(), t.from ?? usual, t.to ?? usual, t.cents, t.reason, todayFor(db), who.id, Number(t.loads ?? false));
 }
 
 export type Transfer = {
@@ -410,7 +446,7 @@ export const readTransfers = (db: Db): Transfer[] => db.prepare(`
     UNION ALL
     SELECT rowid, id, paid_on, from_fund_cents, label, paid_by, from_account_id, NULL, 1, NULL FROM payments WHERE from_fund_cents > 0 AND from_account_id IS NOT NULL
   ) t JOIN people p ON p.id = t.moved_by LEFT JOIN accounts a ON a.id = t.fromId LEFT JOIN accounts b ON b.id = t.toId
-  ORDER BY t.movedOn DESC, t.paid, t.n DESC`).all(billsFrom(db)) as Transfer[];
+  ORDER BY t.movedOn DESC, t.paid, t.n DESC`).all() as Transfer[];
 
 export type BillInput = {
   name: string; category: string | null; website: string | null; phone: string | null; notes: string | null;
