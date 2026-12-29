@@ -44,7 +44,7 @@ It is one container with one data folder.
 | Guide | For |
 |---|---|
 | [Install guide](docs/install.md) | Putting it on a server, starting from an empty machine |
-| [User manual (PDF)](docs/duewright-user-manual.pdf) | How to use it, with pictures and a monthly checklist |
+| [User manual (PDF)](docs/duewright-user-manual.pdf) | How to use it, with pictures and a monthly checklist. Also inside the app, under **More, Help** |
 | [Getting started](docs/getting-started.md) | The people paying the bills |
 | [Server notes](docs/server-notes.md) | Backups, restoring, updates and problems |
 | [Without Docker](docs/without-docker.md) | Running it as an ordinary user, and the Update button |

@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.18.0 (not released yet)
+
+- **Help inside the app,** under More, Help: the whole user manual, one chapter at a time, readable on a phone. It can also be saved as a PDF.
+- **The version is at the bottom of every page,** in the menu on computers. When a new version is out, it is shown there. Press it to go to the update.
+- **A price that exactly doubles or triples** is noticed after two payments in a row. Before, it was always taken as paying for several months at once.
+- **Old backups are cleared out.** Backups made by hand, or before an update, restore, import or database upgrade, are removed when they are more than 90 days old and at least 5 newer ones of the same kind exist. The newest 30 nightly backups stay, as before.
+- **Without Docker, old updates are cleared out too,** after an update that worked. The newest 3 stay whole. Older ones keep only their copy of the data, for 90 days. This starts with the update after this one.
+
 ## 0.17.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.

@@ -104,7 +104,7 @@ It builds the new version while the old one keeps running, copies the data, and 
 
 ### The Update button
 
-This lets anyone who can sign in to Duewright install a new version from **Settings, About**. It is off until you turn it on:
+This lets anyone who can sign in to Duewright install a new version from the version number at the bottom of any page, or **Settings, About**. It is off until you turn it on:
 
 ```bash
 ~/update-duewright --enable-button
@@ -120,13 +120,19 @@ To take it away again:
 
 ### Disk space
 
-Every update keeps the old version and a copy of the data in `~/duewright-updates`. Nothing there is deleted by itself. See how much it uses:
+Every update keeps the old version and a copy of the data in `~/duewright-updates`. After an update that worked, older ones are cleared out:
+
+- The newest 3 updates stay whole.
+- Older ones lose the old program, which can be downloaded again, and keep their copy of the data.
+- That copy is deleted once it is more than 90 days old.
+
+Folders with any other name are never touched. To keep an update for good, rename its folder. See how much it all uses:
 
 ```bash
 du -sh ~/duewright-updates/*
 ```
 
-Once a newer version has worked for a while, older folders there can be deleted.
+The clearing starts with the second update after 0.17.0, because each update runs the script that came with the version before it.
 
 ### Go back
 

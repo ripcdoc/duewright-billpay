@@ -213,6 +213,7 @@ export function About() {
       {state.update?.newer ? (
         <Notice><strong>Version {state.update.newer} is available.</strong> {!state.selfUpdate && 'Whoever looks after the server can install it. '}
           <a href={`${branding.source}/releases/tag/v${state.update.newer}`} target="_blank" rel="noreferrer">See what is new</a>
+          {!state.selfUpdate && <>{' · '}<a href={`${branding.source}/blob/main/docs/server-notes.md#5-update`} target="_blank" rel="noreferrer">How to update</a></>}
           {state.selfUpdate && <UpdateButton version={state.update.newer} last={state.selfUpdate.last} />}</Notice>
       ) : (
         <p className="hint">{!state.update ? 'Looking for updates is turned off on the server.'

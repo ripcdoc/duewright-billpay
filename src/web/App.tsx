@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AppState } from '../server/store.ts';
 import { api, ApiError } from './api.ts';
-import { More, Logo, SideMenu, Tabs } from './Nav.tsx';
+import { More, Logo, SideMenu, Tabs, Version } from './Nav.tsx';
 import { BillForm, Bills, NotPayingForm, RetireBill } from './screens/Bills.tsx';
 import { CalendarFeed } from './screens/Calendar.tsx';
 import { CardForm, Cards } from './screens/Cards.tsx';
 import { CompareMonths } from './screens/Compare.tsx';
 import { Handover } from './screens/Handover.tsx';
+import { Help } from './screens/Help.tsx';
 import { Home } from './screens/Home.tsx';
 import { Import } from './screens/Import.tsx';
 import { ImportSheet } from './screens/ImportSheet.tsx';
@@ -83,6 +84,7 @@ function screenFor(path: string): ReactNode {
     case 'more': return <More />;
     case 'history': return <History />;
     case 'about': return <About />;
+    case 'help': return <Help page={id ?? null} />;
     default: return <Home />;
   }
 }
@@ -177,6 +179,7 @@ export function App() {
           <header className="top"><Logo /></header>
           <Bars />
           <main key={path}>{screenFor(path)}</main>
+          {!inSession && <footer><Version /></footer>}
           {!inSession && <Tabs path={path} />}
         </div>
       </div>

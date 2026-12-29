@@ -111,6 +111,29 @@ describe('the update script', () => {
     expect(readFileSync(join(kept, 'old-data', 'duewright.db'), 'utf8')).toBe('records');
     expect(JSON.parse(readFileSync(join(kept, 'old', 'package.json'), 'utf8')).version).toBe('1.0.0');
   });
+  it('clears out older updates after one that worked, and never after one that failed', () => {
+    const name = (days: number) => `${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)}-120000-to-0.${days}.0`;
+    const all = [name(5), name(10), name(20), name(100), name(200)];
+    const others = ['mine', '2020-01-01-notes', '2020-01-01-120000-to-0.1.0-copy'];
+    for (const folder of [...all, ...others]) {
+      mkdirSync(at('duewright-updates', folder, 'old'), { recursive: true });
+      mkdirSync(at('duewright-updates', folder, 'old-data'));
+      writeFileSync(at('duewright-updates', folder, 'old-data', 'duewright.db'), folder);
+    }
+    const has = (folder: string, part: string) => existsSync(at('duewright-updates', folder, part));
+    release({ broken: true });
+    expect(request('1.1.0\n').status).toBe(1);
+    expect(all.every((f) => has(f, 'old') && has(f, 'old-data'))).toBe(true);
+    rmSync(at('duewright-updates', readdirSync(at('duewright-updates')).find((f) => f.endsWith('-to-1.1.0'))!), { recursive: true });
+
+    release();
+    expect(request('1.1.0\n').status).toBe(0);
+    // With the update just made, these are the newest three.
+    for (const f of [name(5), name(10)]) expect(has(f, 'old') && has(f, 'old-data'), f).toBe(true);
+    expect([has(name(20), 'old'), has(name(20), 'old-data')]).toEqual([false, true]);
+    for (const f of [name(100), name(200)]) expect(existsSync(at('duewright-updates', f)), f).toBe(false);
+    for (const f of others) expect(has(f, 'old'), f).toBe(true);
+  });
   it('puts the old version and its data back when the new one does not start', () => {
     release({ broken: true });
     expect(request('1.1.0\n')).toMatchObject({ status: 1, stdout: expect.stringContaining('The old version is running again') });
