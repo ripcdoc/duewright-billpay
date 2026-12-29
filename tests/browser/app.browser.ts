@@ -405,6 +405,66 @@ it('puts a reminder off to a chosen day, from a skipped bill or from the reminde
   await page.getByRole('heading', { name: 'Sample water' }).waitFor({ state: 'detached' });
 });
 
+it('shows what is left in checking after a session, and asks if a savings transfer has left it', async () => {
+  await createAccount();
+  await page.evaluate(async (nextDue) => {
+    const send = async (method: string, url: string, body: object) => {
+      const reply = await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-duewright': '1' }, body: JSON.stringify(body) });
+      if (!reply.ok) throw new Error(`${url}: ${await reply.text()}`);
+      return reply.json();
+    };
+    await send('PUT', '/api/settings', { billDay: 1, timeZone: 'America/New_York' });
+    await send('POST', '/api/accounts', { name: 'Sample checking', type: 'checking', lastFour: null, ableFeatures: false });
+    const { accounts } = await send('POST', '/api/accounts', { name: 'Sample vault', type: 'vault', lastFour: null, ableFeatures: false });
+    await send('POST', '/api/funds', { kind: 'emergency', label: 'Rainy day', accountId: accounts.find((a: { type: string }) => a.type === 'vault').id, targetCents: null });
+    await send('POST', '/api/bills', { name: 'Sample power', category: null, website: null, phone: null, notes: null, autopay: false, priority: 'required', everyMonths: 12, everyWeeks: null,
+      nextDue, dueDay: Number(nextDue.slice(8)), expectedCents: 8_000, amountIsEstimate: false, balanceCents: null, paidFrom: 'checking', saveAhead: false, heldIn: null, leadDays: [7], consequence: null });
+    await send('POST', '/api/setup-done', {});
+  }, day(1));
+  await open('/session');
+  await page.reload();
+  await press('Start for real');
+  await answerBalances('1000');
+  await type('Emergency fund', '50');
+  await press('Use this plan and start paying');
+  await heading('Sample power');
+  await press("I've paid it");
+  await press('Save this payment');
+  await heading('Every bill is dealt with');
+  await press('Next');
+  await press("I've moved it");
+  await heading('Savings are dealt with');
+  await press('Next');
+  await page.getByText('In checking, after what you recorded: about $870.00.').waitFor();
+  await fits();
+  await press('Finish the session');
+  await page.waitForURL(/#\/done/);
+
+  const card = page.locator('section', { hasText: 'Sample checking' });
+  await open('/savings');
+  await card.getByText('less $80.00 in payments and $50.00 moved to savings.').waitFor();
+  expect(await card.locator('.figure').innerText()).toBe('$870.00');
+  await fits();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await fits();
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  await open('/transfers');
+  expect(await page.getByLabel('It has left checking').isChecked()).toBe(false);
+  await fits();
+  await open('/savings');
+  await card.getByRole('link', { name: 'Enter the real balance' }).click();
+  expect(await page.getByLabel('What does the account show right now?').inputValue()).toBe('1000.00');
+  await type('What does the account show right now?', '950');
+  await page.getByLabel('Moved to Sample vault, $50.00').check();
+  await fits();
+  await press('Save');
+  await card.getByText('less $80.00 in payments.').waitFor();
+  expect(await card.locator('.figure').innerText()).toBe('$870.00');
+  await open('/transfers');
+  expect(await page.getByLabel('It has left checking').isChecked()).toBe(true);
+});
+
 it('removes a savings goal that was never used, after saying what the plans put into it', async () => {
   await createAccount();
   await page.evaluate(async () => {

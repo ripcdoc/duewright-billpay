@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { formatMoney } from '../../money/index.ts';
 import type { Transfer } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { downloadCsv } from '../csv.ts';
-import { EmptyState, Problem, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
+import { Check, EmptyState, Problem, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
 import { NotReal } from './Records.tsx';
 import { Line } from './Report.tsx';
 
@@ -13,7 +13,7 @@ const to = (t: Transfer) => (t.paid ? 'Paid out' : t.to ?? 'Checking');
 /** Money that moved between accounts, to compare with what the bank shows. */
 export function Transfers() {
   const { state } = useApp();
-  const { run, error } = useSave();
+  const { run, busy, error, save } = useSave();
   const [rows, setRows] = useState<Transfer[] | null>(null);
   const [account, setAccount] = useState('');
   // Loads once, when the screen opens.
@@ -37,7 +37,13 @@ export function Transfers() {
             <section key={m}>
               <h2>{showMonth(m)}</h2>
               <div className="rows">{shown.filter((t) => t.movedOn.startsWith(m)).map((t) => (
-                <Line key={t.id} title={where(t)} amount={amount(t)} detail={`${t.reason} · ${showDate(t.movedOn)}, ${t.movedBy}`} />
+                <Fragment key={t.id}>
+                  <Line title={where(t)} amount={amount(t)} detail={`${t.reason} · ${showDate(t.movedOn)}, ${t.movedBy}`} />
+                  {t.cleared !== null && <Check label="It has left checking" checked={t.cleared === 1} onValue={(cleared) => {
+                    if (busy) return;
+                    void save('POST', '/api/payments/cleared', { ids: [t.id], cleared }, () => setRows((r) => r!.map((x) => (x.id === t.id ? { ...x, cleared: Number(cleared) } : x))));
+                  }} />}
+                </Fragment>
               ))}</div>
             </section>
           ))}

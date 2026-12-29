@@ -64,7 +64,7 @@ describe('a bill session', () => {
     expect(state.accounts[0]!.balanceCents).toBe(60_000 + transfer.totalCents);
     expect(state.funds.reduce((n, f) => n + f.balanceCents, 0)).toBe(state.accounts[0]!.balanceCents);
     state = await s.ok('POST', '/api/session/finish', { skipRest: false });
-    expect(state).toMatchObject({ session: null, completedMonths: [month], nextSession: addMonths(month, 1), unclearedCents: 14_000 });
+    expect(state).toMatchObject({ session: null, completedMonths: [month], nextSession: addMonths(month, 1), unclearedCents: 14_000 + transfer.totalCents });
     expect((await s.send('POST', '/api/session', { month, payerId: me })).statusCode).toBe(409);
   });
   it('allows one session at a time and records a payment sent twice only once', async () => {

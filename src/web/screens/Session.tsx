@@ -7,14 +7,14 @@ import type { SessionState } from '../../server/session.ts';
 import type { AppState, CardRecord } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { comeBackTo, go, setPracticing } from '../nav.ts';
-import { asText, Check, Field, Form, MoneyField, Notice, period, Problem, Row, Screen, Select, showDate, showSession, useApp, useSave } from '../ui.tsx';
+import { asText, Check, Field, Form, goneFrom, MoneyField, Notice, period, Problem, Row, Screen, Select, showDate, showSession, useApp, useSave } from '../ui.tsx';
 import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
 import { changesFrom, LivingNote, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
 import { refilled, RefillNote } from './Refill.tsx';
 import { PlannedAmounts } from './Regular.tsx';
 import { FollowUps } from './Reminders.tsx';
-import { BalanceEditor } from './Savings.tsx';
+import { BalanceEditor, LeftChecking } from './Savings.tsx';
 
 const REPORT_EVERY_MS = 45_000;
 /** Tells the server this screen is open, and learns whether the other person has it open too. */
@@ -163,18 +163,12 @@ function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { sessio
 }
 
 function ClearedQuestion({ busy, error, onDone }: Ask & { onDone: (ids: string[]) => void }) {
-  const { state } = useApp();
   const [ticked, setTicked] = useState<string[]>([]);
-  const all = ticked.length === state.uncleared.length;
   return (
     <>
       <h1>Which of these have left your account?</h1>
       <p>Look at the bank's list. Anything you leave unticked is kept back, so it isn't spent twice.</p>
-      <button onClick={() => setTicked(all ? [] : state.uncleared.map((u) => u.id))}>{all ? 'Untick all' : 'All of them have'}</button>
-      {state.uncleared.map((u) => (
-        <Check key={u.id} label={`${u.label}, ${formatMoney(u.cents)}`} hint={`Paid ${showDate(u.paidOn)}`} checked={ticked.includes(u.id)}
-          onValue={(on) => setTicked((t) => (on ? [...t, u.id] : t.filter((x) => x !== u.id)))} />
-      ))}
+      <LeftChecking ticked={ticked} onTicked={setTicked} />
       <Problem text={error} />
       <button className="primary" disabled={busy} onClick={() => onDone(ticked)}>Next</button>
     </>
@@ -462,6 +456,7 @@ function FinishStep({ session }: { session: SessionState }) {
   const { busy, error, save } = useSave();
   const [sure, setSure] = useState(false);
   const items = session.items!;
+  const checking = state.notInBalance && state.accounts.find((a) => a.type === 'checking');
   const later = items.filter((i) => isWeeklyItem(state, i) && (i.status === 'part' || i.status === 'skipped'));
   const by = (status: string) => items.filter((i) => i.status === status && !later.includes(i));
   const open = [...by('pending').map((i) => i.label), ...session.transfers.filter((t) => t.status === 'pending').map((t) => `Move ${formatMoney(t.totalCents)} to ${t.accountName}`)];
@@ -479,6 +474,7 @@ function FinishStep({ session }: { session: SessionState }) {
       {by('skipped').length > 0 && <><h2>Skipped, still owed</h2><ul>{by('skipped').map((i) => <li key={i.key}>{i.label}: {i.reason}</li>)}</ul></>}
       {later.length > 0 && <><h2>Still to pay on later dates</h2><ul>{later.map((i) => <li key={i.key}>{i.label}: {formatMoney(i.paidCents)} of {formatMoney(i.plannedCents)} paid. Keep {formatMoney(keptFor(i, i))} in checking for it</li>)}</ul></>}
       <h2>What is left</h2>
+      {checking && <p>In checking, after what you recorded: about <strong>{formatMoney(checking.balanceCents - goneFrom(state, checking))}</strong>. The amounts below are part of it.</p>}
       <p>Living money: <strong>{formatMoney(session.livingCents + Math.min(0, session.leftCents))}</strong></p>
       {session.heldCents > 0 && <p>Kept in checking for later paydays: <strong>{formatMoney(session.heldCents)}</strong></p>}
       {session.noPlaceCents > 0 && <p>Set aside, but still in checking: <strong>{formatMoney(session.noPlaceCents)}</strong>. <a href="#/funds/new">Add a savings item</a>, so next time it has a place to go.</p>}

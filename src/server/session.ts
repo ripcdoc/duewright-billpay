@@ -9,7 +9,7 @@ import { reversePayment } from './corrections.ts';
 import type { Changed } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
-import { audit, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, recordTransfer, refreshCardDue, scheduleOf, snooze, todayFor } from './store.ts';
+import { audit, checkingEntered, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, readUncleared, recordTransfer, refreshCardDue, scheduleOf, setCleared, snooze, todayFor } from './store.ts';
 import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
@@ -177,10 +177,11 @@ export function saveStep(db: Db, input: ProgressInput): void {
     // The emergency fund was already lowered, so its money must be counted once: here, or in the balance.
     row.progress.emergencyCents ??= row.progress.addedCents;
     if (input.includesEmergency !== undefined) row.progress.addedCents = input.includesEmergency ? 0 : row.progress.emergencyCents;
+    checkingEntered(db);
     const checking = readAccounts(db).filter((a) => a.type === 'checking');
     if (checking.length === 1) db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(input.checkingCents, todayFor(db), checking[0]!.id);
   }
-  if (input.clearedIds) setCleared(db, input.clearedIds, true);
+  if (input.clearedIds) setCleared(db, input.clearedIds, true, true);
   if (input.card) {
     const { id, balanceCents, minimumCents, statementCents = null } = input.card;
     const old = readCards(db).find((c) => c.id === id);
@@ -192,12 +193,6 @@ export function saveStep(db: Db, input: ProgressInput): void {
   }
   row.progress.step = input.step;
   saveProgress(db, row);
-}
-
-export function setCleared(db: Db, ids: string[], cleared: boolean): void {
-  for (const id of ids) {
-    if (db.prepare('UPDATE payments SET cleared = ? WHERE id = ?').run(Number(cleared), id).changes !== 1) throw new UserError('That payment was not found', 404);
-  }
 }
 
 /** Takes emergency money to help cover this month. The person moves it to checking themselves. */
@@ -231,8 +226,7 @@ export function agreePlan(db: Db, me: Person, input: AgreeInput): void {
   const cards = readCards(db).filter((c) => c.endDate === null);
   const funds = readFunds(db);
   const cardOrder = readCardOrder(db);
-  const { n: unclearedCents } = db.prepare(`SELECT coalesce(sum(amount_cents - from_fund_cents), 0) AS n FROM payments
-    WHERE cleared = 0 AND source <> 'other'`).get() as { n: number };
+  const unclearedCents = sum(readUncleared(db).map((u) => u.cents));
   const result = orUserError(() => allocate({
     session: month, schedule, paycheckCents: paycheckOf(db), checkingCents: progress.checkingCents! + progress.addedCents, unclearedCents, bills, cards, funds, plan: settings, cardOrder,
     confirmedSaveAhead: input.saveAhead,

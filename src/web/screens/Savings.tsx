@@ -4,7 +4,7 @@ import type { Fund, FundKind } from '../../money/index.ts';
 import type { Account, AccountType, SavingsMove } from '../../server/store.ts';
 import { backTo, go } from '../nav.ts';
 import { RefillRow } from './Refill.tsx';
-import { asText, Check, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Row, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { asText, Check, EmptyState, Field, Form, Goal, goneFrom, MoneyField, Notice, Problem, Row, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 const TYPES: Record<AccountType, string> = { savings: 'Big-bill savings', vault: 'Vault or other savings', checking: 'Checking' };
 
@@ -15,11 +15,20 @@ function AccountCard({ account: a }: { account: Account }) {
   const { busy, error, save } = useSave();
   const funds = state.funds.filter((f) => f.accountId === a.id);
   const r = reconcile(state.funds, a.id, a.balanceCents);
+  const since = state.notInBalance;
+  const gone = goneFrom(state, a);
   return (
     <section className="card">
       <h2>{a.name}{a.lastFour && ` ··${a.lastFour}`}</h2>
-      <p className="figure">{formatMoney(a.balanceCents)}</p>
-      <p className="hint">{TYPES[a.type]} · {a.balanceOn ? `entered ${showDate(a.balanceOn)}` : 'balance not entered yet'}</p>
+      <p className="figure">{formatMoney(a.balanceCents - gone)}</p>
+      {gone > 0
+        ? <>
+          <p className="hint">{TYPES[a.type]} · about what should be left</p>
+          <p>You entered {formatMoney(a.balanceCents)} on {showDate(a.balanceOn!)}, less {[
+            since!.paidCents > 0 && `${formatMoney(since!.paidCents)} in payments`, since!.movedCents > 0 && `${formatMoney(since!.movedCents)} moved to savings`].filter(Boolean).join(' and ')}.{a.balanceCents < gone && ' That is more than you entered, so check your bank and enter the real balance.'}</p>
+          <p className="hint">Deposits and everyday spending are not in this, so your bank will show something else.</p>
+        </>
+        : <p className="hint">{TYPES[a.type]} · {a.balanceOn ? `entered ${showDate(a.balanceOn)}` : 'balance not entered yet'}</p>}
       {funds.length > 0 && !r.matches && (
         <Notice><strong>{formatMoney(Math.abs(r.differenceCents))} {r.differenceCents > 0 ? 'has no label yet.' : 'more is labelled than the account holds.'}</strong> <a href={`#/accounts/${a.id}/balance`}>Fix it</a></Notice>
       )}
@@ -246,6 +255,21 @@ export function BalanceForm({ id }: { id: string }) {
   return <Screen title={`Balance of ${account.name}`} back="/savings"><BalanceEditor account={account} action="Save" onSaved={() => go('/savings')} /></Screen>;
 }
 
+/** Payments and savings transfers to tick off once the bank shows them. */
+export function LeftChecking({ ticked, onTicked }: { ticked: string[]; onTicked: (ids: string[]) => void }) {
+  const { uncleared } = useApp().state;
+  const all = ticked.length === uncleared.length;
+  return (
+    <>
+      <button type="button" onClick={() => onTicked(all ? [] : uncleared.map((u) => u.id))}>{all ? 'Untick all' : 'All of them have'}</button>
+      {uncleared.map((u) => (
+        <Check key={u.id} label={`${u.label}, ${formatMoney(u.cents)}`} hint={`${u.kind === 'transfer' ? 'Moved' : 'Paid'} ${showDate(u.paidOn)}`} checked={ticked.includes(u.id)}
+          onValue={(on) => onTicked(on ? [...ticked, u.id] : ticked.filter((x) => x !== u.id))} />
+      ))}
+    </>
+  );
+}
+
 /** Enter the real balance, and say what every part of it is for. */
 export function BalanceEditor({ account, action, onSaved }: { account: Account; action: string; onSaved: () => void }) {
   const { state } = useApp();
@@ -253,6 +277,8 @@ export function BalanceEditor({ account, action, onSaved }: { account: Account; 
   const { busy, error, setError, save } = useSave();
   const funds = state.funds.filter((f) => f.accountId === id && (f.balanceCents > 0 || !state.bills.some((b) => b.id === f.billId && b.endDate)));
   const [real, setReal] = useState(asText(account.balanceOn ? account.balanceCents : null));
+  const [ticked, setTicked] = useState<string[]>([]);
+  const asksCleared = account.type === 'checking' && state.uncleared.length > 0;
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(funds.map((f) => [f.id, asText(f.balanceCents)])));
   const realCents = parseMoney(real);
   const after = funds.map((f) => ({ ...f, typed: texts[f.id]!.trim() === '' ? 0 : parseMoney(texts[f.id]!) }));
@@ -265,9 +291,17 @@ export function BalanceEditor({ account, action, onSaved }: { account: Account; 
         if (funds.length && left !== 0) return setError('The parts must add up to the real balance first.');
         void save('PUT', `/api/accounts/${id}/balance`, {
           realCents, changes: Object.fromEntries(after.filter((f) => f.typed !== f.balanceCents).map((f) => [f.id, f.typed! - f.balanceCents])),
+          ...(asksCleared && { clearedIds: ticked }),
         }, onSaved);
       }}>
         <MoneyField label="What does the account show right now?" value={real} onValue={setReal} />
+        {asksCleared && (
+          <fieldset>
+            <legend>What has left the account?</legend>
+            <p className="hint">Look at the bank's list. Anything you leave unticked is kept back.</p>
+            <LeftChecking ticked={ticked} onTicked={setTicked} />
+          </fieldset>
+        )}
         {funds.length > 0 && (
           <fieldset>
             <legend>What is it for?</legend>

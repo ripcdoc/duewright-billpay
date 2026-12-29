@@ -386,4 +386,22 @@ ALTER TABLE payments ADD COLUMN from_account_id TEXT REFERENCES accounts(id);
 ALTER TABLE bills ADD COLUMN every_weeks INTEGER CHECK (every_weeks IS NULL OR (every_weeks IN (1, 2) AND every_months IS NULL));
 `,
   },
+  {
+    version: 15,
+    name: 'what has left checking',
+    sql: `
+-- As for payments: 0 until someone says it has left checking. Transfers from before this are asked about once.
+ALTER TABLE transfers ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0 CHECK (cleared IN (0, 1));
+-- 1 when the checking balance that was entered last already has it taken off.
+ALTER TABLE transfers ADD COLUMN in_balance INTEGER NOT NULL DEFAULT 0 CHECK (in_balance IN (0, 1));
+ALTER TABLE payments ADD COLUMN in_balance INTEGER NOT NULL DEFAULT 0 CHECK (in_balance IN (0, 1));
+UPDATE payments SET in_balance = cleared;
+-- A checking balance entered by hand since the last session began may or may not have them. Nothing is claimed about it.
+CREATE TEMP TABLE by_hand AS SELECT 1 FROM audit_log l JOIN accounts a ON a.type = 'checking' AND l.detail LIKE '% as the balance of "' || a.name || '"'
+  WHERE l.action = 'balance' AND l.at > (SELECT coalesce(max(started_at), '') FROM sessions);
+UPDATE payments SET in_balance = 1 WHERE EXISTS (SELECT 1 FROM by_hand);
+UPDATE transfers SET in_balance = 1 WHERE EXISTS (SELECT 1 FROM by_hand);
+DROP TABLE by_hand;
+`,
+  },
 ];

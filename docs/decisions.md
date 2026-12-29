@@ -251,3 +251,14 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 
 1. Only emergency, unexpected or holiday money that never held anything can be removed. One with a history stays, because old records point to it.
 2. Removing it sets its amount to $0.00 in every plan, after the screen names those plans. Otherwise that money would be kept back in checking each month with no place to go. It is not added to another goal by itself.
+
+## What is left in checking
+
+The owner asked for savings transfers to be kept back like payments, and for checking to show what is left after a session.
+
+Assumed, please confirm:
+
+1. The balance someone typed in is never changed. What is left is worked out from it, only to show it. Plans still start from the balance typed in at the session.
+2. What is left is the balance, less every payment and transfer from checking that was not ticked as having left when the balance was entered. Ticking one later does not change what is left, because the balance is older than the tick.
+3. With two or more checking accounts it is not shown, because a payment does not say which one it came from.
+4. In the upgrade, an earlier transfer from checking starts as "not left yet", so the next session asks about it once. If checking was entered by hand after the last session began, nothing recorded before the upgrade is taken off it.

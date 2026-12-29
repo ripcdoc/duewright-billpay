@@ -24,11 +24,11 @@ import { practiceRooms } from './practice.ts';
 import { readMonths, readReport } from './report.ts';
 import { addSampleData, removeSampleData } from './sample.ts';
 import {
-  addFromEmergency, agreePlan, cancelSession, finishSession, oneOff, pay, saveStep, setCleared, skip, startSession, transfer, undo,
+  addFromEmergency, agreePlan, cancelSession, finishSession, oneOff, pay, saveStep, skip, startSession, transfer, undo,
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, setSetting, snooze, todayFor, writeBill,
+  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, checkingEntered, setCleared, setSetting, snooze, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -369,6 +369,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
         for (const f of held) checkFund(f.kind, target.id);
         // Every label keeps its amount. Only where it is held changes.
         if (held.length) db.prepare('UPDATE funds SET account_id = ? WHERE account_id = ?').run(target.id, old.id);
+        if (target.type === 'checking') checkingEntered(db);
         db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(newBalanceCents, todayFor(db), target.id);
         if (old.balanceCents > 0) recordTransfer(db, p, { from: old.id, to: target.id, cents: old.balanceCents, reason: `Closed ${old.name}` });
         audit(db, p, 'balance', `Entered ${formatMoney(newBalanceCents)} as the balance of "${target.name}", which was ${formatMoney(target.balanceCents)}`);
@@ -831,15 +832,19 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   }));
   app.get('/api/transfers', () => readTransfers(db));
   app.put<{ Body: { monthlyCents: number } }>('/api/emergency-refill', body({ monthlyCents: money }), (req) => change(req, (p) => chooseRefill(db, p, req.body.monthlyCents)));
-  app.put<{ Params: { id: string }; Body: { realCents: number; changes: Record<string, number> } }>('/api/accounts/:id/balance',
-    body({ realCents: { type: 'integer' }, changes: { type: 'object', additionalProperties: { type: 'integer' } } }), (req) => change(req, (p) => {
+  app.put<{ Params: { id: string }; Body: { realCents: number; changes: Record<string, number>; clearedIds?: string[] } }>('/api/accounts/:id/balance',
+    body({ realCents: { type: 'integer' }, changes: { type: 'object', additionalProperties: { type: 'integer' } }, clearedIds: { type: 'array', items: words(), maxItems: 1000 } }, ['clearedIds']), (req) => change(req, (p) => {
       const account = need(readAccounts(db), req.params.id, 'account');
-      const { realCents, changes } = req.body;
+      const { realCents, changes, clearedIds = [] } = req.body;
       const funds = readFunds(db);
       if (funds.some((f) => f.accountId === account.id)) {
         const after = orUserError(() => assignDifference(funds, account.id, realCents, changes));
         saveFundBalances(db, funds, after, 'Matched to the real balance', p);
         if (!reconcile(after, account.id, realCents).matches) throw new Error('Portions do not add up');
+      }
+      if (account.type === 'checking') {
+        checkingEntered(db);
+        setCleared(db, clearedIds, true, true);
       }
       db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(realCents, todayFor(db), account.id);
       audit(db, p, 'balance', `Entered ${formatMoney(realCents)} as the balance of "${account.name}"`);

@@ -203,6 +203,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 ::placeholder { color: var(--soft); opacity: 1; }
 fieldset { min-width: 0; padding: var(--s2) var(--s4) var(--s4); border: 1px solid var(--line); border-radius: var(--round-l); background: var(--surface); }
 .check { display: flex; gap: var(--s3); align-items: flex-start; min-height: var(--target); padding: var(--s3) 0; cursor: pointer; }
+.rows > .check { padding-inline: var(--s4); }
 fieldset > .check + .check { margin-top: 0; }
 .check input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--fill); }
 .check > span { min-width: 0; }

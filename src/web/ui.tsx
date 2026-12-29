@@ -85,6 +85,9 @@ export function Field({ label, hint, onValue, ...input }: FieldProps) {
     </div>
   );
 }
+/** What was recorded since the checking balance was entered. Only shown: the balance someone typed is kept, and sessions work from that. */
+export const goneFrom = (state: AppState, a: AppState['accounts'][number]) => (a.type === 'checking' && state.notInBalance ? state.notInBalance.paidCents + state.notInBalance.movedCents : 0);
+
 export const MoneyField = (props: FieldProps) => <Field inputMode="decimal" autoComplete="off" placeholder="0.00" {...props} />;
 
 export function TextArea({ label, hint, value, onValue }: { label: string; hint?: string; value: string; onValue: (v: string) => void }) {
