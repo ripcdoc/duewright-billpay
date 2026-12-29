@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { amountDue, formatMoney, isUnusual, sum } from '../../money/index.ts';
+import { amountDue, formatMoney, isRepeating, isUnusual, sum, timesPerYear } from '../../money/index.ts';
 import type { BillRecord, Price } from '../../server/store.ts';
 import { Check, EmptyState, Form, Notice, Problem, Row, Screen, showDate, useApp, useSave } from '../ui.tsx';
 import { often } from './Bills.tsx';
@@ -46,12 +46,12 @@ export function PlannedAmounts({ billIds }: { billIds: string[] }) {
   );
 }
 
-const yearly = (b: BillRecord) => Math.round((amountDue(b) * 12) / b.everyMonths!);
+const yearly = (b: BillRecord) => Math.round(amountDue(b) * timesPerYear(b));
 
 /** What the bills marked as subscriptions cost in a year. */
 export function Subscriptions() {
   const { state } = useApp();
-  const regular = state.bills.filter((b) => b.endDate === null && b.everyMonths !== null);
+  const regular = state.bills.filter((b) => b.endDate === null && isRepeating(b));
   const list = regular.filter((b) => b.subscription && b.notPaying?.mode !== 'none' && b.notPaying?.mode !== 'paused').sort((a, b) => yearly(b) - yearly(a));
   return (
     <Screen title="Subscriptions">

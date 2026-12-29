@@ -149,6 +149,7 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
               <div key={i} className="row">
                 <span className="row-main">
                   <span className="row-top"><span>{l.label}{l.kind === 'cardMinimum' && ' (minimum)'}</span><span className="amount">{formatMoney(l.assignedCents)}</span></span>
+                  {l.dates !== undefined && <small>{l.dates === 1 ? '1 due date' : `${l.dates} due dates`}</small>}
                   {l.fromSavingsCents > 0 && <small>{formatMoney(l.fromSavingsCents)} comes from its savings</small>}
                   {l.kind === 'hold' && <small>Stays in checking. Bills on the paydays ahead need more than those paychecks usually bring.</small>}
                   {l.outsideCents > 0 && <small>{formatMoney(l.outsideCents)} is paid from somewhere else</small>}

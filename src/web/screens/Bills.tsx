@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { activeDue, dayOf, daysInMonth, formatMoney, owedFor, parseMoney } from '../../money/index.ts';
+import { activeDue, dayOf, daysInMonth, DEFAULT_LEAD_DAYS, formatMoney, isMonthly, isRepeating, isWeekly, owedFor, parseMoney } from '../../money/index.ts';
 import type { NotPaying } from '../../money/index.ts';
 import type { AppState, BillInput, BillRecord, Consequence, SavingsMove } from '../../server/store.ts';
 import { downloadCsv } from '../csv.ts';
@@ -12,10 +12,10 @@ import { NotesRow } from './Notes.tsx';
 import { MOVE_FIRST, MoveQuestion } from './Savings.tsx';
 
 const FREQUENCIES: Array<[string, string]> = [
-  ['1', 'Every month'], ['2', 'Every 2 months'], ['3', 'Every 3 months'], ['6', 'Every 6 months'], ['12', 'Once a year'],
+  ['w1', 'Every week'], ['w2', 'Every two weeks'], ['1', 'Every month'], ['2', 'Every 2 months'], ['3', 'Every 3 months'], ['6', 'Every 6 months'], ['12', 'Once a year'],
   ['custom', 'Every so many months'], ['once', 'One time only'], ['debt', 'A debt with no due date'],
 ];
-export const often = (b: BillRecord) => b.everyMonths === null
+export const often = (b: BillRecord) => b.everyWeeks !== null ? FREQUENCIES.find(([v]) => v === `w${b.everyWeeks}`)![1] : b.everyMonths === null
   ? (b.nextDue ? 'One time' : 'No due date')
   : FREQUENCIES.find(([v]) => v === String(b.everyMonths))?.[1] ?? `Every ${b.everyMonths} months`;
 
@@ -30,7 +30,7 @@ export function Bills() {
   const current = state.bills.filter((b) => b.endDate === null);
   const quiet = current.filter((b) => b.notPaying && b.notPaying.mode !== 'part');
   const paying = current.filter((b) => !quiet.includes(b));
-  const finished = paying.filter((b) => b.everyMonths === null && b.nextDue === null && b.balanceCents === null);
+  const finished = paying.filter((b) => !isRepeating(b) && b.nextDue === null && b.balanceCents === null);
   const active = paying.filter((b) => !finished.includes(b));
   const quietCards = state.cards.filter((c) => c.endDate === null && c.notPaying && c.notPaying.mode !== 'part');
   const cards = state.cards.filter((c) => c.endDate === null && !quietCards.includes(c));
@@ -105,8 +105,8 @@ export function BillForm({ id }: { id: string | null }) {
   const [f, setF] = useState(() => ({
     name: old?.name ?? draft?.name ?? '', category: old?.category ?? '', website: old?.website ?? '', phone: old?.phone ?? '', notes: old?.notes ?? '',
     autopay: old?.autopay ?? false, subscription: old?.subscription ?? false, priority: old?.priority ?? 'required',
-    often: !old ? '1' : old.everyMonths === null ? (old.balanceCents !== null && !old.nextDue ? 'debt' : 'once') : known ? String(old.everyMonths) : 'custom',
-    every: String(old?.everyMonths ?? 4), nextDue: old?.nextDue ?? '', dueDay: old?.dueDay ?? 0,
+    often: !old ? '1' : old.everyWeeks !== null ? `w${old.everyWeeks}` : old.everyMonths === null ? (old.balanceCents !== null && !old.nextDue ? 'debt' : 'once') : known ? String(old.everyMonths) : 'custom',
+    every: String(old?.everyMonths ?? 4), nextDue: old?.nextDue ?? '', dueDay: old && !isWeekly(old) ? old.dueDay : 0,
     expected: asText(old?.expectedCents ?? draft?.cents ?? null), estimate: old?.amountIsEstimate ?? true, balance: asText(old?.balanceCents ?? null),
     paidFrom: old?.paidFrom ?? 'checking', saveAhead: old?.saveAhead ?? false,
     heldIn: state.accounts.find((a) => a.id === state.funds.find((x) => x.billId === id)?.accountId)?.id ?? defaultHeldIn(state),
@@ -118,12 +118,14 @@ export function BillForm({ id }: { id: string | null }) {
   if (id !== null && !old) return <Screen title="Bill not found" back="/bills"><p>It may have been removed.</p></Screen>;
 
   const isDebt = f.often === 'debt';
-  const canSave = !['1', 'debt'].includes(f.often);
+  const everyWeeks = f.often === 'w1' ? 1 : f.often === 'w2' ? 2 : null;
+  const canSave = everyWeeks === null && !['1', 'debt'].includes(f.often);
   const repeats = !['once', 'debt'].includes(f.often);
-  const leadText = f.leadDays ?? state.settings.leadDays[f.often === '1' ? 'monthly' : 'other'].join(', ');
+  const leadText = f.leadDays ?? (everyWeeks ? DEFAULT_LEAD_DAYS.weekly : state.settings.leadDays[f.often === '1' ? 'monthly' : 'other']).join(', ');
   const lastDay = f.nextDue ? daysInMonth(Number(f.nextDue.slice(0, 4)), Number(f.nextDue.slice(5, 7))) : 31;
-  const isMonthEnd = f.nextDue !== '' && dayOf(f.nextDue) === lastDay && lastDay < 31 && !['once', 'debt'].includes(f.often);
+  const isMonthEnd = f.nextDue !== '' && dayOf(f.nextDue) === lastDay && lastDay < 31 && repeats && everyWeeks === null;
   const dueDay = isMonthEnd && f.dueDay >= lastDay ? f.dueDay : f.nextDue ? dayOf(f.nextDue) : 1;
+  const weekly = everyWeeks && Math.round(((parseMoney(f.expected) ?? 0) * 52) / everyWeeks / 12);
   const holders = state.accounts.filter((a) => a.type !== 'checking');
   const asksMove = canSave && f.saveAhead && held !== undefined && held.balanceCents > 0 && f.heldIn !== held.accountId;
 
@@ -135,7 +137,7 @@ export function BillForm({ id }: { id: string | null }) {
     if (isDebt && (balanceCents === null || balanceCents < 0)) return setError('Enter the balance of this debt, like 450.00.');
     if (balanceCents === null && f.balance.trim()) return setError('The total owed is not a clear amount. Type it like 450.00.');
     if (!isDebt && !f.nextDue) return setError('Enter the next due date.');
-    const everyMonths = f.often === 'once' || isDebt ? null : Number(f.often === 'custom' ? f.every : f.often);
+    const everyMonths = f.often === 'once' || isDebt || everyWeeks ? null : Number(f.often === 'custom' ? f.every : f.often);
     if (everyMonths !== null && !(Number.isInteger(everyMonths) && everyMonths >= 1)) return setError('Enter how many months apart this bill comes.');
     const leadDays = leadText.split(/[\s,]+/).filter(Boolean).map(Number);
     if (leadDays.some((d) => !Number.isInteger(d) || d < 0)) return setError('Enter reminder days as numbers, like 60, 30, 7.');
@@ -144,7 +146,7 @@ export function BillForm({ id }: { id: string | null }) {
     if (asksMove && !move) return setError(MOVE_FIRST);
     const input: BillInput & { savingsMove?: SavingsMove } = {
       name: f.name, category: f.category.trim() || null, website: site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : null,
-      phone: f.phone.trim() || null, notes: f.notes.trim() || null, autopay: f.autopay, priority: f.priority, everyMonths,
+      phone: f.phone.trim() || null, notes: f.notes.trim() || null, autopay: f.autopay, priority: f.priority, everyMonths, everyWeeks,
       nextDue: isDebt ? null : f.nextDue, dueDay, expectedCents, amountIsEstimate: f.estimate, balanceCents,
       paidFrom: f.paidFrom, saveAhead, heldIn: saveAhead ? f.heldIn || null : null, leadDays: [...new Set(leadDays)],
       consequence: (f.consequence || null) as Consequence | null, subscription: repeats && f.subscription,
@@ -168,7 +170,15 @@ export function BillForm({ id }: { id: string | null }) {
       {old && <NotesRow kind="bill" id={old.id} />}
       <Form onSubmit={submit} busy={busy} error={error} action={old ? 'Save changes' : 'Save this bill'}>
         <Field label="Who is it from?" value={f.name} onValue={set('name')} />
-        <Select label="How often does it come?" value={f.often} onValue={set('often')} options={FREQUENCIES} />
+        <Select label="How often does it come?" value={f.often} options={FREQUENCIES}
+          // Reminders meant for a rare bill would never stop for a weekly one, and the other way round.
+          onValue={(v) => setF((x) => ({ ...x, often: v, leadDays: v.startsWith('w') === x.often.startsWith('w') ? x.leadDays : null }))} />
+        {everyWeeks && (
+          <Notice>
+            <p><strong>Groceries, gas or everyday spending?</strong> That is usually part of <a href="#/plans">Living money</a> already. Keep it in one place only, or it is counted twice. If you add it here, lower your living money{weekly ? ` by about ${formatMoney(weekly)} a month` : ''}.</p>
+            <p>Each session keeps money for every date before the next one{isMonthly(state.settings.schedule) && `, so some months need ${everyWeeks === 1 ? 'five payments instead of four' : 'three payments instead of two'}`}.</p>
+          </Notice>
+        )}
         {f.often === 'custom' && <Field label="How many months apart?" inputMode="numeric" value={f.every} onValue={set('every')} />}
         {isDebt
           ? <MoneyField label="Balance owed" value={f.balance} onValue={set('balance')} />

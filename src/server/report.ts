@@ -8,6 +8,8 @@ type ReportItem = {
   /** The whole amount expected. For a card, its minimum. */
   plannedCents: Cents;
   reason: string | null;
+  /** A bill that comes every week or two, so what is not paid yet is mostly for later dates. */
+  weekly?: boolean;
 };
 /** Written once, when a session is finished, so balances and names that change later do not change the report. */
 export type FinishedMonth = {

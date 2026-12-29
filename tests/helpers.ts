@@ -4,7 +4,7 @@ import type { AllocationInput, Bill, Card, Fund, Household, PlanSettings } from 
 export const BILL_DAY = 3;
 
 export const bill = (over: Partial<Bill> = {}): Bill => ({
-  id: 'b', name: 'Sample bill', priority: 'required', everyMonths: 1, nextDue: '2030-01-15', dueDay: 15,
+  id: 'b', name: 'Sample bill', priority: 'required', everyMonths: 1, everyWeeks: null, nextDue: '2030-01-15', dueDay: 15,
   expectedCents: 5_000, partPaidCents: 0, paidFrom: 'checking', saveAhead: false, startDate: '2029-01-01', endDate: null,
   leadDays: [60, 30, 7], notPaying: null, ...over,
 });

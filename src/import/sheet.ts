@@ -3,7 +3,7 @@ import type { ISODate, Priority } from '../money/index.ts';
 
 /** Reads bills from a spreadsheet saved as CSV. Pure: it only describes what is in the file. */
 export type SheetBill = {
-  name: string; expectedCents: number; nextDue: ISODate; everyMonths: number | null; priority: Priority; saveAhead: boolean; autopay: boolean;
+  name: string; expectedCents: number; nextDue: ISODate; everyMonths: number | null; everyWeeks: 1 | 2 | null; priority: Priority; saveAhead: boolean; autopay: boolean;
   website: string | null; phone: string | null; notes: string | null;
 };
 export type SheetRow = { line: number; name: string; bill: SheetBill; problems: [] } | { line: number; name: string; bill: null; problems: string[] };
@@ -43,7 +43,7 @@ export const COLUMNS = {
   name: { titles: ['Name', 'Bill', 'Bill name', 'Who is it from'], needed: true, holds: 'Who the bill is from' },
   amount: { titles: ['Amount', 'Expected amount', 'Usual amount', 'Cost'], needed: true, holds: 'Like 45.00' },
   due: { titles: ['Next due date', 'Due date', 'Next due', 'Due'], needed: true, holds: 'Like 2027-02-18 or 2/18/2027' },
-  often: { titles: ['How often', 'Frequency'], needed: false, holds: 'monthly, quarterly, every 6 months, yearly or once. Empty means monthly' },
+  often: { titles: ['How often', 'Frequency'], needed: false, holds: 'every week, every two weeks, monthly, quarterly, every 6 months, yearly or once. Empty means monthly' },
   importance: { titles: ['Importance', 'Priority'], needed: false, holds: 'first, required or flexible. Empty means required' },
   saveAhead: { titles: ['Save ahead'], needed: false, holds: 'yes or no' },
   autopay: { titles: ['Autopay'], needed: false, holds: 'yes or no' },
@@ -88,8 +88,13 @@ const OFTEN: Record<string, number | null> = {
   '': 1, monthly: 1, 'every month': 1, quarterly: 3, 'twice a year': 6, semiannual: 6, 'semi-annual': 6, 'semi-annually': 6, yearly: 12, annual: 12, annually: 12,
   'once a year': 12, 'every year': 12, once: null, 'one time': null, 'one time only': null,
 };
+const WEEKS: Record<string, 1 | 2> = {
+  weekly: 1, 'every week': 1, 'once a week': 1, 'every two weeks': 2, 'every 2 weeks': 2, 'every other week': 2, biweekly: 2, 'bi-weekly': 2,
+};
+const readWeeks = (text: string): 1 | 2 | null => (Object.hasOwn(WEEKS, text.toLowerCase()) ? WEEKS[text.toLowerCase()]! : null);
 function readOften(text: string): number | null | undefined {
   const key = text.toLowerCase();
+  if (readWeeks(key) !== null) return null;
   if (Object.hasOwn(OFTEN, key)) return OFTEN[key];
   const n = Number(/^(?:every )?(\d{1,3})(?: months?)?$/.exec(key)?.[1]);
   return n >= 1 && n <= 120 ? n : undefined;
@@ -123,6 +128,7 @@ export function readSheet(text: string): SheetRow[] {
     const cents = parseMoney(get('amount').replaceAll(' ', ''));
     const nextDue = readDate(get('due'));
     const everyMonths = readOften(get('often'));
+    const everyWeeks = readWeeks(get('often'));
     const priority = IMPORTANCE[get('importance').toLowerCase()];
     const [saveAhead, autopay] = [YES_NO[get('saveAhead').toLowerCase()], YES_NO[get('autopay').toLowerCase()]];
     const site = get('website');
@@ -130,9 +136,10 @@ export function readSheet(text: string): SheetRow[] {
     const bill: SheetBill = {
       name, expectedCents: check(cents, cents !== null && cents >= 0 && cents <= 100_000_000_00, `The amount "${get('amount')}" is not clear. Write it like 45.00.`),
       nextDue: check(nextDue, nextDue !== null, `The date "${get('due')}" is not clear. Write it like 2027-02-18 or 2/18/2027.`),
-      everyMonths: check(everyMonths, everyMonths !== undefined, `"${get('often')}" is not a known "How often". Write monthly, quarterly, every 6 months, yearly or once.`),
+      everyMonths: check(everyMonths, everyMonths !== undefined, `"${get('often')}" is not a known "How often". Write every week, every two weeks, monthly, quarterly, every 6 months, yearly or once.`),
+      everyWeeks,
       priority: check(priority, priority !== undefined, `"${get('importance')}" is not a known "Importance". Write first, required or flexible.`),
-      saveAhead: check(saveAhead, saveAhead !== undefined, '"Save ahead" must be yes or no.') && everyMonths !== 1,
+      saveAhead: check(saveAhead, saveAhead !== undefined, '"Save ahead" must be yes or no.') && everyMonths !== 1 && everyWeeks === null,
       autopay: check(autopay, autopay !== undefined, '"Autopay" must be yes or no.'),
       website: check(website, website === null || (website.length <= 500 && !/\s/.test(website)), 'The website has a space in it or is too long.'),
       phone: check(get('phone') || null, get('phone').length <= 50, 'The phone number is too long.'),

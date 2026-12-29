@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  dayOf, effectivePlan, formatMoney, parseMoney, planForSession, sessionBefore, sessionDay, sourcesFor, stillOwed, sum,
+  dayOf, effectivePlan, formatMoney, keptFor, parseMoney, planForSession, sessionBefore, sessionDay, sourcesFor, stillOwed, sum,
 } from '../../money/index.ts';
 import type { SourceKind } from '../../money/index.ts';
 import type { AppState, BillInput } from '../../server/store.ts';
@@ -13,8 +13,7 @@ const NAMES: Record<SourceKind, string> = { unexpected: 'Money set aside for une
 function protectedMoney(state: AppState) {
   const { session, settings, today } = state;
   if (session?.items) {
-    const items = session.items.map((i) => (i.status === 'pending' || i.status === 'skipped' ? i.reservedCents
-      : i.status === 'part' ? Math.max(0, i.reservedCents - i.fromCheckingCents) : 0));
+    const items = session.items.map((i) => keptFor(i, i));
     return { unpaidCents: sum(items) + sum(session.transfers.filter((t) => t.status === 'pending').map((t) => t.totalCents)) + session.heldCents + session.noPlaceCents, livingCents: session.livingCents };
   }
   // Until the next bill day arrives, its bills wait for that deposit. Only older ones need covering now.

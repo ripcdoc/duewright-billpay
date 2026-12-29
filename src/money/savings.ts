@@ -3,7 +3,7 @@ import type { Cents } from './cents.ts';
 import type { Bill, Fund } from './model.ts';
 import { paydaysPerYear, payingSession, sessionDay, sessionsBetween } from './paydays.ts';
 import type { PaySchedule, SessionKey } from './paydays.ts';
-import { activeDue, owedFor, isPausedOn } from './schedule.ts';
+import { activeDue, isFrequent, owedFor, isPausedOn } from './schedule.ts';
 
 /** (expected - saved) / sessions left, rounded up to the cent and never below zero. */
 export function monthlyAmount(expectedCents: Cents, savedCents: Cents, sessionsLeft: number): Cents {
@@ -30,7 +30,7 @@ export type Contribution = {
 
 /** What this session should set aside for one bill, or null if nothing is needed now. */
 export function contributionFor(bill: Bill, fund: Fund, session: SessionKey, schedule: PaySchedule): Contribution | null {
-  if (!bill.saveAhead || bill.everyMonths === 1) return null;
+  if (!bill.saveAhead || isFrequent(bill)) return null;
   if (isPausedOn(bill.notPaying, sessionDay(session, schedule))) return null;
   const due = activeDue(bill);
   if (due === null) return null;

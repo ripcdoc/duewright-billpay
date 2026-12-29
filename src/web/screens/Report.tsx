@@ -40,7 +40,8 @@ export function MonthReport({ month }: { month: string }) {
     const apart = p.amountCents - item.plannedCents;
     return `estimate ${formatMoney(item.plannedCents)}${isUnusual(item.plannedCents, p.amountCents) ? `, ${formatMoney(Math.abs(apart))} ${apart > 0 ? 'more' : 'less'} than usual` : ''}`;
   };
-  const having = (status: string) => s?.items.filter((i) => i.status === status) ?? [];
+  const later = s?.items.filter((i) => i.weekly && (i.status === 'part' || i.status === 'skipped')) ?? [];
+  const having = (status: string) => s?.items.filter((i) => i.status === status && !later.includes(i)) ?? [];
   const paidFor = (key: string) => sum(payments.filter((p) => p.key === key).map((p) => p.amountCents));
   const moved = s?.transfers.filter((t) => t.done) ?? [];
   const notMoved = s?.transfers.filter((t) => !t.done) ?? [];
@@ -77,6 +78,13 @@ export function MonthReport({ month }: { month: string }) {
           </div>
         </Part>
       ))}
+      {later.length > 0 && (
+        <Part title="Still to pay on later dates">
+          <div className="rows">
+            {later.map((i) => <Line key={i.key} title={i.label} amount={formatMoney(Math.max(0, i.plannedCents - paidFor(i.key)))} detail={`${formatMoney(paidFor(i.key))} of ${formatMoney(i.plannedCents)} paid when the session was finished`} />)}
+          </div>
+        </Part>
+      )}
       {having('part').length > 0 && (
         <Part title="Paid in part">
           <div className="rows">

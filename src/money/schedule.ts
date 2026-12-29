@@ -1,12 +1,21 @@
 import type { Bill, NotPaying } from './model.ts';
 import type { Cents } from './cents.ts';
-import { addMonths, dateInMonth, monthOf } from './dates.ts';
+import { addDays, addMonths, dateInMonth, monthOf } from './dates.ts';
 import type { ISODate } from './dates.ts';
 import { payingSession } from './paydays.ts';
 import type { PaySchedule, SessionKey } from './paydays.ts';
 
+type HowOften = Pick<Bill, 'everyMonths'> & Partial<Pick<Bill, 'everyWeeks'>>;
+export const isWeekly = (bill: HowOften): boolean => bill.everyWeeks != null;
+export const isRepeating = (bill: HowOften): boolean => bill.everyMonths !== null || isWeekly(bill);
+/** Comes every month or more often, so there is nothing to save ahead for. */
+export const isFrequent = (bill: HowOften): boolean => bill.everyMonths === 1 || isWeekly(bill);
+/** How often a repeating bill comes in a year. */
+export const timesPerYear = (bill: HowOften): number => (bill.everyWeeks != null ? 52 / bill.everyWeeks : bill.everyMonths !== null ? 12 / bill.everyMonths : 0);
+
 /** The due date after `due`, or null for a one-time bill. */
-export function dueAfter(bill: Pick<Bill, 'everyMonths' | 'dueDay'>, due: ISODate): ISODate | null {
+export function dueAfter(bill: HowOften & Pick<Bill, 'dueDay'>, due: ISODate): ISODate | null {
+  if (bill.everyWeeks != null) return addDays(due, bill.everyWeeks * 7);
   if (bill.everyMonths === null) return null;
   return dateInMonth(addMonths(monthOf(due), bill.everyMonths), bill.dueDay);
 }
@@ -65,6 +74,13 @@ export function duesInSession(bill: Bill, session: SessionKey, schedule: PaySche
     dues.push(due);
     due = dueAfter(bill, due);
   }
+  return dues;
+}
+
+/** Every due date up to and including `last`, oldest first. */
+export function duesUntil(bill: Bill, last: ISODate): ISODate[] {
+  const dues: ISODate[] = [];
+  for (let due = activeDue(bill); due !== null && due <= last && (bill.endDate === null || due <= bill.endDate); due = dueAfter(bill, due)) dues.push(due);
   return dues;
 }
 

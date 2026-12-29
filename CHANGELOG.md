@@ -2,6 +2,14 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 0.18.0 (not released yet)
+
+The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.
+
+New:
+
+- **Bills every week or every two weeks,** such as daycare or gas. Each session keeps money for every date before the next one. You pay and record one date at a time, and the money for the others is never offered to a card. Spreadsheets can use "every week" and "every two weeks" too. Bills you already have work as before.
+
 ## 0.17.0
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot.

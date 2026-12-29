@@ -15,7 +15,7 @@ describe('reading a spreadsheet', () => {
   });
   it('reads a full row, and fills in what is left out', () => {
     expect(one('Sample tax,"$1,200.50 ",2/28/2030,yearly,First,yes,x,example.com,555-0100,"Pay online, not by mail"').bill).toEqual({
-      name: 'Sample tax', expectedCents: 120_050, nextDue: '2030-02-28', everyMonths: 12, priority: 'survival', saveAhead: true, autopay: true,
+      name: 'Sample tax', expectedCents: 120_050, nextDue: '2030-02-28', everyMonths: 12, everyWeeks: null, priority: 'survival', saveAhead: true, autopay: true,
       website: 'https://example.com', phone: '555-0100', notes: 'Pay online, not by mail',
     });
     expect(one('Sample gym,20,2030-01-05').bill).toMatchObject({ everyMonths: 1, priority: 'required', saveAhead: false, autopay: false, website: null });
@@ -25,7 +25,7 @@ describe('reading a spreadsheet', () => {
     expect(one('Sample,1,2030-01-05,monthly,,yes').bill!.saveAhead).toBe(false);
   });
   it('explains every problem instead of guessing', () => {
-    expect(one('Sample,lots,2030-02-30,weekly,vital,maybe').problems).toHaveLength(5);
+    expect(one('Sample,lots,2030-02-30,sometimes,vital,maybe').problems).toHaveLength(5);
     expect(one('Sample,-5,2030-01-05').problems).toHaveLength(1);
     expect(one(',5,2030-01-05').problems).toEqual(['There is no name.']);
     expect(readSheet(`${HEAD}\nSame,1,2030-01-05\nsame,2,2030-01-05`).map((r) => r.problems.length)).toEqual([0, 1]);

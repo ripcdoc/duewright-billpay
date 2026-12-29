@@ -22,8 +22,10 @@ export type Bill = {
   id: string;
   name: string;
   priority: Priority;
-  /** 1 = monthly, 3 = quarterly, 12 = yearly, and so on. null = one time only. */
+  /** 1 = monthly, 3 = quarterly, 12 = yearly, and so on. null = one time only, unless `everyWeeks` is set. */
   everyMonths: number | null;
+  /** For a bill that comes every week or every two weeks, counted from its due date. `everyMonths` is null then. */
+  everyWeeks: 1 | 2 | null;
   /** null = nothing scheduled: a finished one-time bill, or a debt with no due date. */
   nextDue: ISODate | null;
   /** The day the biller uses, 1 to 31. Kept apart from nextDue so a 31st survives February. */

@@ -6,7 +6,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calendarEvents, isCalendarKey, newCalendarKey, stopCalendar, toIcs } from './calendar.ts';
 import { isBillList, readLegacy } from '../import/legacy.ts';
 import {
-  assertDate, assertSchedule, assertSession, assignDifference, cardDuePaid, dateInMonth, describePaydays, effectivePlan, formatMoney, heldFor, markPaidOutside, monthOf, reconcile, resumePaying,
+  assertDate, assertSchedule, assertSession, assignDifference, cardDuePaid, dateInMonth, describePaydays, effectivePlan, formatMoney, heldFor, isFrequent, isRepeating, isWeekly, markPaidOutside, monthOf, reconcile, resumePaying,
   retireBill, setNotPaying, sum, taskDone,
 } from '../money/index.ts';
 import type { CardOrder, NotPaying, PlanSettings, SeveralPaydays } from '../money/index.ts';
@@ -71,11 +71,12 @@ const planFields = {
 const billBody = body({
   name: words(), category: orNull(words()), website: orNull({ type: 'string', maxLength: 500, pattern: '^https?://\\S+$' }), phone: orNull(words(50)),
   notes: orNull(words(5000)), autopay: flag, priority: oneOf('survival', 'required', 'flexible'),
-  everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }), nextDue: orNull({ type: 'string' }), dueDay, expectedCents: money,
+  everyMonths: orNull({ type: 'integer', minimum: 1, maximum: 120 }), everyWeeks: orNull({ type: 'integer', enum: [1, 2] }),
+  nextDue: orNull({ type: 'string' }), dueDay, expectedCents: money,
   amountIsEstimate: flag, balanceCents: orNull(money), paidFrom: oneOf('checking', 'savings', 'other'), saveAhead: flag, heldIn: orNull(words()),
   leadDays: { type: 'array', maxItems: 10, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 365 } },
   consequence: orNull(oneOf('shutoff', 'taxClaim')), subscription: flag,
-}, ['subscription']);
+}, ['subscription', 'everyWeeks']);
 const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag });
 const cardBody = body({
   name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
@@ -423,13 +424,14 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
 
   // ---- Bills
   function checkBill(b: BillInput): BillInput {
+    if (isWeekly(b) && b.everyMonths !== null) throw new UserError('Choose either weeks or months for how often this bill comes');
     if (b.nextDue !== null) {
       orUserError(() => assertDate(b.nextDue!));
       if (dateInMonth(monthOf(b.nextDue), b.dueDay) !== b.nextDue) throw new UserError('The next due date and the usual due day do not match');
-    } else if (b.everyMonths !== null) throw new UserError('Enter the next due date');
+    } else if (isRepeating(b)) throw new UserError('Enter the next due date');
     else if (b.balanceCents === null) throw new UserError('Enter a due date, or the balance if this is a debt with no due date');
     if (b.saveAhead) {
-      if (b.everyMonths === 1) throw new UserError('Saving ahead is for bills that do not come every month');
+      if (isFrequent(b)) throw new UserError('Saving ahead is for bills that come less often than every month');
       if (b.nextDue === null) throw new UserError('Saving ahead needs a due date');
       if (b.heldIn === null || !readAccounts(db).some((a) => a.id === b.heldIn)) throw new UserError('Choose where the savings for this bill are held');
     }
@@ -441,21 +443,23 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     audit(db, p, 'bill_added', `Added "${b.name}", expected ${formatMoney(b.expectedCents)}`);
   }));
   const savingsMove = oneOf('moved', 'already');
-  const editedBill = body({ ...billBody.schema.body.properties, savingsMove }, ['subscription', 'savingsMove']);
+  const editedBill = body({ ...billBody.schema.body.properties, savingsMove }, ['subscription', 'everyWeeks', 'savingsMove']);
   app.put<{ Params: { id: string }; Body: BillInput & { savingsMove?: SavingsMove } }>('/api/bills/:id', editedBill, (req) => change(req, (p) => {
     const old = need(readBills(db), req.params.id, 'bill');
     const { savingsMove: move, ...input } = req.body;
+    // A page left open since before the update does not know about weeks, and would make this a one-time bill.
+    if (isWeekly(old) && input.everyWeeks === undefined) throw new UserError('Duewright was updated. Reload this page, then change the bill again.', 409);
     const b = checkBill(input);
     writeBill(db, p, old.id, b, move);
     const same = (key: keyof BillInput) => key === 'heldIn' || JSON.stringify(b[key]) === JSON.stringify(old[key as keyof typeof old]);
     const labels: Partial<Record<keyof BillInput, string>> = {
       expectedCents: `expected amount ${formatMoney(old.expectedCents)} to ${formatMoney(b.expectedCents)}`,
       nextDue: `next due ${old.nextDue ?? 'none'} to ${b.nextDue ?? 'none'}`, name: `name from "${old.name}"`,
-      everyMonths: 'how often', dueDay: 'due day', saveAhead: 'save ahead', leadDays: 'reminders', paidFrom: 'paid from', amountIsEstimate: 'estimate or fixed',
+      everyMonths: 'how often', everyWeeks: 'how often', dueDay: 'due day', saveAhead: 'save ahead', leadDays: 'reminders', paidFrom: 'paid from', amountIsEstimate: 'estimate or fixed',
       balanceCents: 'balance', consequence: 'what happens if unpaid',
     };
     const edits = (Object.keys(b) as Array<keyof BillInput>).filter((k) => !same(k)).map((k) => labels[k] ?? k);
-    audit(db, p, 'bill_edited', `Edited "${b.name}": ${edits.join(', ') || 'where savings are held or no change'}`);
+    audit(db, p, 'bill_edited', `Edited "${b.name}": ${[...new Set(edits)].join(', ') || 'where savings are held or no change'}`);
   }));
   app.post<{ Params: { id: string }; Body: { endDate: string; moveSavingsTo: string | null; savingsMove?: SavingsMove } }>('/api/bills/:id/retire',
     body({ endDate: { type: 'string' }, moveSavingsTo: orNull(words()), savingsMove }, ['savingsMove']), (req) => change(req, (p) => {
@@ -659,7 +663,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.put<{ Body: { billIds: string[] } }>('/api/subscriptions', body({ billIds: { type: 'array', maxItems: 1000, items: words() } }), (req) => change(req, (p) => {
     const bills = readBills(db);
     const chosen = new Set(req.body.billIds.map((id) => need(bills, id, 'bill').id));
-    const changed = bills.filter((b) => b.endDate === null && b.everyMonths !== null && b.subscription !== chosen.has(b.id));
+    const changed = bills.filter((b) => b.endDate === null && isRepeating(b) && b.subscription !== chosen.has(b.id));
     for (const b of changed) db.prepare('UPDATE bills SET is_subscription = ? WHERE id = ?').run(Number(chosen.has(b.id)), b.id);
     if (changed.length) audit(db, p, 'bill_edited', `Changed what counts as a subscription: ${changed.map((b) => `${b.name} ${chosen.has(b.id) ? 'yes' : 'no'}`).join(', ')}`);
   }));
