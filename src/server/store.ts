@@ -46,6 +46,8 @@ export type AppState = {
   update: UpdateStatus | null;
   /** null where the Update button has not been set up on the server. */
   selfUpdate: SelfUpdate | null;
+  /** Reminders by email, and why the last one failed, if it did. Null while practicing. */
+  email: { on: boolean; problem: string | null } | null;
   /** True when this is a throwaway copy for practicing. */
   practice: boolean;
   me: Person;
@@ -232,7 +234,7 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
   });
 }
 
-export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'selfUpdate' | 'practice'>): AppState {
+export function readState(db: Db, me: Person, extra: Pick<AppState, 'version' | 'lastBackup' | 'backupLate' | 'update' | 'selfUpdate' | 'email' | 'practice'>): AppState {
   const savedBillDay = getSetting(db, 'billDay');
   const billDay = Number(savedBillDay ?? 1);
   const schedule = scheduleOf(db);

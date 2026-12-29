@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -593,6 +595,61 @@ it('points out a price increase, compares months, prints the page for someone el
   expect((await fetch(address)).status).toBe(404);
 });
 
+it('sets up reminders by email without touching the server, and sends a test', async () => {
+  await createAccount();
+  await open('/settings');
+  await follow(/^Reminders by email/);
+  await heading('Get an app password');
+  await fits();
+  const provider = page.getByLabel('Who provides the email account that sends them?');
+  await provider.selectOption({ label: 'Outlook.com or Hotmail' });
+  await page.getByText('This one cannot send them.').waitFor();
+  await provider.selectOption({ label: 'Another provider' });
+  await type('Email address that sends them', 'bills@example.com');
+  // A name that can never exist, so nothing leaves this machine.
+  await type('Outgoing mail server', 'smtp.nowhere.invalid');
+  await type('App password', 'made-up-password');
+  await press('Send a test and turn it on');
+  await page.getByText('Enter your Duewright password.').waitFor();
+  await type('Your Duewright password', 'correct horse');
+  await press('Send a test and turn it on');
+  await page.getByText(/No mail server was found with that name|could not be reached/).waitFor({ timeout: 30_000 });
+  await fits();
+  expect(problems.every((p) => p.includes('The test email was not sent') && !p.includes('made-up-password'))).toBe(true);
+  problems = [];
+  expect(readdirSync(folder)).not.toContain('email.json');
+
+  // The app refuses a mail server on its own machine, so this one is put in place by hand.
+  const heard: string[] = [];
+  const mail = createServer((socket) => {
+    let inBody = false;
+    socket.write('220 test\r\n');
+    socket.on('data', (chunk) => {
+      for (const line of String(chunk).split('\r\n').filter(Boolean)) {
+        heard.push(line);
+        if (inBody && line !== '.') continue;
+        inBody = line === 'DATA';
+        socket.write(inBody ? '354 go\r\n' : '250 ok\r\n');
+      }
+    });
+  });
+  await new Promise<void>((ready) => mail.listen(0, '127.0.0.1', ready));
+  writeFileSync(join(folder, 'email.json'), JSON.stringify({ host: '127.0.0.1', port: (mail.address() as AddressInfo).port, user: null, password: null, from: 'bills@example.com', to: ['alex@example.com', 'sam@example.com'] }));
+  await page.reload();
+  await page.getByText('✓ It is on.').waitFor();
+  await press('Send test');
+  await page.getByText('✓ Sent.').waitFor();
+  expect(heard).toContain('RCPT TO:<sam@example.com>');
+  await fits();
+  mail.close();
+  await press('Change the settings');
+  expect(await page.getByLabel('Who gets the reminders?').inputValue()).toBe('alex@example.com, sam@example.com');
+  await press('Go back');
+  await press('Turn it off');
+  await heading('Get an app password');
+  expect(readdirSync(folder)).not.toContain('email.json');
+});
+
 it('closes an account when someone changes banks, and opens it again', async () => {
   await createAccount();
   for (const name of ['Old bank', 'New bank']) {
@@ -656,7 +713,7 @@ it('offers the update as a button only where the server is set up for it, and sa
   await press('Update to 99.0.0');
   await page.getByText('Updating to 99.0.0.').waitFor();
   version = '99.0.0';
-  await page.getByText('Version 99.0.0', { exact: true }).waitFor();
+  await page.getByRole('main').getByText('Version 99.0.0', { exact: true }).waitFor();
   await page.getByText('This is the newest version.').waitFor();
 });
 
@@ -1066,4 +1123,63 @@ it('keeps dated notes, lists transfers, offers to fill the emergency fund, and e
   await choose('Bill,Cost,Due,Color\nSample gym,20,2030-01-05,red');
   await page.getByText('Not used from your file:').waitFor();
   await fits();
+});
+
+it('shows the version on every page but not in a session, and the manual inside the app', async () => {
+  await createAccount();
+  await open('/settings');
+  await heading('Settings');
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  await page.getByRole('link', { name: `Version ${version}`, exact: true }).first().click();
+  await heading('About');
+
+  // A newer version, first where the server has no Update button.
+  let selfUpdate: object | null = null;
+  await page.route('**/api/state', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...await res.json(), update: { checkedAt: null, newer: '9.9.9' }, selfUpdate } });
+  });
+  await open('/bills');
+  await page.reload();
+  await page.getByRole('link', { name: /Version 9\.9\.9 is available.*See how to update/ }).click();
+  await page.getByRole('link', { name: 'How to update' }).waitFor();
+  await fits();
+  selfUpdate = { last: null };
+  await open('/savings');
+  await page.reload();
+  await page.getByRole('link', { name: /Version 9\.9\.9 is available.*Update from/ }).click();
+  // Nothing has started yet: that takes this second button.
+  await page.getByRole('button', { name: 'Update to 9.9.9' }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.locator('nav.side').getByRole('link', { name: /Version 9\.9\.9/ }).waitFor();
+  expect(await page.locator('nav.side .version').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThanOrEqual(600);
+  await page.setViewportSize({ width: 360, height: 740 });
+
+  await open('/more');
+  await follow('Help');
+  await heading('User manual');
+  await fits();
+  const chapters = await page.getByRole('navigation', { name: 'User manual' }).getByRole('link').count();
+  expect(chapters).toBeGreaterThan(8);
+  for (let n = 1; n <= chapters; n++) {
+    await open(`/help/${n}`);
+    await page.locator('.manual').waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.manual img')].every((i) => i.complete && i.naturalWidth > 0));
+    await fits();
+  }
+  await open('/help');
+  const saved = page.waitForEvent('download');
+  await follow('Save the whole manual as a PDF');
+  expect((await saved).suggestedFilename()).toBe('Duewright user manual.pdf');
+
+  await page.unroute('**/api/state');
+  await open('/');
+  await page.reload();
+  await heading('Hello, Alex');
+  await page.request.post(`http://127.0.0.1:${port}/api/sample`, { headers: { 'x-duewright': '1' } });
+  await open('/session');
+  await page.reload();
+  await press('Start for real');
+  await heading('How much is in checking right now?');
+  expect(await page.locator('.version').count()).toBe(0);
 });

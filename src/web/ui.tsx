@@ -122,14 +122,14 @@ export function Check({ label, hint, checked, onValue }: { label: string; hint?:
   );
 }
 
-export function Form({ onSubmit, busy, error, action, goBack, children }: {
-  onSubmit: () => void; busy: boolean; error: string | null; action: string; goBack?: () => void; children: ReactNode;
+export function Form({ onSubmit, busy, error, action, busyAction = 'Saving…', goBack, children }: {
+  onSubmit: () => void; busy: boolean; error: string | null; action: string; busyAction?: string; goBack?: () => void; children: ReactNode;
 }) {
   return (
     <form noValidate onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit(); }}>
       {children}
       <Problem text={error} />
-      <button className="primary" disabled={busy}>{busy ? 'Saving…' : action}</button>
+      <button className="primary" disabled={busy}>{busy ? busyAction : action}</button>
       {goBack && <button type="button" onClick={goBack}>Go back</button>}
     </form>
   );

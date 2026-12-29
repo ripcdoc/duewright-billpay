@@ -1,9 +1,10 @@
 /**
- * Makes docs/duewright-user-manual.pdf from docs/manual/manual.html. Take its pictures first:
+ * Makes docs/duewright-user-manual.pdf from docs/manual/manual.html, and the small pictures the app's Help page uses.
+ * Take the full pictures first:
  *   npm run build && node scripts/screenshots.ts /tmp/manual && node scripts/manual.ts /tmp/manual
  */
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 
@@ -20,6 +21,26 @@ try {
   await page.goto(pathToFileURL(filled).href);
   const broken = await page.evaluate(() => [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src));
   if (broken.length) throw new Error(`Missing pictures: ${broken.join(', ')}`);
+  // Cropped as in the PDF, and small enough for a phone.
+  const small = resolve('docs/manual/pictures');
+  rmSync(small, { recursive: true, force: true });
+  mkdirSync(small);
+  for (const figure of await page.locator('figure div').all()) {
+    const box = (await figure.boundingBox())!;
+    const name = basename(new URL((await figure.locator('img').getAttribute('src'))!).pathname, '.png');
+    const png = readFileSync(join(resolve(shots), 'phone', `${name}.png`)).toString('base64');
+    const webp = await page.evaluate(async ([data, shape]) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 600;
+      canvas.height = Math.min(Math.round(600 * Number(shape)), Math.round((600 * image.height) / image.width));
+      canvas.getContext('2d')!.drawImage(image, 0, 0, 600, (600 * image.height) / image.width);
+      return canvas.toDataURL('image/webp', 0.8).split(',')[1]!;
+    }, [png, String(box.height / box.width)]);
+    writeFileSync(join(small, `${name}.webp`), Buffer.from(webp, 'base64'));
+  }
   await page.evaluate(() => {
     document.querySelectorAll('section').forEach((s, i) => {
       const h1 = s.querySelector('h1')!;

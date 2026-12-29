@@ -192,6 +192,16 @@ describe('a weekly bill in a session', () => {
     state = await payAt(7, 6_200);
     expect(state.prices[0]!.rise).toBeNull();
   });
+  it('notices a weekly price that doubles after two payments in a row, not when one payment covers two weeks', async () => {
+    const start = addDays(today, -70);
+    const id = (await s.ok('POST', '/api/bills', weekly({ name: 'Daycare', nextDue: start, dueDay: Number(start.slice(8)) }))).bills[0]!.id;
+    const payAt = async (n: number, amountCents: number, duesCovered = 1) =>
+      (await s.ok('POST', '/api/pay', { id: (++count).toString(16).padStart(32, 'd'), key: `bill:${id}`, amountCents, paidOn: addDays(start, n * 7), payerId: me, confirmation: null, duesCovered })).prices[0]?.rise ?? null;
+    for (const n of [0, 1, 2]) await payAt(n, 5_000);
+    expect(await payAt(3, 10_000, 2)).toBeNull();
+    expect(await payAt(5, 10_000)).toBeNull();
+    expect(await payAt(6, 10_000)).toMatchObject({ fromCents: 5_000, toCents: 10_000, kind: 'jump' });
+  });
   it('puts every week in the calendar, and reminds about the next one only', async () => {
     const state = await s.ok('POST', '/api/bills', weekly());
     expect(state.reminders.filter((r) => r.label === 'Gas')).toHaveLength(1);
