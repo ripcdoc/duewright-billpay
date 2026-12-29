@@ -448,7 +448,27 @@ it('signs in with a second step, and warns when backups stop', async () => {
   await open('/about');
   await page.getByText('Looking for updates is turned off on the server.').waitFor();
   await open('/settings');
+  // From the menu: under More on phones, at the bottom of the side menu on computers.
+  await open('/more');
   await press('Sign out');
+  await heading('Welcome back');
+  await fits();
+  // Strangers can open this page.
+  expect(await page.locator('body').innerText()).not.toMatch(/Alex|version/i);
+  await type('Your name', 'Alex');
+  await type('Password', 'correct horse');
+  await press('Sign in');
+  await heading('Enter your code');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await type('Code', codeAt(secret, stepOf(Date.now()) + 1));
+  await press('Sign in');
+  const signOut = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Sign out' });
+  await signOut.waitFor();
+  expect(await signOut.evaluate((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+  await signOut.click();
+  await heading('Welcome back');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open('/settings');
   await type('Your name', 'Alex');
   await type('Password', 'correct horse');
   await press('Sign in');
@@ -963,13 +983,17 @@ it('follows the device into the dark, unless this device is told otherwise, and 
   await open('/');
   await heading('Welcome. Who are you?');
   expect(await back()).toBe(dark);
-  await page.getByRole('img', { name: 'Duewright Billpay', exact: true }).waitFor();
   await page.emulateMedia({ colorScheme: 'light' });
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
   expect(await back()).toBe(light);
-  await page.getByRole('img', { name: /You pay what's due/ }).waitFor();
 
   await createAccount();
+  // The logo is never recolored: the plum one with its tagline on light, the white one on dark.
+  await open('/about');
+  await page.getByRole('img', { name: /You pay what's due/ }).waitFor();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByRole('img', { name: 'Duewright Billpay', exact: true }).waitFor();
+  await page.emulateMedia({ colorScheme: 'light' });
   await open('/settings');
   await page.getByLabel('Colors on this device').selectOption('Always dark');
   expect(await back()).toBe(dark);

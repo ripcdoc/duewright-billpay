@@ -6,12 +6,12 @@ import { branding } from '../branding.ts';
 import { backTo } from '../nav.ts';
 import { readTheme, saveTheme } from '../theme.ts';
 import type { Theme } from '../theme.ts';
-import { asText, BigLogo, count, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, useApp, useSave } from '../ui.tsx';
+import { asText, BigLogo, count, Field, Form, MoneyField, Notice, Problem, Row, Screen, Select, SignOut, useApp, useSave } from '../ui.tsx';
 
 export const showTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export function Settings() {
-  const { state, signedOut } = useApp();
+  const { state } = useApp();
   const { settings } = state;
   const main = useSave();
   const person = useSave();
@@ -104,7 +104,7 @@ export function Settings() {
           <p role="status">{done === 'password' && '✓ Changed. Your other devices were signed out.'}</p>
         </details>
       </section>
-      <button onClick={() => void main.run(async () => { await api('POST', '/api/logout', {}); signedOut(); })}>Sign out</button>
+      <SignOut />
     </Screen>
   );
 }

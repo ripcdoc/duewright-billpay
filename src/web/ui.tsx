@@ -138,9 +138,21 @@ export function Form({ onSubmit, busy, error, action, busyAction = 'Saving…', 
 export const Problem = ({ text }: { text: string | null }) =>
   text ? <p className="problem" role="alert"><strong>Please check:</strong> {text}</p> : null;
 
+/** Ends the sign-in on this device. A bill session in progress is safe: it is saved after every step. */
+export function SignOut() {
+  const { signedOut } = useApp();
+  const { busy, error, run } = useSave();
+  return (
+    <>
+      <button disabled={busy} onClick={() => void run(async () => { await api('POST', '/api/logout', {}); signedOut(); })}><Icon name="signOut" />Sign out</button>
+      <Problem text={error} />
+    </>
+  );
+}
+
 export const Notice = ({ children }: { children: ReactNode }) => <div className="notice">{children}</div>;
 
-/** For the sign-in and About screens. The logo is never recolored, so dark screens show the white one, which has no tagline. */
+/** For the About screen. The logo is never recolored, so dark screens show the white one, which has no tagline. */
 export const BigLogo = () => (
   <>
     <img className="logo on-light" src={branding.logo.withTagline} width="743" height="132" alt={`${branding.fullName}. ${branding.tagline}`} />

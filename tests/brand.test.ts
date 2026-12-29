@@ -32,12 +32,16 @@ it('stores only the offline screen, its colors and its fonts on the device', () 
   expect(worker).not.toMatch(/cache\.put|cache\.add\(/);
 });
 
-it('keeps the mascot to empty and welcome screens, at his own proportions', () => {
+it('keeps the mascot to the sign-in page, empty and welcome screens, at his own proportions', () => {
   const png = readFileSync(new URL('../assets/brand/mascot/dewey-hoot.png', import.meta.url));
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([636, 825]);
+  // The small copy the app shows is the same size: width and height less one, in its header.
+  const webp = readFileSync(new URL('../assets/brand/mascot/dewey-hoot.webp', import.meta.url));
+  expect(webp.toString('latin1', 12, 16)).toBe('VP8X');
+  expect([webp.readUIntLE(24, 3) + 1, webp.readUIntLE(27, 3) + 1]).toEqual([636, 825]);
   const users = readdirSync(new URL('../src/web/', import.meta.url), { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.tsx') && /branding\.mascot/.test(read(`src/web/${f}`)));
-  expect(users.sort()).toEqual(['screens/Setup.tsx', 'ui.tsx']);
+  expect(users.sort()).toEqual(['screens/Setup.tsx', 'screens/SignIn.tsx', 'ui.tsx']);
   const pieces = read('src/web/ui.tsx').split(/^(?:export )?(?:const|function) /m).filter((p) => p.includes('branding.mascot'));
   expect(pieces.map((p) => p.split(' ')[0])).toEqual(['EmptyState']);
   expect(read('src/web/screens/Setup.tsx').match(/branding\.mascot\.image/g)).toHaveLength(1);
