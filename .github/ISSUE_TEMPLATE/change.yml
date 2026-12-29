@@ -4,11 +4,11 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: "**Do not include real amounts, balances, account details or unredacted screenshots.** Use made-up numbers."
+      value: "**Everything you write here is public.** Do not include account numbers, balances, real amounts, names, or screenshots of your real finances. Use made-up ones."
   - type: textarea
     id: need
-    attributes: { label: What do you need to do? }
+    attributes: { label: "What do you need to do?" }
     validations: { required: true }
   - type: textarea
     id: idea
-    attributes: { label: How could it work? }
+    attributes: { label: "How could it work?" }

@@ -1,21 +1,27 @@
 name: Bug
-description: Something does not work as it should
+description: Something does not work, or is hard to see, read or use
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "**Do not include real amounts, balances, account details or unredacted screenshots.** Use made-up numbers."
+      value: |
+        **Everything you write here is public.** Do not include account numbers, balances, real amounts, names, or screenshots of your real finances. Use made-up ones.
+
+        **Is it a security problem?** Stop here and [report it privately](https://github.com/ripcdoc/duewright-billpay/security/advisories/new) instead.
   - type: textarea
     id: happened
-    attributes: { label: What happened? }
+    attributes: { label: "What happened?" }
     validations: { required: true }
   - type: textarea
     id: expected
-    attributes: { label: What did you expect? }
+    attributes: { label: "What did you expect?" }
     validations: { required: true }
   - type: textarea
     id: steps
     attributes: { label: Steps to make it happen again }
   - type: input
     id: version
-    attributes: { label: App version and device }
+    attributes:
+      label: Version, device and browser
+      description: The version is at the bottom of every page in Duewright.
+      placeholder: 0.19.0, iPhone, Safari
