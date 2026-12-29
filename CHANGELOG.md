@@ -2,9 +2,9 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Unreleased
+## 0.21.1
 
-The database is not changed.
+The database is not changed. As with every update, finish or cancel an open bill session first.
 
 - **Changing a bill in the middle of a session now counts right away.** The session keeps what the bill needs now before it suggests anything extra for a card. Before, it kept using the amount from when you agreed the plan. A bill you add during a session is shown and counted too.
 - **The bill form says when a session is open,** and what to do if you have already paid the bill.
