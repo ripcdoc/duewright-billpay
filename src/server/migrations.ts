@@ -404,4 +404,19 @@ UPDATE transfers SET in_balance = 1 WHERE EXISTS (SELECT 1 FROM by_hand);
 DROP TABLE by_hand;
 `,
   },
+  {
+    version: 16,
+    name: 'which account pays the bills',
+    sql: `
+-- The balance the last session started from says which account it was, when only one checking account holds it.
+CREATE TEMP TABLE bill_account AS SELECT a.id FROM accounts a
+  WHERE a.type = 'checking' AND a.closed_on IS NULL AND a.balance_on IS NOT NULL
+    AND a.balance_cents = (SELECT json_extract(progress, '$.checkingCents') FROM sessions WHERE json_extract(progress, '$.checkingCents') IS NOT NULL ORDER BY started_at DESC LIMIT 1);
+INSERT OR IGNORE INTO settings (key, value) SELECT 'billsFrom', min(id) FROM bill_account HAVING count(*) = 1;
+-- Version 15 claimed nothing about a balance entered by hand. The balance the session started from has none of its payments taken off.
+UPDATE payments SET in_balance = 0 WHERE cleared = 0 AND (SELECT count(*) FROM bill_account) = 1;
+UPDATE transfers SET in_balance = 0 WHERE cleared = 0 AND (SELECT count(*) FROM bill_account) = 1;
+DROP TABLE bill_account;
+`,
+  },
 ];

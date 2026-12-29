@@ -4,7 +4,7 @@ import type { Fund, FundKind } from '../../money/index.ts';
 import type { Account, AccountType, SavingsMove } from '../../server/store.ts';
 import { backTo, go } from '../nav.ts';
 import { RefillRow } from './Refill.tsx';
-import { asText, Check, EmptyState, Field, Form, Goal, goneFrom, MoneyField, Notice, Problem, Row, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { asksBillAccount, asText, Check, EmptyState, Field, Form, Goal, goneFrom, MoneyField, Notice, Problem, Row, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 const TYPES: Record<AccountType, string> = { savings: 'Big-bill savings', vault: 'Vault or other savings', checking: 'Checking' };
 
@@ -17,18 +17,19 @@ function AccountCard({ account: a }: { account: Account }) {
   const r = reconcile(state.funds, a.id, a.balanceCents);
   const since = state.notInBalance;
   const gone = goneFrom(state, a);
+  const type = `${TYPES[a.type]}${a.id === state.billsFrom && state.accounts.filter((x) => x.type === 'checking').length > 1 ? ' · usually pays the bills' : ''}`;
   return (
     <section className="card">
       <h2>{a.name}{a.lastFour && ` ··${a.lastFour}`}</h2>
       <p className="figure">{formatMoney(a.balanceCents - gone)}</p>
       {gone > 0
         ? <>
-          <p className="hint">{TYPES[a.type]} · about what should be left</p>
+          <p className="hint">{type} · about what should be left</p>
           <p>You entered {formatMoney(a.balanceCents)} on {showDate(a.balanceOn!)}, less {[
             since!.paidCents > 0 && `${formatMoney(since!.paidCents)} in payments`, since!.movedCents > 0 && `${formatMoney(since!.movedCents)} moved to savings`].filter(Boolean).join(' and ')}.{a.balanceCents < gone && ' That is more than you entered, so check your bank and enter the real balance.'}</p>
           <p className="hint">Deposits and everyday spending are not in this, so your bank will show something else.</p>
         </>
-        : <p className="hint">{TYPES[a.type]} · {a.balanceOn ? `entered ${showDate(a.balanceOn)}` : 'balance not entered yet'}</p>}
+        : <p className="hint">{type} · {a.balanceOn ? `entered ${showDate(a.balanceOn)}` : 'balance not entered yet'}</p>}
       {funds.length > 0 && !r.matches && (
         <Notice><strong>{formatMoney(Math.abs(r.differenceCents))} {r.differenceCents > 0 ? 'has no label yet.' : 'more is labelled than the account holds.'}</strong> <a href={`#/accounts/${a.id}/balance`}>Fix it</a></Notice>
       )}
@@ -67,6 +68,7 @@ export function Savings() {
   return (
     <Screen title="Savings and accounts" wide>
       {accounts.length === 0 && <EmptyState>Add the account that holds money for big bills. Then you can save ahead for them.</EmptyState>}
+      {asksBillAccount(state) && <section className="card"><BillAccountQuestion /></section>}
       <div className="page-grid">
         {accounts.length > 0 && <div className="stack">{accounts.slice(0, half).map((a) => <AccountCard key={a.id} account={a} />)}</div>}
         <div className="stack">
@@ -83,6 +85,24 @@ export function Savings() {
         </div>
       </div>
     </Screen>
+  );
+}
+
+/** Asked once, when there are several checking accounts and none is known to pay the bills. */
+export function BillAccountQuestion() {
+  const { state } = useApp();
+  const { busy, error, save } = useSave();
+  return (
+    <>
+      <h2>Which account do you usually pay bills from?</h2>
+      <p>You have more than one checking account. What you pay is taken off the one you choose. You can change it later under "Edit this account".</p>
+      <Problem text={error} />
+      <div className="buttons">
+        {state.accounts.filter((a) => a.type === 'checking').map((a) => (
+          <button key={a.id} disabled={busy} onClick={() => void save('POST', `/api/accounts/${a.id}/pays-bills`, undefined)}>{a.name}{a.lastFour && ` ··${a.lastFour}`}</button>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -156,19 +176,25 @@ export function AccountForm({ id }: { id: string | null }) {
   const [type, setType] = useState<AccountType>(old?.type ?? 'savings');
   const [lastFour, setLastFour] = useState(old?.lastFour ?? '');
   const [able, setAble] = useState(old?.ableFeatures ?? false);
+  const [paysBills, setPaysBills] = useState(false);
+  const isOther = type === 'checking' && state.accounts.some((a) => a.id !== id && a.type === 'checking');
+  const isBills = id !== null && id === state.billsFrom;
   return (
     <Screen title={old ? `Edit ${old.name}` : 'Add an account'} back={backTo('/savings')}>
       <Form busy={busy} error={error} action="Save this account" onSubmit={() => {
         if (!name.trim()) return setError('Enter a name for this account.');
         if (lastFour && !/^\d{4}$/.test(lastFour)) return setError('Enter only the last four digits.');
         void save(id ? 'PUT' : 'POST', id ? `/api/accounts/${id}` : '/api/accounts',
-          { name, type, lastFour: lastFour || null, ableFeatures: type === 'savings' && able }, backTo('/savings'));
+          { name, type, lastFour: lastFour || null, ableFeatures: type === 'savings' && able, paysBills: isOther && paysBills }, backTo('/savings'));
       }}>
         <Field label="Account name" value={name} onValue={setName} />
         <Select label="What is it for?" value={type} onValue={(v) => setType(v as AccountType)} options={[
-          ['savings', 'Saving for big bills'], ['vault', 'A vault or other savings, such as holiday money'], ['checking', 'Checking, where bills are paid from']]} />
+          ['savings', 'Saving for big bills'], ['vault', 'A vault or other savings, such as holiday money'], ['checking', 'Checking, or a card you spend from']]} />
         <Field label="Last four digits (optional)" hint="Never enter the full account number." inputMode="numeric" maxLength={4} value={lastFour} onValue={setLastFour} />
         {type === 'savings' && <Check label="This is an ABLE account" hint="Turns on the February and August checkup, and counts the two investment changes allowed each year." checked={able} onValue={setAble} />}
+        {isOther && (isBills
+          ? <p>You usually pay bills from this account. To change that, edit the other checking account.</p>
+          : <Check label="I usually pay bills from this account" hint="Payments and savings transfers are taken off this one. Only one account can be chosen." checked={paysBills} onValue={setPaysBills} />)}
       </Form>
       {old && <a className="button" href={`#/accounts/${old.id}/close`}>Close this account</a>}
     </Screen>
@@ -278,7 +304,7 @@ export function BalanceEditor({ account, action, onSaved }: { account: Account; 
   const funds = state.funds.filter((f) => f.accountId === id && (f.balanceCents > 0 || !state.bills.some((b) => b.id === f.billId && b.endDate)));
   const [real, setReal] = useState(asText(account.balanceOn ? account.balanceCents : null));
   const [ticked, setTicked] = useState<string[]>([]);
-  const asksCleared = account.type === 'checking' && state.uncleared.length > 0;
+  const asksCleared = id === state.billsFrom && state.uncleared.length > 0;
   const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries(funds.map((f) => [f.id, asText(f.balanceCents)])));
   const realCents = parseMoney(real);
   const after = funds.map((f) => ({ ...f, typed: texts[f.id]!.trim() === '' ? 0 : parseMoney(texts[f.id]!) }));

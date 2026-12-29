@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { monthOf, sourcesFor, todayIn } from '../src/money/index.ts';
 import { openDatabase } from '../src/server/db.ts';
 import { migrations } from '../src/server/migrations.ts';
+import { getSetting } from '../src/server/store.ts';
 import type { AppState, Transfer } from '../src/server/store.ts';
 import { billInput, testServer } from './server.ts';
 
@@ -89,8 +90,66 @@ describe('money that has not left checking', () => {
   });
 });
 
+describe('with a second checking account, such as a prepaid card', () => {
+  const add = (over: object = {}) => send('POST', '/api/accounts', { name: 'Prepaid', type: 'checking', lastFour: null, ableFeatures: false, ...over });
+  const balance = (name: string, realCents: number) => send('PUT', `/api/accounts/${account(name).id}/balance`, { realCents, changes: {} });
+  const choose = (name: string) => send('POST', `/api/accounts/${account(name).id}/pays-bills`);
+  /** Two accounts that were both there before anyone could say which one pays the bills. */
+  const forget = () => { s.db.exec("DELETE FROM settings WHERE key = 'billsFrom'"); };
+
+  it('keeps the account in use, stores the session balance in it, and takes payments off it only', async () => {
+    await add();
+    expect(state.billsFrom).toBe(account('Checking').id);
+    await balance('Prepaid', 3_000);
+    await session();
+    expect([account('Checking').balanceCents, account('Prepaid').balanceCents]).toEqual([100_000, 3_000]);
+    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    // The other account's balance says nothing about what has left this one.
+    await send('POST', '/api/payments/cleared', { ids: state.uncleared.map((u) => u.id), cleared: true });
+    await balance('Prepaid', 2_000);
+    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    const [moved] = (await s.send('GET', '/api/transfers')).json() as Transfer[];
+    expect(moved!.from).toBe('Checking');
+  });
+  it('is not known until someone says, and then shows the finished session', async () => {
+    await add();
+    forget();
+    await balance('Checking', 100_000);
+    await session();
+    expect([state.billsFrom, state.notInBalance, state.unclearedCents]).toEqual([null, null, 13_000]);
+    await choose('Checking');
+    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    // Nothing is known to be missing from the balance of the other one.
+    await choose('Prepaid');
+    expect(state.notInBalance).toBeNull();
+    await balance('Prepaid', 4_000);
+    await choose('Checking');
+    await choose('Prepaid');
+    expect(state.notInBalance).toEqual({ paidCents: 0, movedCents: 0 });
+    expect((await s.send('POST', `/api/accounts/${account('Vault').id}/pays-bills`)).statusCode).toBe(400);
+  });
+  it('moves to another account when chosen in its form, or when the old one is closed into it', async () => {
+    await add({ paysBills: true });
+    expect(state.billsFrom).toBe(account('Prepaid').id);
+    await balance('Prepaid', 4_000);
+    await send('POST', `/api/accounts/${account('Prepaid').id}/close`, { moveTo: account('Checking').id, newBalanceCents: 90_000 });
+    expect(state.billsFrom).toBe(account('Checking').id);
+    expect(state.notInBalance).toEqual({ paidCents: 0, movedCents: 0 });
+  });
+});
+
 describe('records from before version 15', () => {
-  const upgrade = (balanceAt: string) => {
+  it('finds which of two accounts paid the bills, whenever its balance was entered', () => {
+    for (const at of ['2030-01-02T10:00:00.000Z', '2030-01-03T10:05:00.000Z']) {
+      expect(upgrade(at, { start: 100_000, second: 3_500 })).toEqual({ old: [1, 1], p: [0, 0], t: [0, 0], billsFrom: 'chk' });
+    }
+  });
+  it('leaves it to be asked when the balances do not say, or both fit', () => {
+    for (const second of [3_500, 100_000]) {
+      expect(upgrade('2030-01-04T10:00:00.000Z', { start: second === 100_000 ? 100_000 : 70_000, second })).toEqual({ old: [1, 1], p: [0, 1], t: [0, 1], billsFrom: null });
+    }
+  });
+  const upgrade = (balanceAt: string, two?: { start: number; second: number }) => {
     const folder = mkdtempSync(join(tmpdir(), 'duewright-'));
     const file = join(folder, 'test.db');
     const old = openDatabase(file, migrations.filter((m) => m.version < 15));
@@ -101,10 +160,12 @@ describe('records from before version 15', () => {
         ('old', NULL, 'Old', 700, 0, 'checking', '2029-12-01', 'a', 1), ('p', 's', 'Power', 8000, 0, 'checking', '2030-01-03', 'a', 0);
       INSERT INTO transfers (id, from_account_id, to_account_id, amount_cents, reason, moved_on, moved_by) VALUES ('t', 'chk', 'v', 5000, 'Set aside', '2030-01-03', 'a');
       INSERT INTO audit_log (at, person_id, action, detail) VALUES ('${balanceAt}', 'a', 'balance', 'Entered $1,000.00 as the balance of "Checking"');`);
+    if (two) old.exec(`INSERT INTO accounts (id, name, type, balance_cents, balance_on) VALUES ('pre', 'Prepaid', 'checking', ${two.second}, '2030-01-01');
+      UPDATE sessions SET progress = '{"checkingCents":${two.start}}'; UPDATE transfers SET from_account_id = NULL;`);
     old.close();
     const db = openDatabase(file);
     const read = (table: string) => Object.fromEntries((db.prepare(`SELECT id, cleared, in_balance FROM ${table}`).all() as Array<{ id: string; cleared: number; in_balance: number }>).map((r) => [r.id, [r.cleared, r.in_balance]]));
-    const result = { ...read('payments'), ...read('transfers') };
+    const result = { ...read('payments'), ...read('transfers'), ...(two && { billsFrom: getSetting(db, 'billsFrom') ?? null }) };
     db.close();
     rmSync(folder, { recursive: true });
     return result;

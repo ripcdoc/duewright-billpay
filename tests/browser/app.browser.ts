@@ -463,6 +463,32 @@ it('shows what is left in checking after a session, and asks if a savings transf
   expect(await card.locator('.figure').innerText()).toBe('$870.00');
   await open('/transfers');
   expect(await page.getByLabel('It has left checking').isChecked()).toBe(true);
+
+  // A second checking account, from before anyone could say which one pays the bills.
+  const db = new Database(join(folder, 'duewright.db'));
+  db.exec("INSERT INTO accounts (id, name, type, last_four, balance_cents, balance_on) VALUES ('prepaid', 'Sample prepaid', 'checking', '1234', 3000, '2026-12-26'); DELETE FROM settings WHERE key = 'billsFrom'");
+  db.close();
+  await open('/savings');
+  await page.reload();
+  await heading('Which account do you usually pay bills from?');
+  await fits();
+  await open('/session');
+  await press('Start for real');
+  await heading('Which account do you usually pay bills from?');
+  await press('Sample checking');
+  await heading('How much is in checking right now?');
+  await page.getByText('This is Sample checking, the account you usually pay bills from.').waitFor();
+  await fits();
+  await page.getByText('Stop or go back').click();
+  await press('Cancel this session');
+  await heading('Hello, Alex');
+  await open('/savings');
+  await card.getByText('usually pays the bills').waitFor();
+  expect(await page.locator('section', { hasText: 'Sample prepaid' }).locator('.figure').innerText()).toBe('$30.00');
+  await fits();
+  await open('/accounts/prepaid');
+  await page.getByLabel('I usually pay bills from this account').waitFor();
+  await fits();
 });
 
 it('removes a savings goal that was never used, after saying what the plans put into it', async () => {

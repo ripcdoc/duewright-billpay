@@ -7,14 +7,14 @@ import type { SessionState } from '../../server/session.ts';
 import type { AppState, CardRecord } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { comeBackTo, go, setPracticing } from '../nav.ts';
-import { asText, Check, Field, Form, goneFrom, MoneyField, Notice, period, Problem, Row, Screen, Select, showDate, showSession, useApp, useSave } from '../ui.tsx';
+import { asksBillAccount, asText, billsFromHint, Check, Field, Form, goneFrom, MoneyField, Notice, period, Problem, Row, Screen, Select, showDate, showSession, useApp, useSave } from '../ui.tsx';
 import { LimitNote } from './Cards.tsx';
 import { asksToUpdate, PayItem, UpdateExpected } from './Pay.tsx';
 import { changesFrom, LivingNote, MonthResult, MonthSummary, PlanFields, toSettings, toTexts } from './Plans.tsx';
 import { refilled, RefillNote } from './Refill.tsx';
 import { PlannedAmounts } from './Regular.tsx';
 import { FollowUps } from './Reminders.tsx';
-import { BalanceEditor, LeftChecking } from './Savings.tsx';
+import { BalanceEditor, BillAccountQuestion, LeftChecking } from './Savings.tsx';
 
 const REPORT_EVERY_MS = 45_000;
 /** Tells the server this screen is open, and learns whether the other person has it open too. */
@@ -139,9 +139,11 @@ function Question({ step, questions, session }: { step: string; questions: strin
 
 type Ask = { busy: boolean; error: string | null };
 function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { session: SessionState; fail: (m: string) => void; onDone: (cents: number, includesEmergency: boolean | null) => void }) {
+  const { state } = useApp();
   const { emergencyCents } = session;
   const [included, setIncluded] = useState(session.checkingCents !== null && emergencyCents > 0 && session.addedCents === 0 ? 'yes' : '');
   const [text, setText] = useState(asText(session.checkingCents));
+  if (asksBillAccount(state)) return <BillAccountQuestion />;
   return (
     <>
       <h1>How much is in checking right now?</h1>
@@ -152,7 +154,7 @@ function CheckingQuestion({ session, busy, error, fail, onDone }: Ask & { sessio
         onDone(cents, emergencyCents > 0 ? included === 'yes' : null);
       }}>
         <MoneyField label="Checking balance" value={text} onValue={setText} autoFocus
-          hint="Use the balance the bank shows. Leave out any overdraft cushion." />
+          hint={`${billsFromHint(state)}Use the balance the bank shows. Leave out any overdraft cushion.`} />
         {emergencyCents > 0 && (
           <Select label={`Is the ${formatMoney(emergencyCents)} of emergency money in that balance?`} hint="You chose to use it for this session. It is counted once either way." value={included} onValue={setIncluded}
             options={[['', 'Choose an answer'], ['no', 'No, it has not arrived yet'], ['yes', 'Yes, the balance includes it']]} />
@@ -456,7 +458,7 @@ function FinishStep({ session }: { session: SessionState }) {
   const { busy, error, save } = useSave();
   const [sure, setSure] = useState(false);
   const items = session.items!;
-  const checking = state.notInBalance && state.accounts.find((a) => a.type === 'checking');
+  const checking = state.notInBalance && state.accounts.find((a) => a.id === state.billsFrom);
   const later = items.filter((i) => isWeeklyItem(state, i) && (i.status === 'part' || i.status === 'skipped'));
   const by = (status: string) => items.filter((i) => i.status === status && !later.includes(i));
   const open = [...by('pending').map((i) => i.label), ...session.transfers.filter((t) => t.status === 'pending').map((t) => `Move ${formatMoney(t.totalCents)} to ${t.accountName}`)];
