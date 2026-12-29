@@ -5,7 +5,7 @@ import {
 import type { SourceKind } from '../../money/index.ts';
 import type { AppState, BillInput } from '../../server/store.ts';
 import { newPaymentId, setDraft } from '../nav.ts';
-import { Field, Form, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
+import { billsFromHint, Field, Form, MoneyField, Notice, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 
 const NAMES: Record<SourceKind, string> = { unexpected: 'Money set aside for unexpected expenses', checking: 'Checking', living: 'Living money', emergency: 'Emergency fund' };
 
@@ -102,7 +102,7 @@ export function OneOff() {
         if (!chosen) return setError('Choose where the money comes from.');
         void save('POST', '/api/one-offs', { id, label, amountCents: cents, source, paidOn, payerId, confirmation: null }, () => next('again'));
       }}>
-        <MoneyField label="How much is in checking right now?" hint={`${formatMoney(state.unclearedCents)} of payments and transfers has not left it yet, and ${formatMoney(kept.unpaidCents)} is for bills and savings not paid yet. Both are kept back.`}
+        <MoneyField label="How much is in checking right now?" hint={`${billsFromHint(state)}${formatMoney(state.unclearedCents)} of payments and transfers has not left it yet, and ${formatMoney(kept.unpaidCents)} is for bills and savings not paid yet. Both are kept back.`}
           value={checking} onValue={setChecking} />
         <fieldset>
           <legend>Where should the money come from?</legend>

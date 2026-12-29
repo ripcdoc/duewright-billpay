@@ -86,7 +86,16 @@ export function Field({ label, hint, onValue, ...input }: FieldProps) {
   );
 }
 /** What was recorded since the checking balance was entered. Only shown: the balance someone typed is kept, and sessions work from that. */
-export const goneFrom = (state: AppState, a: AppState['accounts'][number]) => (a.type === 'checking' && state.notInBalance ? state.notInBalance.paidCents + state.notInBalance.movedCents : 0);
+export const goneFrom = (state: AppState, a: AppState['accounts'][number]) => (a.id === state.billsFrom && state.notInBalance ? state.notInBalance.paidCents + state.notInBalance.movedCents : 0);
+
+const checkingAccounts = (state: AppState) => state.accounts.filter((a) => a.type === 'checking');
+/** With several checking accounts, someone has to say once which one pays the bills. */
+export const asksBillAccount = (state: AppState) => state.billsFrom === null && checkingAccounts(state).length > 1;
+/** Names the account, only where there is another one to mix it up with. */
+export const billsFromHint = (state: AppState) => {
+  const account = state.accounts.find((a) => a.id === state.billsFrom);
+  return account && checkingAccounts(state).length > 1 ? `This is ${account.name}, the account you usually pay bills from. ` : '';
+};
 
 export const MoneyField = (props: FieldProps) => <Field inputMode="decimal" autoComplete="off" placeholder="0.00" {...props} />;
 

@@ -9,7 +9,7 @@ import { reversePayment } from './corrections.ts';
 import type { Changed } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
-import { audit, checkingEntered, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, readUncleared, recordTransfer, refreshCardDue, scheduleOf, setCleared, snooze, todayFor } from './store.ts';
+import { audit, billAccount, checkingEntered, endSnooze, moveFundMoney, paycheckOf, readAccounts, readBills, readCards, readCardOrder, readFunds, readPlans, readUncleared, recordTransfer, refreshCardDue, scheduleOf, setCleared, snooze, todayFor } from './store.ts';
 import type { Account, BillRecord, CardRecord } from './store.ts';
 import type { FinishedMonth } from './report.ts';
 
@@ -178,8 +178,8 @@ export function saveStep(db: Db, input: ProgressInput): void {
     row.progress.emergencyCents ??= row.progress.addedCents;
     if (input.includesEmergency !== undefined) row.progress.addedCents = input.includesEmergency ? 0 : row.progress.emergencyCents;
     checkingEntered(db);
-    const checking = readAccounts(db).filter((a) => a.type === 'checking');
-    if (checking.length === 1) db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(input.checkingCents, todayFor(db), checking[0]!.id);
+    const account = billAccount(db);
+    if (account) db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(input.checkingCents, todayFor(db), account.id);
   }
   if (input.clearedIds) setCleared(db, input.clearedIds, true, true);
   if (input.card) {

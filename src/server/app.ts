@@ -28,7 +28,7 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, checkingEntered, setCleared, setSetting, snooze, todayFor, writeBill,
+  audit, billAccount, changeBillAccount, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, checkingEntered, setCleared, setSetting, snooze, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -81,7 +81,7 @@ const billBody = body({
   leadDays: { type: 'array', maxItems: 10, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 365 } },
   consequence: orNull(oneOf('shutoff', 'taxClaim')), subscription: flag,
 }, ['subscription', 'everyWeeks']);
-const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag });
+const accountBody = body({ name: words(), type: oneOf('checking', 'vault', 'savings'), lastFour, ableFeatures: flag, paysBills: flag }, ['paysBills']);
 const cardBody = body({
   name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
   aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay), limitCents: orNull(money),
@@ -89,7 +89,7 @@ const cardBody = body({
 const nameAndPassword = body({ name: words(60), password: { type: 'string', minLength: 1, maxLength: 200 } });
 
 type Named = { name: string; password: string };
-type AccountInput = { name: string; type: AccountType; lastFour: string | null; ableFeatures: boolean };
+type AccountInput = { name: string; type: AccountType; lastFour: string | null; ableFeatures: boolean; paysBills?: boolean };
 type CardInput = {
   name: string; lastFour: string | null; website: string | null; phone: string | null;
   balanceCents: number; minimumCents: number; aprBasisPoints: number | null; dueDay: number | null; limitCents?: number | null;
@@ -338,8 +338,12 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
 
   app.post<{ Body: AccountInput }>('/api/accounts', accountBody, (req) => change(req, (p) => {
     const a = req.body;
-    db.prepare('INSERT INTO accounts (id, name, type, last_four, able_features) VALUES (?, ?, ?, ?, ?)')
-      .run(randomUUID(), a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures));
+    const id = randomUUID();
+    changeBillAccount(db, () => {
+      db.prepare('INSERT INTO accounts (id, name, type, last_four, able_features) VALUES (?, ?, ?, ?, ?)')
+        .run(id, a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures));
+      return a.paysBills ? { choose: id } : {};
+    });
     audit(db, p, 'account_added', `Added the account "${a.name.trim()}"`);
   }));
   app.put<{ Params: { id: string }; Body: AccountInput }>('/api/accounts/:id', accountBody, (req) => change(req, (p) => {
@@ -348,9 +352,18 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     if (a.type === 'savings' && readFunds(db).some((f) => f.kind === 'holiday' && f.accountId === old.id)) {
       throw new UserError('Holiday money is held in this account, so it cannot become the big-bill savings account');
     }
-    db.prepare('UPDATE accounts SET name = ?, type = ?, last_four = ?, able_features = ? WHERE id = ?')
-      .run(a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures), old.id);
+    changeBillAccount(db, () => {
+      db.prepare('UPDATE accounts SET name = ?, type = ?, last_four = ?, able_features = ? WHERE id = ?')
+        .run(a.name.trim(), a.type, a.lastFour, Number(a.ableFeatures), old.id);
+      return a.paysBills ? { choose: old.id } : {};
+    });
     audit(db, p, 'account_edited', `Edited the account "${a.name.trim()}"`);
+  }));
+  app.post<{ Params: { id: string } }>('/api/accounts/:id/pays-bills', (req) => change(req, (p) => {
+    const account = need(readAccounts(db), req.params.id, 'account');
+    if (account.type !== 'checking') throw new UserError('Choose a checking account');
+    changeBillAccount(db, () => ({ choose: account.id }));
+    audit(db, p, 'account_edited', `Bills are paid from "${account.name}"`);
   }));
   app.post<{ Params: { id: string }; Body: { moveTo: string | null; newBalanceCents: number | null } }>('/api/accounts/:id/close',
     body({ moveTo: orNull(words()), newBalanceCents: orNull(money) }), (req) => change(req, (p) => {
@@ -369,19 +382,24 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
         for (const f of held) checkFund(f.kind, target.id);
         // Every label keeps its amount. Only where it is held changes.
         if (held.length) db.prepare('UPDATE funds SET account_id = ? WHERE account_id = ?').run(target.id, old.id);
-        if (target.type === 'checking') checkingEntered(db);
+        if (target.id === billAccount(db)?.id) checkingEntered(db);
         db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(newBalanceCents, todayFor(db), target.id);
         if (old.balanceCents > 0) recordTransfer(db, p, { from: old.id, to: target.id, cents: old.balanceCents, reason: `Closed ${old.name}` });
         audit(db, p, 'balance', `Entered ${formatMoney(newBalanceCents)} as the balance of "${target.name}", which was ${formatMoney(target.balanceCents)}`);
       }
-      db.prepare('UPDATE accounts SET closed_on = ?, balance_cents = 0, balance_on = NULL WHERE id = ?').run(todayFor(db), old.id);
+      changeBillAccount(db, () => {
+        const paidBills = old.id === billAccount(db)?.id;
+        db.prepare('UPDATE accounts SET closed_on = ?, balance_cents = 0, balance_on = NULL WHERE id = ?').run(todayFor(db), old.id);
+        // Its money went there, so the bills are paid from there now.
+        return paidBills && moveTo !== null && readAccounts(db).some((a) => a.id === moveTo && a.type === 'checking') ? { choose: moveTo } : {};
+      });
       audit(db, p, 'account_closed', `Closed the account "${old.name}", which held ${formatMoney(old.balanceCents)}`);
     }));
   app.post<{ Params: { id: string } }>('/api/accounts/:id/reopen', (req) => change(req, (p) => {
     const account = db.prepare('SELECT id, name FROM accounts WHERE id = ? AND closed_on IS NOT NULL').get(req.params.id) as { id: string; name: string } | undefined;
     // Pressed twice, or on two phones.
     if (!account) return;
-    db.prepare('UPDATE accounts SET closed_on = NULL WHERE id = ?').run(account.id);
+    changeBillAccount(db, () => void db.prepare('UPDATE accounts SET closed_on = NULL WHERE id = ?').run(account.id));
     audit(db, p, 'account_reopened', `Opened the account "${account.name}" again`);
   }));
 
@@ -842,7 +860,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
         saveFundBalances(db, funds, after, 'Matched to the real balance', p);
         if (!reconcile(after, account.id, realCents).matches) throw new Error('Portions do not add up');
       }
-      if (account.type === 'checking') {
+      if (account.id === billAccount(db)?.id) {
         checkingEntered(db);
         setCleared(db, clearedIds, true, true);
       }
