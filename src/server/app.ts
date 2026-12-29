@@ -14,7 +14,7 @@ import { confirmPassword, deviceOwner, endLogin, hashPassword, newDevice, person
 import type { Person } from './auth.ts';
 import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
 import type { Export } from './backup.ts';
-import { fixPayment, removePayment } from './corrections.ts';
+import { fixPayment, PAID_FROM, removePayment } from './corrections.ts';
 import type { FixInput } from './corrections.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
@@ -28,7 +28,7 @@ import {
 } from './session.ts';
 import type { AgreeInput, OneOffInput, PayInput, ProgressInput } from './session.ts';
 import {
-  audit, billAccount, changeBillAccount, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, checkingEntered, setCleared, setSetting, snooze, todayFor, writeBill,
+  audit, billAccount, changeBillAccount, chooseRefill, getSetting, holdFundIn, moveBetweenAccounts, moveFundMoney, readAccounts, readBills, readCards, readFunds, readPrices, readState, readTasks, readTransfers, recordTransfer, refreshCardDue, saveFundBalances, scheduleOf, checkingEntered, setCleared, setSetting, snooze, takeFromFund, todayFor, writeBill,
 } from './store.ts';
 import type { AccountType, BillInput, CardRecord, SavingsMove } from './store.ts';
 import { hasTwoStep, newSecret, turnOff, turnOn } from './two-step.ts';
@@ -382,7 +382,7 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
         for (const f of held) checkFund(f.kind, target.id);
         // Every label keeps its amount. Only where it is held changes.
         if (held.length) db.prepare('UPDATE funds SET account_id = ? WHERE account_id = ?').run(target.id, old.id);
-        if (target.id === billAccount(db)?.id) checkingEntered(db);
+        if (target.type === 'checking') checkingEntered(db, target.id);
         db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(newBalanceCents, todayFor(db), target.id);
         if (old.balanceCents > 0) recordTransfer(db, p, { from: old.id, to: target.id, cents: old.balanceCents, reason: `Closed ${old.name}` });
         audit(db, p, 'balance', `Entered ${formatMoney(newBalanceCents)} as the balance of "${target.name}", which was ${formatMoney(target.balanceCents)}`);
@@ -627,17 +627,17 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
   app.post<{ Body: { skipRest: boolean } }>('/api/session/finish', body({ skipRest: flag }), (req) => change(req, (p) => finishSession(db, p, req.body.skipRest)));
   app.post('/api/session/cancel', (req) => change(req, (p) => cancelSession(db, p)));
 
-  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)), restOwed: flag }, ['note', 'restOwed']), (req) =>
+  app.post<{ Body: PayInput }>('/api/pay', body({ ...paymentFields, key, duesCovered: { type: 'integer', minimum: 1, maximum: 120 }, note: orNull(words(500)), restOwed: flag, paidFrom: words() }, ['note', 'restOwed', 'paidFrom']), (req) =>
     change(req, (p) => pay(db, p, req.body)));
-  app.post<{ Body: OneOffInput }>('/api/one-offs', body({ ...paymentFields, label: words(), source: oneOf('unexpected', 'checking', 'living', 'emergency') }), (req) =>
+  app.post<{ Body: OneOffInput }>('/api/one-offs', body({ ...paymentFields, label: words(), source: oneOf('unexpected', 'checking', 'living', 'emergency'), paidFrom: words() }, ['paidFrom']), (req) =>
     change(req, (p) => oneOff(db, p, { ...req.body, label: req.body.label.trim() })));
   app.post<{ Body: { ids: string[]; cleared: boolean } }>('/api/payments/cleared', body({ ids: { type: 'array', items: words(), maxItems: 1000 }, cleared: flag }), (req) =>
     change(req, () => setCleared(db, req.body.ids, req.body.cleared)));
-  app.put<{ Params: { id: string }; Body: FixInput }>('/api/payments/:id', body({ amountCents: money, paidOn: { type: 'string' }, payerId: words(), confirmation: orNull(words()) }), (req) =>
+  app.put<{ Params: { id: string }; Body: FixInput }>('/api/payments/:id', body({ amountCents: money, paidOn: { type: 'string' }, payerId: words(), confirmation: orNull(words()), paidFrom: words() }, ['paidFrom']), (req) =>
     change(req, (p) => fixPayment(db, p, req.params.id, req.body)));
   app.post<{ Params: { id: string } }>('/api/payments/:id/remove', (req) => change(req, (p) => removePayment(db, p, req.params.id)));
   app.get('/api/payments', () => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
-    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all());
+    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month, ${PAID_FROM} AS paidFrom FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all({ billsFrom: billAccount(db)?.id ?? null }));
 
   app.get<{ Params: { month: string } }>('/api/reports/:month', (req) => readReport(db, req.params.month));
   app.get('/api/months', () => readMonths(db));
@@ -848,6 +848,19 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     if (a.accountId !== b.accountId) recordTransfer(db, p, { from: a.accountId, to: b.accountId, cents, reason: `${a.label} to ${b.label}` });
     audit(db, p, 'savings_moved', `Moved ${formatMoney(cents)} from "${a.label}" to "${b.label}"`);
   }));
+  // Such as putting savings on a prepaid card. The bill is recorded when the card pays it.
+  app.post<{ Params: { id: string }; Body: { fundId: string; cents: number } }>('/api/accounts/:id/load', body({ fundId: words(), cents: money }), (req) => change(req, (p) => {
+    const account = need(readAccounts(db), req.params.id, 'account');
+    if (account.type !== 'checking') throw new UserError('Choose a checking account');
+    const { fundId, cents } = req.body;
+    const funds = readFunds(db);
+    const fund = need(funds, fundId, 'savings item');
+    if (cents === 0) throw new UserError('Enter how much was moved');
+    moveFundMoney(db, funds, takeFromFund(funds, fund, cents), `Moved to "${account.name}"`, p);
+    if (account.balanceOn === null) db.prepare('UPDATE accounts SET balance_on = ? WHERE id = ?').run(todayFor(db), account.id);
+    recordTransfer(db, p, { from: fund.accountId, to: account.id, cents, reason: `From ${fund.label}`, loads: true });
+    audit(db, p, 'savings_moved', `Moved ${formatMoney(cents)} from "${fund.label}" to "${account.name}"`);
+  }));
   app.get('/api/transfers', () => readTransfers(db));
   app.put<{ Body: { monthlyCents: number } }>('/api/emergency-refill', body({ monthlyCents: money }), (req) => change(req, (p) => chooseRefill(db, p, req.body.monthlyCents)));
   app.put<{ Params: { id: string }; Body: { realCents: number; changes: Record<string, number>; clearedIds?: string[] } }>('/api/accounts/:id/balance',
@@ -860,8 +873,8 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
         saveFundBalances(db, funds, after, 'Matched to the real balance', p);
         if (!reconcile(after, account.id, realCents).matches) throw new Error('Portions do not add up');
       }
-      if (account.id === billAccount(db)?.id) {
-        checkingEntered(db);
+      if (account.type === 'checking') {
+        checkingEntered(db, account.id);
         setCleared(db, clearedIds, true, true);
       }
       db.prepare('UPDATE accounts SET balance_cents = ?, balance_on = ? WHERE id = ?').run(realCents, todayFor(db), account.id);

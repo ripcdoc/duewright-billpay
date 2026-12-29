@@ -2,6 +2,8 @@ import { sum } from '../money/index.ts';
 
 export type Paid = {
   id: string; key: string | null; label: string; amountCents: number; paidOn: string; paidBy: string; confirmation: string | null; note: string | null;
+  /** See `paidFromOf` on the server. null when nobody has said which account usually pays. */
+  paidFrom: string | null;
   cleared: number; month: string | null; payerId: string;
   /** 1 when it is in the session that is open now. */
   inOpenSession: number;

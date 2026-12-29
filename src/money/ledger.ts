@@ -22,6 +22,8 @@ export type BillPaymentInput = {
   duesCovered?: number;
   /** The payment is less than the bill, and the rest is still owed. Without this, the dates covered are closed whatever was paid. */
   restOwed?: boolean;
+  /** All of it was paid from somewhere else, so its savings stay. */
+  keepSavings?: boolean;
   paidOn: ISODate;
   paidBy: string;
 };
@@ -53,7 +55,7 @@ export function recordBillPayment(home: Household, input: BillPaymentInput) {
   }
 
   const fund = home.funds.find((f) => f.billId === bill.id);
-  const fromFundCents = Math.min(fund?.balanceCents ?? 0, input.amountCents);
+  const fromFundCents = input.keepSavings ? 0 : Math.min(fund?.balanceCents ?? 0, input.amountCents);
   const payment: Payment = {
     id: input.paymentId, billId: bill.id, sessionId: session?.id ?? null, label: bill.name,
     amountCents: input.amountCents, fromFundCents, fundId: fund?.id ?? null,

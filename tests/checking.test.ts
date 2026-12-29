@@ -17,6 +17,8 @@ const today = todayIn(new Date(), 'America/New_York');
 const day = Number(today.slice(8));
 const send = async (method: 'POST' | 'PUT', url: string, body?: object) => (state = await s.ok(method, url, body));
 const account = (name: string) => state.accounts.find((a) => a.name === name)!;
+/** What is not in a checking balance yet. Money moved in only where a test is about that. */
+const since = (name = 'Checking') => state.notInBalance[account(name).id] ?? null;
 let count = 0;
 const pay = (amountCents: number) => send('POST', '/api/pay', {
   id: (++count).toString(16).padStart(32, '0'), key: `bill:${state.bills[0]!.id}`, amountCents, paidOn: today, payerId: me, confirmation: null, duesCovered: 1 });
@@ -41,7 +43,7 @@ afterEach(() => s.close());
 
 describe('money that has not left checking', () => {
   it('keeps back a savings transfer as well as payments, until each is ticked', async () => {
-    expect(state.notInBalance).toBeNull();
+    expect(since()).toBeNull();
     await session();
     expect(state.uncleared.map((u) => [u.kind, u.label, u.cents])).toEqual([['payment', 'Power', 8_000], ['transfer', 'Moved to Vault', 5_000]]);
     expect(state.unclearedCents).toBe(13_000);
@@ -55,20 +57,20 @@ describe('money that has not left checking', () => {
   it('shows what is left after a session, and keeps the balance that was typed in', async () => {
     await session();
     expect(account('Checking').balanceCents).toBe(100_000);
-    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 });
     // A tick later on says nothing new about the balance, which was typed in before.
     await send('POST', '/api/payments/cleared', { ids: state.uncleared.map((u) => u.id), cleared: true });
-    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 });
   });
   it('starts again from a new balance, and takes off only what is not ticked', async () => {
     await session();
     const transfer = state.uncleared.find((u) => u.kind === 'transfer')!.id;
     await send('PUT', `/api/accounts/${account('Checking').id}/balance`, { realCents: 95_000, changes: {}, clearedIds: [transfer] });
-    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 0 });
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 0, loadedCents: 0 });
     expect(state.uncleared.map((u) => u.label)).toEqual(['Power']);
     await send('POST', '/api/payments/cleared', { ids: [state.uncleared[0]!.id], cleared: true });
     await send('PUT', `/api/accounts/${account('Checking').id}/balance`, { realCents: 87_000, changes: {} });
-    expect(state.notInBalance).toEqual({ paidCents: 0, movedCents: 0 });
+    expect(since()).toEqual({ paidCents: 0, movedCents: 0, loadedCents: 0 });
   });
   it('asks about the transfer in the next session, and counts it once', async () => {
     await session();
@@ -76,7 +78,7 @@ describe('money that has not left checking', () => {
     await send('POST', '/api/session', { month: state.nextSession, payerId: me });
     await send('PUT', '/api/session/step', { step: 'cleared', checkingCents: 200_000 });
     await send('PUT', '/api/session/step', { step: 'plan', clearedIds: [payment!] });
-    expect(state.notInBalance).toEqual({ paidCents: 0, movedCents: 5_000 });
+    expect(since()).toEqual({ paidCents: 0, movedCents: 5_000, loadedCents: 0 });
     await send('POST', '/api/session/plan', { planId: 'normal', overrides: {}, saveAhead: {}, acceptShort: true });
     const row = s.db.prepare("SELECT progress FROM sessions WHERE status = 'active'").get() as { progress: string };
     expect(JSON.parse(row.progress).plan.moneyInCents).toBe(195_000);
@@ -103,11 +105,11 @@ describe('with a second checking account, such as a prepaid card', () => {
     await balance('Prepaid', 3_000);
     await session();
     expect([account('Checking').balanceCents, account('Prepaid').balanceCents]).toEqual([100_000, 3_000]);
-    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 });
     // The other account's balance says nothing about what has left this one.
     await send('POST', '/api/payments/cleared', { ids: state.uncleared.map((u) => u.id), cleared: true });
     await balance('Prepaid', 2_000);
-    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 });
     const [moved] = (await s.send('GET', '/api/transfers')).json() as Transfer[];
     expect(moved!.from).toBe('Checking');
   });
@@ -116,17 +118,112 @@ describe('with a second checking account, such as a prepaid card', () => {
     forget();
     await balance('Checking', 100_000);
     await session();
-    expect([state.billsFrom, state.notInBalance, state.unclearedCents]).toEqual([null, null, 13_000]);
+    expect([state.billsFrom, since(), state.unclearedCents]).toEqual([null, { paidCents: 0, movedCents: 0, loadedCents: 0 }, 13_000]);
     await choose('Checking');
-    expect(state.notInBalance).toEqual({ paidCents: 8_000, movedCents: 5_000 });
-    // Nothing is known to be missing from the balance of the other one.
-    await choose('Prepaid');
-    expect(state.notInBalance).toBeNull();
+    expect(since()).toEqual({ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 });
+    // What was paid so far stays with the account it came from.
     await balance('Prepaid', 4_000);
-    await choose('Checking');
     await choose('Prepaid');
-    expect(state.notInBalance).toEqual({ paidCents: 0, movedCents: 0 });
+    expect([since(), since('Prepaid')]).toEqual([{ paidCents: 8_000, movedCents: 5_000, loadedCents: 0 }, { paidCents: 0, movedCents: 0, loadedCents: 0 }]);
+    expect(state.unclearedCents).toBe(0);
     expect((await s.send('POST', `/api/accounts/${account('Vault').id}/pays-bills`)).statusCode).toBe(400);
+  });
+  it('takes a payment off the account it came from, or off none, and leaves the session money alone', async () => {
+    await add();
+    await balance('Prepaid', 9_000);
+    for (const name of ['Water', 'Gas']) await send('POST', '/api/bills', billInput({ name, expectedCents: 1_000, nextDue: today, dueDay: day }));
+    await send('POST', '/api/session', { month: monthOf(today), payerId: me });
+    await send('PUT', '/api/session/step', { step: 'plan', checkingCents: 100_000 });
+    await send('POST', '/api/session/plan', { planId: 'normal', overrides: {}, saveAhead: {}, acceptShort: false });
+    const left = state.session!.leftCents;
+    const from = (name: string, paidFrom?: string) => send('POST', '/api/pay', { id: (++count).toString(16).padStart(32, '0'), key: `bill:${state.bills.find((b) => b.name === name)!.id}`,
+      amountCents: name === 'Power' ? 8_000 : 1_000, paidOn: today, payerId: me, confirmation: null, duesCovered: 1, ...(paidFrom && { paidFrom }) });
+    await from('Power', `account:${account('Prepaid').id}`);
+    await from('Water', 'untracked');
+    await from('Gas');
+    expect([since()!.paidCents, since('Prepaid')!.paidCents, state.unclearedCents]).toEqual([1_000, 8_000, 1_000]);
+    // Money kept for the two bills was not needed.
+    expect(state.session!.leftCents).toBe(left + 9_000);
+    expect(state.session!.items!.every((i) => i.status === 'paid')).toBe(true);
+    await send('POST', '/api/session/finish', { skipRest: false });
+    // The other account asks about its own payment when its balance is entered.
+    expect(state.uncleared.filter((u) => u.accountId === account('Prepaid').id).map((u) => u.label)).toEqual(['Power']);
+    await send('PUT', `/api/accounts/${account('Prepaid').id}/balance`, { realCents: 1_000, changes: {}, clearedIds: [state.uncleared.find((u) => u.label === 'Power')!.id] });
+    expect([since()!.paidCents, since('Prepaid')!.paidCents]).toEqual([1_000, 0]);
+    const report = (await s.send('GET', `/api/reports/${monthOf(today)}`)).json() as { payments: Array<{ label: string; source: string; account: string | null }> };
+    expect(report.payments.map((p) => [p.label, p.source, p.account])).toEqual([['Power', 'checking', 'Prepaid'], ['Water', 'other', null], ['Gas', 'checking', null]]);
+  });
+  it('pays a bill from a savings item, and puts it back when the payment is removed', async () => {
+    const vault = () => [account('Vault').balanceCents, state.funds[0]!.balanceCents];
+    await send('PUT', `/api/accounts/${account('Vault').id}/balance`, { realCents: 20_000, changes: { [state.funds[0]!.id]: 20_000 } });
+    await balance('Checking', 100_000);
+    const paidFrom = `fund:${state.funds[0]!.id}`;
+    const body = { id: 'a'.repeat(32), key: `bill:${state.bills[0]!.id}`, amountCents: 8_000, paidOn: today, payerId: me, confirmation: null, duesCovered: 1, paidFrom };
+    expect((await s.send('POST', '/api/pay', { ...body, amountCents: 30_000 })).statusCode).toBe(400);
+    expect(vault()).toEqual([20_000, 20_000]);
+    await send('POST', '/api/pay', body);
+    expect([vault(), since()!.paidCents, state.unclearedCents]).toEqual([[12_000, 12_000], 0, 0]);
+    expect((await s.send('PUT', `/api/payments/${body.id}`, { amountCents: 25_000, paidOn: today, payerId: me, confirmation: null })).statusCode).toBe(400);
+    await send('POST', `/api/payments/${body.id}/remove`);
+    expect([vault(), state.bills[0]!.nextDue]).toEqual([[20_000, 20_000], today]);
+    expect((await s.send('POST', '/api/pay', { ...body, paidFrom: 'fund:nope' })).statusCode).toBe(404);
+    expect((await s.send('POST', '/api/pay', { ...body, paidFrom: `account:${account('Vault').id}` })).statusCode).toBe(404);
+  });
+  it("leaves a bill's own savings alone when all of it was paid from somewhere else", async () => {
+    await send('POST', '/api/accounts', { name: 'Big bills', type: 'savings', lastFour: null, ableFeatures: false });
+    await send('POST', '/api/bills', billInput({ name: 'Tax', expectedCents: 6_000, everyMonths: 12, nextDue: today, dueDay: day, saveAhead: true, heldIn: account('Big bills').id }));
+    const fund = () => state.funds.find((f) => f.label === 'Tax')!;
+    await send('PUT', `/api/accounts/${account('Big bills').id}/balance`, { realCents: 6_000, changes: { [fund().id]: 6_000 } });
+    const id = 'b'.repeat(32);
+    await send('POST', '/api/pay', { id, key: `bill:${fund().billId}`, amountCents: 6_000, paidOn: today, payerId: me, confirmation: null, duesCovered: 1, paidFrom: 'untracked' });
+    expect(fund().balanceCents).toBe(6_000);
+    await send('PUT', `/api/payments/${id}`, { amountCents: 6_000, paidOn: today, payerId: me, confirmation: null, paidFrom: `fund:${fund().id}` });
+    expect([fund().balanceCents, account('Big bills').balanceCents]).toEqual([0, 0]);
+    await send('POST', `/api/payments/${id}/remove`);
+    expect([fund().balanceCents, account('Big bills').balanceCents]).toEqual([6_000, 6_000]);
+  });
+  it('corrects where a payment came from after the session is finished', async () => {
+    await add();
+    await balance('Prepaid', 9_000);
+    await session();
+    const id = '1'.padStart(32, '0').slice(0, 31) + count.toString(16);
+    const fix = (paidFrom?: string) => send('PUT', `/api/payments/${id}`, { amountCents: 8_000, paidOn: today, payerId: me, confirmation: null, ...(paidFrom && { paidFrom }) });
+    const paid = () => [since()!.paidCents, since('Prepaid')!.paidCents, account('Vault').balanceCents, state.funds[0]!.balanceCents];
+    const key = async () => ((await s.send('GET', '/api/payments')).json() as Array<{ id: string; paidFrom: string }>).find((p) => p.id === id)!.paidFrom;
+    await send('PUT', `/api/accounts/${account('Vault').id}/balance`, { realCents: 10_000, changes: { [state.funds[0]!.id]: 5_000 } });
+    expect(await key()).toBe(`account:${account('Checking').id}`);
+    await fix(`account:${account('Prepaid').id}`);
+    expect(paid()).toEqual([0, 8_000, 10_000, 10_000]);
+    await fix(`fund:${state.funds[0]!.id}`);
+    expect(paid()).toEqual([0, 0, 2_000, 2_000]);
+    expect(await key()).toBe(`fund:${state.funds[0]!.id}`);
+    await fix('untracked');
+    expect(paid()).toEqual([0, 0, 10_000, 10_000]);
+    await fix();
+    expect(await key()).toBe('untracked');
+    await fix(`account:${account('Checking').id}`);
+    expect(paid()).toEqual([8_000, 0, 10_000, 10_000]);
+  });
+  it('counts loading the card from savings as moving money, until its balance is entered again', async () => {
+    await add();
+    await send('PUT', `/api/accounts/${account('Vault').id}/balance`, { realCents: 20_000, changes: { [state.funds[0]!.id]: 20_000 } });
+    const load = (cents: number) => ({ fundId: state.funds[0]!.id, cents });
+    await send('POST', `/api/accounts/${account('Prepaid').id}/load`, load(5_000));
+    expect([account('Vault').balanceCents, state.funds[0]!.balanceCents, account('Prepaid').balanceCents]).toEqual([15_000, 15_000, 0]);
+    expect(since('Prepaid')).toEqual({ paidCents: 0, movedCents: 0, loadedCents: 5_000 });
+    expect([state.uncleared, (await s.send('GET', '/api/payments')).json()]).toEqual([[], []]);
+    expect((await s.send('POST', `/api/accounts/${account('Prepaid').id}/load`, load(50_000))).statusCode).toBe(400);
+    await balance('Prepaid', 5_000);
+    expect(since('Prepaid')!.loadedCents).toBe(0);
+  });
+  it('records something that came up from another account, without touching the month', async () => {
+    await add();
+    await balance('Prepaid', 9_000);
+    const oneOff = (over: object) => ({ id: (++count).toString(16).padStart(32, '0'), label: 'Tow', amountCents: 1_000, source: 'checking', paidOn: today, payerId: me, confirmation: null, ...over });
+    await send('POST', '/api/one-offs', oneOff({ paidFrom: `account:${account('Prepaid').id}` }));
+    await send('POST', '/api/one-offs', oneOff({ paidFrom: 'untracked' }));
+    expect([since('Prepaid')!.paidCents, state.unclearedCents]).toEqual([1_000, 0]);
+    expect((await s.send('POST', '/api/one-offs', oneOff({ source: 'living', paidFrom: 'untracked' }))).statusCode).toBe(400);
   });
   it('moves to another account when chosen in its form, or when the old one is closed into it', async () => {
     await add({ paysBills: true });
@@ -134,7 +231,7 @@ describe('with a second checking account, such as a prepaid card', () => {
     await balance('Prepaid', 4_000);
     await send('POST', `/api/accounts/${account('Prepaid').id}/close`, { moveTo: account('Checking').id, newBalanceCents: 90_000 });
     expect(state.billsFrom).toBe(account('Checking').id);
-    expect(state.notInBalance).toEqual({ paidCents: 0, movedCents: 0 });
+    expect(since()).toEqual({ paidCents: 0, movedCents: 0, loadedCents: 0 });
   });
 });
 

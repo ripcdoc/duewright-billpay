@@ -4,6 +4,7 @@ import type { AppState } from '../../server/store.ts';
 import { backTo, newPaymentId } from '../nav.ts';
 import { asText, Field, Form, minimumPaid, MoneyField, Notice, partPaid, Problem, Screen, Select, showDate, useApp, useSave } from '../ui.tsx';
 import { NotesRow } from './Notes.tsx';
+import { asksPaidFrom, PaidFromSelect, usualAccount } from './PaidFrom.tsx';
 
 export type Payable = {
   key: string; label: string; suggestedCents: number; fromSavingsCents: number; dues: string[];
@@ -22,6 +23,7 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   const [payer, setPayer] = useState(payerId);
   const [confirmation, setConfirmation] = useState('');
   const [note, setNote] = useState('');
+  const [pickedFrom, setPickedFrom] = useState<string | null>(null);
   const refId = item.key.slice(5);
   const bill = item.key.startsWith('bill:') ? state.bills.find((b) => b.id === refId) : undefined;
   /** A weekly bill is paid one date at a time, so its other dates are never closed unless someone says so. */
@@ -42,9 +44,13 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
   const listed = state.session?.items?.find((i) => i.key === item.key);
   /** What is still due on a card's minimum. 0 when this payment is only extra. */
   const minimumLeft = card && (listed ? !listed.extraOnly : countsAsMinimum(card, paidOn)) ? cardMinimum(card) : 0;
+  /** Not one place: a bill's own savings first, or no checking account to name. */
+  const mixed = (held?.balanceCents ?? 0) > 0 ? `Its savings first, then ${bill?.paidFrom === 'other' ? 'somewhere else' : 'checking'}` : undefined;
+  const usualFrom = mixed ? '' : bill?.paidFrom === 'other' ? 'untracked' : usualAccount(state);
+  const paidFrom = pickedFrom ?? usualFrom;
   const record = (cents: number, why: string | null, restOwed?: boolean) => {
     const duesCovered = Number(covers);
-    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why, ...(restOwed !== undefined && { restOwed }) },
+    void save('POST', '/api/pay', { id, key: item.key, amountCents: cents, paidOn, payerId: payer, confirmation: confirmation.trim() || null, duesCovered, note: why, ...(paidFrom !== usualFrom && { paidFrom }), ...(restOwed !== undefined && { restOwed }) },
       (s) => onPaid(s, cents, duesCovered, restOwed === true || (bill?.partPaidCents ?? 0) > 0));
   };
 
@@ -111,11 +117,13 @@ export function PayItem({ item, payerId, onPaid }: { item: Payable; payerId: str
         {byDate && whatItCovers}
         <MoneyField label="How much did you really pay?" hint={item.sure ? undefined : `The estimate was ${formatMoney(asked)}.`} value={amount} onValue={setAmount} />
         {!byDate && whatItCovers}
+        {asksPaidFrom(state) && <PaidFromSelect value={paidFrom} onValue={setPickedFrom} usual={mixed} />}
         <Field label="Confirmation number (optional)" value={confirmation} onValue={setConfirmation} autoComplete="off" />
         <details>
           <summary>Paid {paidOn === state.today ? 'today' : showDate(paidOn)} by {state.people.find((p) => p.id === payer)?.name}</summary>
           <Field label="Date paid" type="date" max={state.today} value={paidOn} onValue={setPaidOn} />
           <Select label="Who paid?" value={payer} onValue={setPayer} options={state.people.map((p) => [p.id, p.name])} />
+          {!asksPaidFrom(state) && <PaidFromSelect value={paidFrom} onValue={setPickedFrom} usual={mixed} />}
         </details>
       </Form>
     );

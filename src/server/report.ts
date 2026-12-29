@@ -2,6 +2,7 @@ import type { Cents, ISODate, Month, SessionKey, SessionTransfer } from '../mone
 import { addMonths, isMonthKey, monthOf, sum } from '../money/index.ts';
 import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
+import { billAccount } from './store.ts';
 
 type ReportItem = {
   key: string; label: string; kind: 'bill' | 'card'; status: 'paid' | 'part' | 'skipped' | 'notPaying';
@@ -20,7 +21,7 @@ export type FinishedMonth = {
   goals: Array<{ label: string; balanceCents: Cents; goalCents: Cents | null }>;
   cards: Array<{ name: string; balanceCents: Cents }>;
 };
-type Paid = { key: string | null; label: string; amountCents: Cents; fromFundCents: Cents; source: string; paidOn: ISODate; paidBy: string; confirmation: string | null; note: string | null };
+type Paid = { key: string | null; label: string; amountCents: Cents; fromFundCents: Cents; source: string; /** Only when it was not the usual account. */ account: string | null; paidOn: ISODate; paidBy: string; confirmation: string | null; note: string | null };
 /** `summary` is null for a session finished before reports existed. Its payments are still listed. */
 export type Report = { month: SessionKey; summary: FinishedMonth | null; payments: Paid[]; otherPayments: Paid[] };
 
@@ -57,8 +58,8 @@ export function readReport(db: Db, month: SessionKey): Report {
   if (!row) throw new UserError('There is no finished session for that month', 404);
   const { finished } = JSON.parse(row.progress) as { finished?: FinishedMonth };
   const paid = (where: string, ...values: string[]) => db.prepare(`SELECT CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key,
-    p.label, p.amount_cents AS amountCents, p.from_fund_cents AS fromFundCents, p.source, p.paid_on AS paidOn, who.name AS paidBy, p.confirmation, p.note
-    FROM payments p JOIN people who ON who.id = p.paid_by WHERE ${where} ORDER BY p.paid_on, p.rowid`).all(...values) as Paid[];
+    p.label, p.amount_cents AS amountCents, p.from_fund_cents AS fromFundCents, p.source, CASE WHEN p.account_id <> @billsFrom AND p.amount_cents > p.from_fund_cents THEN a.name END AS account, p.paid_on AS paidOn, who.name AS paidBy, p.confirmation, p.note
+    FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN accounts a ON a.id = p.account_id WHERE ${where} ORDER BY p.paid_on, p.rowid`).all(...values, { billsFrom: billAccount(db)?.id ?? null }) as Paid[];
   const { from, before } = outsideDates(db, month);
   return {
     month, summary: finished ?? null, payments: paid('p.session_id = ?', row.id),

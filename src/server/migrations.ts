@@ -419,4 +419,14 @@ UPDATE transfers SET in_balance = 0 WHERE cleared = 0 AND (SELECT count(*) FROM 
 DROP TABLE bill_account;
 `,
   },
+  {
+    version: 17,
+    name: 'which account each payment came from',
+    sql: `
+-- The checking account. NULL is the one that usually pays the bills, for payments from before this. Not used when source is 'other'.
+ALTER TABLE payments ADD COLUMN account_id TEXT REFERENCES accounts(id);
+-- 1 for money moved into a checking account after its balance was entered.
+ALTER TABLE transfers ADD COLUMN loads INTEGER NOT NULL DEFAULT 0 CHECK (loads IN (0, 1));
+`,
+  },
 ];

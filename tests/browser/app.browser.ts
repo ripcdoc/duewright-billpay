@@ -489,6 +489,54 @@ it('shows what is left in checking after a session, and asks if a savings transf
   await open('/accounts/prepaid');
   await page.getByLabel('I usually pay bills from this account').waitFor();
   await fits();
+
+  // Money goes onto the prepaid card, a bill is paid with it, and a finished payment is corrected.
+  const prepaid = page.locator('section', { hasText: 'Sample prepaid' });
+  await open('/savings');
+  await prepaid.getByRole('link', { name: 'Move money here from savings' }).click();
+  await heading('Move money to Sample prepaid');
+  await type('How much?', '20');
+  await fits();
+  await press("I've moved it");
+  await prepaid.getByText('plus $20.00 moved in from savings.').waitFor();
+  expect(await prepaid.locator('.figure').innerText()).toBe('$50.00');
+  await open('/bills');
+  await follow('Sample power');
+  await follow('Pay or record a payment');
+  await press("I've paid it");
+  const from = page.getByLabel('Paid from');
+  expect(await from.locator('option').allInnerTexts()).toEqual(['Sample checking', 'Sample prepaid', 'Sample vault: Rainy day, $30.00 there', "An untracked account"]);
+  await from.selectOption({ label: 'Sample prepaid' });
+  await type('How much did you really pay?', '45');
+  await fits();
+  await press('Save this payment');
+  await press(/was the whole bill/);
+  await type('Why is it different?', 'Made up');
+  await press(/^It's right/);
+  await heading('✓ Sample power is recorded');
+  await open('/savings');
+  await prepaid.getByText('less $45.00 in payments').waitFor();
+  expect(await prepaid.locator('.figure').innerText()).toBe('$5.00');
+  await fits();
+  await open('/payments');
+  await type('Find a payment', 'power');
+  await page.locator('.payment', { hasText: 'paid from Sample prepaid' }).waitFor();
+  await page.locator('.payment', { hasText: '$80.00' }).getByRole('link', { name: /^Correct or remove/ }).click();
+  await page.getByLabel('Paid from').selectOption({ label: "An untracked account" });
+  await page.getByText('No balance in Duewright changes.').waitFor();
+  await fits();
+  await press('Save the correction');
+  await page.locator('.payment', { hasText: "paid from an untracked account" }).waitFor();
+  await fits();
+  await open('/savings');
+  expect(await card.locator('.figure').innerText()).toBe('$950.00');
+  await open('/one-off');
+  await type('What is it?', 'Tow truck');
+  await type('How much?', '5');
+  await press('Next');
+  await press('No, pay it now');
+  await page.getByLabel(/^Sample prepaid/).check();
+  await fits();
 });
 
 it('removes a savings goal that was never used, after saying what the plans put into it', async () => {

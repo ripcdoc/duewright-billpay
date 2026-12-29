@@ -260,6 +260,21 @@ Assumed, please confirm:
 
 1. The balance someone typed in is never changed. What is left is worked out from it, only to show it. Plans still start from the balance typed in at the session.
 2. What is left is the balance, less every payment and transfer from checking that was not ticked as having left when the balance was entered. Ticking one later does not change what is left, because the balance is older than the tick.
-3. With two or more checking accounts, it is shown for the one bills are usually paid from. The one in use stays when another is added. A session's balance is stored in it too. If nobody has said which one it is, the app asks once, on the Savings screen or in a session. A payment does not say yet which account it came from, so all of them are taken off that one.
+3. With two or more checking accounts, it is shown for the one bills are usually paid from. The one in use stays when another is added. A session's balance is stored in it too. If nobody has said which one it is, the app asks once, on the Savings screen or in a session.
 4. In the upgrade, an earlier transfer from checking starts as "not left yet", so the next session asks about it once. If checking was entered by hand after the last session began, nothing recorded before the upgrade is taken off it.
 5. Version 16 of the database picks the account whose balance is the one the last session started from, when only one fits. Nothing that session paid can be off that balance yet, so all of it is taken off, even if the balance was entered by hand during the session.
+
+## Paid from
+
+The owner asked to choose, for each payment, which account in Duewright it came from, or that it came from one that is not tracked. It can be corrected later, also after a session is finished.
+
+Assumed, please confirm:
+
+1. "Paid from" starts with the usual account. A bill's own savings are still used first, unless someone chooses another place. Then all of it comes from that place, and the bill's savings stay.
+2. Money straight from a savings account has to come out of one of its items, so the list shows those items. It lowers the item and the account at once, and is never counted as checking money.
+3. A payment from an account that is not tracked counts as paid, and lowers no balance.
+4. A session still plans with the balance of the usual account only. Paying a bill from somewhere else leaves the money kept for it in that account, as "Not assigned".
+5. Moving savings to a prepaid card lowers the savings at once, and adds to what should be left on the card until its real balance is entered.
+6. With one checking account the question is inside "Paid today by", so nothing is added to the usual steps.
+7. Changing the usual account does not change earlier payments.
+8. The report of a finished month keeps its totals. Only the payment's line shows the corrected account.
