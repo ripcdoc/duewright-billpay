@@ -3,14 +3,12 @@ import { chapters, manualPdf, quickStart } from '../manual.ts';
 import { Row, Screen } from '../ui.tsx';
 
 export function Help({ page }: { page: string | null }) {
-  if (page === 'quick-start' && quickStart) return <QuickStart card={quickStart} />;
+  if (page === 'quick-start') return <QuickStart />;
   const at = Number(page) - 1;
   if (chapters[at]) return <Chapter at={at} />;
   return (
     <Screen title="Help">
-      {quickStart && (
-        <nav className="rows" aria-label="Quick start"><Row href="/help/quick-start" title="Quick-start card" detail="The whole month on one page" icon="check" goes /></nav>
-      )}
+      <nav className="rows" aria-label="Quick start"><Row href="/help/quick-start" title="Quick-start card" detail="The whole month on one page" icon="check" goes /></nav>
       <section>
         <h2>User manual</h2>
         <nav className="rows" aria-label="User manual">{chapters.map((c, i) => <Row key={c.title} href={`/help/${i + 1}`} title={`${i + 1}. ${c.title}`} goes />)}</nav>
@@ -33,9 +31,10 @@ function Chapter({ at }: { at: number }) {
   );
 }
 
-const QuickStart = ({ card }: { card: NonNullable<typeof quickStart> }) => (
+const QuickStart = () => (
   <Screen title="Quick-start card" back="/help">
-    <a href={card.picture} target="_blank" rel="noreferrer"><img className="quick-start" src={card.picture} alt="The quick-start card. The same steps are in the user manual, in words." /></a>
-    {card.pdf && <a className="button" href={card.pdf} download={`${branding.shortName} quick-start card.pdf`}>Save the card as a PDF</a>}
+    <img className="quick-start" src={quickStart} width="2550" height="3300" alt="The quick-start card. The same steps are in the user manual, in words." />
+    <p className="hint">On a phone, spread two fingers to make it bigger. The same steps, in more detail, are in the user manual.</p>
+    <a className="button" href={quickStart} download={`${branding.shortName} quick-start card.png`}>Save the card to print it</a>
   </Screen>
 );

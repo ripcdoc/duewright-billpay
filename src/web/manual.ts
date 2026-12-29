@@ -1,8 +1,8 @@
 import source from '../../docs/manual/manual.html?raw';
 import pdf from '../../docs/duewright-user-manual.pdf?url';
 
-const files = (found: Record<string, unknown>) => Object.entries(found).map(([path, url]) => [path.split('/').at(-1)!, url as string] as const);
-const pictures = new Map(files(import.meta.glob('../../docs/manual/pictures/*.webp', { eager: true, query: '?url', import: 'default' })));
+const found = import.meta.glob<string>('../../docs/manual/pictures/*.webp', { eager: true, query: '?url', import: 'default' });
+const pictures = new Map(Object.entries(found).map(([path, url]) => [path.split('/').at(-1)!, url]));
 
 /** The names the printed manual uses for its parts, and what the app calls the same thing. */
 const CLASSES: Record<string, string> = { side: 'beside', shots: 'beside', tip: 'notice', care: 'notice' };
@@ -21,7 +21,4 @@ export const chapters = [...new DOMParser().parseFromString(source, 'text/html')
 });
 export const manualPdf = pdf;
 
-/** The quick-start card appears in Help as soon as its picture is in docs/quick-start. The PDF beside it is for printing. */
-const cardFiles = files(import.meta.glob('../../docs/quick-start/duewright-quick-start.{png,webp,svg,pdf}', { eager: true, query: '?url', import: 'default' }));
-const picture = cardFiles.find(([name]) => !name.endsWith('.pdf'))?.[1];
-export const quickStart = picture ? { picture, pdf: cardFiles.find(([name]) => name.endsWith('.pdf'))?.[1] ?? null } : null;
+export { default as quickStart } from '../../docs/quick-start/duewright-quick-start.png?url';

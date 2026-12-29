@@ -1168,6 +1168,13 @@ it('shows the version on every page but not in a session, and the manual inside 
     await fits();
   }
   await open('/help');
+  await follow('Quick-start card');
+  await page.waitForFunction(() => document.querySelector<HTMLImageElement>('img.quick-start')?.naturalWidth === 2550);
+  await fits();
+  const card = page.waitForEvent('download');
+  await follow('Save the card to print it');
+  expect((await card).suggestedFilename()).toBe('Duewright quick-start card.png');
+  await open('/help');
   const saved = page.waitForEvent('download');
   await follow('Save the whole manual as a PDF');
   expect((await saved).suggestedFilename()).toBe('Duewright user manual.pdf');
