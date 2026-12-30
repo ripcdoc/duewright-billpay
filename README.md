@@ -48,16 +48,14 @@ These are plans, not promises, and there are no dates. Each links to its issue, 
 **Next**
 
 - **Fixes from real use.** Whatever gets in the way in the first months of paying real bills, and anything unclear in the install guide. ([#1](https://github.com/ripcdoc/duewright-billpay/issues/1))
-
-**After that**
-
-- **Add bills straight from an Excel file.** Today a spreadsheet has to be saved as CSV first, with set column titles. You would upload the Excel file as it is and say which column is which. ([#56](https://github.com/ripcdoc/duewright-billpay/issues/56))
-- **See which payments have cleared.** You would download a file from your bank and upload it, and Duewright would match it to the payments you recorded. It still would not connect to your bank. ([#57](https://github.com/ripcdoc/duewright-billpay/issues/57))
 - **Version 1.0.** The first version we call finished, once it has been through real monthly sessions and every guide has been checked against it. ([#2](https://github.com/ripcdoc/duewright-billpay/issues/2))
 
-**Only an idea so far**
+**Ideas for after 1.0**
 
-- **A way to use Duewright without running your own server.** Nothing is chosen or being built. ([#30](https://github.com/ripcdoc/duewright-billpay/issues/30))
+Nothing here is designed or being built yet.
+
+- **A desktop app.** For people who have a laptop or computer and don't want to set up a server, such as a college student. You would install it like any other program. ([#112](https://github.com/ripcdoc/duewright-billpay/issues/112))
+- **A phone app,** after the desktop one. ([#112](https://github.com/ripcdoc/duewright-billpay/issues/112))
 
 Have an idea? [Suggest it](CONTRIBUTING.md), with made-up amounts only. What is already done is in the [changelog](CHANGELOG.md).
 
