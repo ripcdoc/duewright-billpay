@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { addDays, todayIn } from '../src/money/index.ts';
-import { emailReminders, emailTargetFrom, mailerFor } from '../src/server/email.ts';
+import { emailReminders, emailTargetFrom, mailerFor, senderOf } from '../src/server/email.ts';
 import { sendReminders } from '../src/server/push.ts';
 import { billInput, testServer } from './server.ts';
 
@@ -55,6 +55,19 @@ it('really speaks to a mail server on the same machine', async () => {
   server.close();
   expect(heard).toContain('RCPT TO:<b@example.com>');
   expect(heard.find((l) => l.startsWith('Sample power: due '))).toBeDefined();
+  // What a spam filter sees: who it is from, a real name in the greeting, and that a program sent it.
+  expect(heard[0]).toBe('EHLO example.com');
+  expect(heard).toContain('From: Duewright <bills@example.com>');
+  expect(heard).toContain('MAIL FROM:<bills@example.com>');
+  expect(heard).toContain('Auto-Submitted: auto-generated');
+  expect(heard.join('\n')).toContain('email reminders are on in Duewright');
+});
+
+it('leaves a sender name from the server settings alone, and greets with a domain or not at all', () => {
+  expect(senderOf('Our bills <bills@example.com>')).toEqual({ from: 'Our bills <bills@example.com>', domain: 'example.com' });
+  expect(senderOf('bills@example.com')).toEqual({ from: { name: 'Duewright', address: 'bills@example.com' }, domain: 'example.com' });
+  expect(senderOf('bills@bücher.example').domain).toBe('xn--bcher-kva.example');
+  expect(senderOf('bills@localhost').domain).toBeNull();
 });
 
 it('stays off until it is set up, and refuses half a setup', () => {
