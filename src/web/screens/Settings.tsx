@@ -222,7 +222,6 @@ export function About() {
       )}
       <p>Duewright never moves money and never stores bank logins. You pay at each biller's own site or by phone, then record it here.</p>
       <p>Free software under the GNU AGPL, version 3, with no warranty. <a href={branding.source} target="_blank" rel="noreferrer">Source code and license</a></p>
-      <p className="credit">{branding.credit}</p>
     </Screen>
   );
 }

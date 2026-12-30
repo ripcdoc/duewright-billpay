@@ -31,7 +31,7 @@ import { SignIn } from './screens/SignIn.tsx';
 import { Transfers } from './screens/Transfers.tsx';
 import { TwoStep } from './screens/TwoStep.tsx';
 import { go, isPracticing, setPracticing } from './nav.ts';
-import { Context, Problem, useApp, useSave } from './ui.tsx';
+import { Context, Credit, Problem, useApp, useSave } from './ui.tsx';
 
 const currentPath = () => window.location.hash.slice(1) || '/';
 
@@ -184,6 +184,7 @@ export function App() {
           <Bars />
           <main key={path}>{screenFor(path)}</main>
           {!inSession && <footer><Version /></footer>}
+          {path === '/about' && <Credit />}
           {!inSession && <Tabs path={path} />}
         </div>
       </div>

@@ -37,7 +37,7 @@ The brand kit is final. Apply these rules on every screen, including the sign-in
 - Logo files are in `assets/brand/logo/`. Never redraw, recolor or stretch them. Use `duewright-white.svg` on dark backgrounds.
 - Colors: plum `#4A2E4F`, gold `#EFAF45`, warm white `#F9F5F0`. Gold is an accent only, never text on a light background.
 - Font: Fraunces from `public/fonts/`, 700 for "Duewright", 300 for "Billpay" and the tagline. Keep its `LICENSE` beside it. Never load fonts from Google.
-- Show "by NoBull IT Solutions" only on the sign-in screen, the About screen and the README footer, small and quiet.
+- Show "by NoBull IT Solutions" only on the sign-in screen, the About screen and the README footer, small and quiet, centered at the very bottom.
 - The mascot is Dewey Hoot, in `assets/brand/mascot/`. Follow the README there. Put him on the onboarding welcome card and on empty screens (`EmptyState`), and later in the user guide. Never on overdue, shortfall, error or offline screens. He is not the logo or the app icon. Never redraw, recolor or stretch him, or show him larger than 636 x 825.
 - Files in `public/` are served from `/`. Every page head needs the lines in `assets/brand/head.html`.
 - The service worker (`public/sw.js`) may store only the files in its own list. Never let it store household data.

@@ -111,4 +111,4 @@ Copyright © 2026 NoBull IT Solutions.
 
 ---
 
-<sub>by NoBull IT Solutions</sub>
+<p align="center"><sub>by NoBull IT Solutions</sub></p>

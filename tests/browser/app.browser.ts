@@ -93,6 +93,39 @@ async function answerBalances(checking: string) {
   await heading("Choose this month's plan");
 }
 
+it('keeps the NoBull credit centered at the bottom of the sign-in and About screens, and nowhere else', async () => {
+  const credit = page.locator('.credit');
+  /** How far the credit is from the bottom of what is above the tabs, and from the middle of its column. */
+  const place = () => credit.evaluate((e) => {
+    const words = document.createRange();
+    words.selectNodeContents(e);
+    const [box, text, column] = [e.getBoundingClientRect(), words.getBoundingClientRect(), e.parentElement!.getBoundingClientRect()];
+    const tabs = document.querySelector('.tabs');
+    const below = tabs && getComputedStyle(tabs).display !== 'none' ? tabs.getBoundingClientRect().height : 0;
+    const end = Math.max(document.documentElement.scrollHeight, window.innerHeight);
+    return { gap: Math.abs(end - below - (box.bottom + window.scrollY)), off: Math.abs((text.left + text.right) / 2 - (column.left + column.right) / 2) };
+  });
+  const check = async () => {
+    for (const [width, height] of [[360, 740], [360, 1600], [1280, 800], [1280, 1600]] as const) {
+      await page.setViewportSize({ width, height });
+      await credit.scrollIntoViewIfNeeded();
+      const { gap, off } = await place();
+      expect(gap, `${width} x ${height}, from the bottom`).toBeLessThanOrEqual(1);
+      expect(off, `${width} x ${height}, from the middle`).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 360, height: 740 });
+  };
+  await open('/');
+  await heading('Welcome. Who are you?');
+  await check();
+  await createAccount();
+  expect(await credit.count()).toBe(0);
+  await open('/about');
+  await heading('About');
+  await check();
+  await fits();
+});
+
 it('13: an empty install is set up on screen and runs a session', async () => {
   await createAccount();
   expect(await page.getByRole('img', { name: /Dewey Hoot/ }).count()).toBe(1);

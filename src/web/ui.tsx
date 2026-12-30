@@ -188,6 +188,9 @@ export const BigLogo = () => (
   </>
 );
 
+/** Who makes Duewright, centered at the very bottom. Only on the sign-in and About screens. */
+export const Credit = () => <p className="credit">{branding.credit}</p>;
+
 /** For a screen with nothing on it yet. Never for overdue bills, shortfalls or errors. */
 export const EmptyState = ({ children }: { children: ReactNode }) => (
   <div className="empty">

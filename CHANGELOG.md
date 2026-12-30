@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+- **"by NoBull IT Solutions" is centered at the bottom** of the sign-in and About screens.
+
 ## 0.21.1
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot. As with every update, finish or cancel an open bill session first.

@@ -12,7 +12,7 @@ export const branding = {
   shortName: 'Duewright',
   tagline: "You pay what's due. It sees what's coming.",
   shortTagline: "Pay what's due. See what's coming.",
-  /** Only on the sign-in and About screens, small and quiet. */
+  /** Only on the sign-in and About screens, small and quiet, centered at the bottom. */
   credit: 'by NoBull IT Solutions',
   /** People who use Duewright over a network must be able to find its source. A changed version must point to its own. */
   source: 'https://github.com/ripcdoc/duewright-billpay',
