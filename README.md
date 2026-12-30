@@ -48,7 +48,6 @@ These are plans, not promises, and there are no dates. Each links to its issue, 
 **Next**
 
 - **Fixes from real use.** Whatever gets in the way in the first months of paying real bills, and anything unclear in the install guide. ([#1](https://github.com/ripcdoc/duewright-billpay/issues/1))
-- **Version 1.0.** The first version we call finished, once it has been through real monthly sessions and every guide has been checked against it. ([#2](https://github.com/ripcdoc/duewright-billpay/issues/2))
 
 **Ideas for after 1.0**
 
@@ -57,7 +56,7 @@ Nothing here is designed or being built yet.
 - **A desktop app.** For people who have a laptop or computer and don't want to set up a server, such as a college student. You would install it like any other program. ([#112](https://github.com/ripcdoc/duewright-billpay/issues/112))
 - **A phone app,** after the desktop one. ([#112](https://github.com/ripcdoc/duewright-billpay/issues/112))
 
-Have an idea? [Suggest it](CONTRIBUTING.md), with made-up amounts only. What is already done is in the [changelog](CHANGELOG.md).
+Have an idea? [Suggest it](CONTRIBUTING.md), with made-up amounts only. Questions are welcome in [Discussions](https://github.com/ripcdoc/duewright-billpay/discussions). What is already done is in the [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -76,7 +75,7 @@ Want to look around first? A new install offers sample data that is removed in o
 
 ## Before you rely on it
 
-This is an early version, first used for real in January 2027. Keep backups on other hardware, and test restoring one. Keep it off the public internet: the install guide uses Tailscale, so only the people you choose can reach it. It is a planning tool, not financial advice.
+Version 1.0 is young: it has been through its first real bill session, not yet through a whole year. Keep backups on other hardware, and test restoring one. Keep it off the public internet: the install guide uses Tailscale, so only the people you choose can reach it. It is a planning tool, not financial advice.
 
 Found a problem? See [how to report it](CONTRIBUTING.md), with made-up amounts only. Report security problems [privately](SECURITY.md). What has and has not been checked for people who need large text, strong contrast or a screen reader is under [accessibility](ACCESSIBILITY.md).
 
