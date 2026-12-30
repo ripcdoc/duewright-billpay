@@ -188,11 +188,11 @@ export const BigLogo = () => (
   </>
 );
 
-/** Who makes Duewright, centered at the very bottom. Only on the sign-in and About screens. */
-export const Credit = () => (
+/** Who makes Duewright, centered at the very bottom. Only on the sign-in and About screens. `alwaysDark` is for the sign-in page, where it stands on dark ground in light mode too. */
+export const Credit = ({ alwaysDark = false }: { alwaysDark?: boolean }) => (
   <p className="credit">
-    <img className="on-light" src={branding.creditLogo.onLight} width="176" height="176" alt="" />
-    <img className="on-dark" src={branding.creditLogo.onDark} width="176" height="176" alt="" />
+    {!alwaysDark && <img className="on-light" src={branding.creditLogo.onLight} width="176" height="176" alt="" />}
+    <img className={alwaysDark ? undefined : 'on-dark'} src={branding.creditLogo.onDark} width="176" height="176" alt="" />
     <span>{branding.credit}</span>
   </p>
 );

@@ -30,12 +30,13 @@ const TEXT: Array<[text: string, behind: string[]]> = [
   ['alert', ['page', 'surface', 'tint', 'gold-tint', 'red-tint']],
   ['ok', ['page', 'surface', 'green-tint']],
   ['on-fill', ['fill', 'fill-hover', 'alert', 'alert-hover']],
-  ['white', ['plum', 'plum-hover']],
+  ['white', ['plum', 'plum-hover', 'sky-top', 'sky-high', 'ground', 'menu-end']],
+  ['on-gold', ['gold', 'gold-hover']],
 ];
 it.each([['light', light], ['dark', dark]])('keeps text and marks easy to tell apart in %s', (_, colors) => {
   for (const [text, behind] of TEXT) for (const b of behind) expect(contrast(colors, text, b), `${text} on ${b}`).toBeGreaterThanOrEqual(4.5);
   // Field borders and bars are not text, so 3 to 1 is enough.
-  for (const [mark, b] of [['border', 'surface'], ['fill', 'line'], ['ok', 'line'], ['fill', 'surface']] as const) {
+  for (const [mark, b] of [['border', 'surface'], ['fill', 'line'], ['fill-end', 'line'], ['ok', 'line'], ['fill', 'surface']] as const) {
     expect(contrast(colors, mark, b), `${mark} on ${b}`).toBeGreaterThanOrEqual(3);
   }
 });
@@ -43,7 +44,7 @@ it.each([['light', light], ['dark', dark]])('keeps text and marks easy to tell a
 it('names every color by its job, so no screen stays light in the dark', () => {
   const rules = css.slice(css.indexOf('*, *::before'));
   expect(rules).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(/i);
-  const alwaysPlum = /^\s*(\.panel|\.pay-card|\.top|\.side|\.sky|body \{ background: var\(--white\))/;
+  const alwaysPlum = /^\s*(\.panel|\.pay-card|\.top|\.side|\.sky|\.door|\.hero|body \{ background: var\(--white\))/;
   const wrong = rules.split('\n').filter((line) => /var\(--(plum|white|warm-white)\)/.test(line) && !alwaysPlum.test(line));
   expect(wrong).toEqual([]);
 });
