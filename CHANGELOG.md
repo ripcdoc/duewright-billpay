@@ -4,7 +4,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## Unreleased
 
-- **"by NoBull IT Solutions" is centered at the bottom** of the sign-in and About screens.
+- **"by NoBull IT Solutions" is centered at the bottom, with the company logo,** on the sign-in and About screens.
 
 ## 0.21.1
 

@@ -123,6 +123,15 @@ it('keeps the NoBull credit centered at the bottom of the sign-in and About scre
   await open('/about');
   await heading('About');
   await check();
+  // The bull's head is there once, in the version made for the background.
+  for (const [colorScheme, file] of [['light', /nobull-mark-(?!on-dark)/], ['dark', /nobull-mark-on-dark/]] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, colorScheme);
+    const shown = credit.locator('img:visible');
+    expect(await shown.count(), colorScheme).toBe(1);
+    expect(await shown.getAttribute('src')).toMatch(file);
+    expect(await shown.evaluate((e: HTMLImageElement) => e.decode().then(() => e.naturalWidth))).toBe(176);
+  }
   await fits();
 });
 
