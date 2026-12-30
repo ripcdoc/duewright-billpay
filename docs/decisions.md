@@ -305,3 +305,11 @@ Assumed, please confirm:
 6. With one checking account the question is inside "Paid today by", so nothing is added to the usual steps.
 7. Changing the usual account does not change earlier payments.
 8. The report of a finished month keeps its totals. Only the payment's line shows the corrected account.
+
+The owner decided that the payments list names the account on every payment, also the usual one.
+
+Assumed, please confirm:
+
+1. It is named even when there is only one checking account. Savings and untracked accounts can still pay a bill, so the name is never a given.
+2. A payment from before the account was kept shows the usual account, because its money is already counted against that one.
+3. The printed report of a month names the account on every payment too. The year report and a bill's monthly amounts are totals, so they name none.

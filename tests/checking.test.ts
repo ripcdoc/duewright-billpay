@@ -162,7 +162,16 @@ describe('with a second checking account, such as a prepaid card', () => {
     await send('PUT', `/api/accounts/${account('Prepaid').id}/balance`, { realCents: 1_000, changes: {}, clearedIds: [state.uncleared.find((u) => u.label === 'Power')!.id] });
     expect([since()!.paidCents, since('Prepaid')!.paidCents]).toEqual([1_000, 0]);
     const report = (await s.send('GET', `/api/reports/${monthOf(today)}`)).json() as { payments: Array<{ label: string; source: string; account: string | null }> };
-    expect(report.payments.map((p) => [p.label, p.source, p.account])).toEqual([['Power', 'checking', 'Prepaid'], ['Water', 'other', null], ['Gas', 'checking', null]]);
+    expect(report.payments.map((p) => [p.label, p.source, p.account])).toEqual([['Power', 'checking', 'Prepaid'], ['Water', 'other', null], ['Gas', 'checking', 'Checking']]);
+    // The list of payments says the same, also once the account is closed.
+    const listed = async () => ((await s.send('GET', '/api/payments')).json() as Array<{ label: string; account: string | null }>).map((p) => [p.label, p.account]).sort();
+    const all = [['Gas', 'Checking'], ['Power', 'Prepaid'], ['Water', null]];
+    expect(await listed()).toEqual(all);
+    s.db.prepare("UPDATE accounts SET closed_on = ? WHERE name = 'Prepaid'").run(today);
+    expect(await listed()).toEqual(all);
+    // Recorded before accounts were kept: it counts as from the usual one.
+    s.db.prepare("UPDATE payments SET account_id = NULL WHERE label = 'Gas'").run();
+    expect(await listed()).toEqual(all);
   });
   it('pays a bill from a savings item, and puts it back when the payment is removed', async () => {
     const vault = () => [account('Vault').balanceCents, state.funds[0]!.balanceCents];
@@ -174,6 +183,7 @@ describe('with a second checking account, such as a prepaid card', () => {
     expect(vault()).toEqual([20_000, 20_000]);
     await send('POST', '/api/pay', body);
     expect([vault(), since()!.paidCents, state.unclearedCents]).toEqual([[12_000, 12_000], 0, 0]);
+    expect((await s.send('GET', '/api/payments')).json()).toMatchObject([{ fromFundCents: 8_000, savings: 'Vault' }]);
     expect((await s.send('PUT', `/api/payments/${body.id}`, { amountCents: 25_000, paidOn: today, payerId: me, confirmation: null })).statusCode).toBe(400);
     await send('POST', `/api/payments/${body.id}/remove`);
     expect([vault(), state.bills[0]!.nextDue]).toEqual([[20_000, 20_000], today]);

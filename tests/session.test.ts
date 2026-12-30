@@ -241,7 +241,7 @@ describe('the report for a finished month', () => {
       .toEqual([['Power', 'paid', 8_000, null], ['Blue', 'skipped', 2_500, 'Next week']]);
     expect(first.summary.goals).toEqual([
       { label: 'Emergency', balanceCents: 50_000, goalCents: 100_000 }, { label: 'Insurance', balanceCents: 10_000 + transfer.totalCents, goalCents: 60_000 }]);
-    expect(first.payments).toEqual([{ key: item(state, 'Power').key, label: 'Power', amountCents: 9_000, fromFundCents: 0, source: 'checking', account: null, paidOn: today, paidBy: 'Alex', confirmation: 'A-1', note: null }]);
+    expect(first.payments).toEqual([{ key: item(state, 'Power').key, label: 'Power', amountCents: 9_000, fromFundCents: 0, source: 'checking', savings: null, account: null, paidOn: today, paidBy: 'Alex', confirmation: 'A-1', note: null }]);
     // Paying the skipped card later, and something unexpected, are listed apart. The month itself stays as it was.
     await s.ok('POST', '/api/pay', payFor(item(state, 'Blue').key, 4_000));
     await s.ok('POST', '/api/one-offs', { id: paymentId(), label: 'Tow truck', amountCents: 6_000, source: 'emergency', paidOn: today, payerId: me, confirmation: null });

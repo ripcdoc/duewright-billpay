@@ -321,6 +321,10 @@ export function paidFromOf(db: Db, key: string): PaidFrom {
   } else if (key.startsWith('account:') && readAccounts(db).some((a) => a.id === id && a.type === 'checking')) return { source: 'checking', accountId: id, fund: null };
   throw new UserError('Choose where it was paid from', 404);
 }
+/** Names where each payment `p` came from. `PLACES` goes with the columns, `PLACE_JOINS` with the tables, and `@billsFrom` is the usual account, or null. */
+export const PLACES = 'p.source, p.from_fund_cents AS fromFundCents, savings.name AS savings, checking.name AS account';
+export const PLACE_JOINS = `LEFT JOIN accounts savings ON savings.id = p.from_account_id
+  LEFT JOIN accounts checking ON p.source <> 'other' AND checking.id = coalesce(p.account_id, @billsFrom)`;
 /** Takes a payment out of a savings item that someone chose for it. */
 export function takeFromFund(funds: Fund[], fund: Fund, cents: number): Fund[] {
   const now = funds.find((f) => f.id === fund.id)!;

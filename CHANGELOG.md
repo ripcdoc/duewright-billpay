@@ -5,6 +5,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 ## Next version (not released yet)
 
 - **Reminder emails now say they are from "Duewright",** not only an address, and say why you get them. They also introduce themselves properly to the mail server. If one lands in the spam folder, Settings, Reminders by email shows what to do.
+- **Every payment names the account it was paid from.** Under More, Payments, and in the report of a month, that now includes your usual account, an untracked one, and an account you closed since. You can search by account name, and the spreadsheet has a new last column, "Paid from".
 
 ## 0.21.2
 
