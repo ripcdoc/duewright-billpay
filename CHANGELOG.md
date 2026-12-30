@@ -4,6 +4,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 
 ## Unreleased
 
+- **"by NoBull IT Solutions" is centered at the bottom, with the company logo,** on the sign-in and About screens.
 - **Fixed: the update notice in the menu was hard to read on a computer.** In light mode it was white text on a pale background until the mouse was over it.
 
 ## 0.21.1

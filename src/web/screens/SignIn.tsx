@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { AppState } from '../../server/store.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
-import { Field, Form } from '../ui.tsx';
+import { Credit, Field, Form } from '../ui.tsx';
 
 /** Around everything a person sees before signing in. Anyone can open it, so it never shows names, figures or the version. */
 const Door = ({ children }: { children: ReactNode }) => (
@@ -15,10 +15,10 @@ const Door = ({ children }: { children: ReactNode }) => (
       </div>
       <div className="sunrise"><img src={branding.mascot.image} width="636" height="825" alt="" /></div>
     </header>
-    <main className="stack">
-      {children}
-      <p className="credit">{branding.credit}</p>
-    </main>
+    <div className="door-side">
+      <main className="stack">{children}</main>
+      <Credit />
+    </div>
   </div>
 );
 

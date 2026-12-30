@@ -111,4 +111,10 @@ Copyright © 2026 NoBull IT Solutions.
 
 ---
 
-<sub>by NoBull IT Solutions</sub>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo/nobull-mark-on-dark.png">
+    <img src="assets/brand/logo/nobull-mark.png" width="36" alt="">
+  </picture>
+  <br><sub>by NoBull IT Solutions</sub>
+</p>
