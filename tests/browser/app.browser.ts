@@ -612,6 +612,83 @@ it('removes a savings goal that was never used, after saying what the plans put 
   expect(await page.getByText('Holidays and gifts').count()).toBe(0);
 });
 
+it('asks only for set-aside amounts that have a savings goal, and never hides one that is still in a plan', async () => {
+  await createAccount();
+  const send = (method: string, url: string, body?: object) => page.evaluate(async ([m, u, b]) => {
+    const reply = await fetch(u!, { method: m!, headers: { 'x-duewright': '1', ...(b && { 'content-type': 'application/json' }) }, ...(b && { body: b }) });
+    if (!reply.ok) throw new Error(`${u}: ${await reply.text()}`);
+    return reply.json();
+  }, [method, url, body && JSON.stringify(body)] as const);
+  const vault = (await send('POST', '/api/accounts', { name: 'Sample vault', type: 'vault', lastFour: null, ableFeatures: false })).accounts[0].id;
+  const addGoal = (kind: string, label: string) => send('POST', '/api/funds', { kind, label, accountId: vault, targetCents: 50_000 });
+  const plan = (over: object) => send('PUT', '/api/plans/normal', { name: 'Normal', settings: { livingCents: 40_000, holidayCents: 0, unexpectedCents: 0, emergencyCents: 10_000, extraCard: { mode: 'rest' }, ...over } });
+  const all = ['Holiday or special set-aside', 'Unexpected expenses', 'Emergency fund'];
+  const shown = async () => {
+    await page.getByLabel('Living money to keep back').waitFor({ state: 'attached' });
+    const there = await Promise.all(all.map((name) => page.getByLabel(name).count()));
+    return all.filter((_, i) => there[i]! > 0);
+  };
+  const visit = async (path: string) => { await open(path); await page.reload(); };
+
+  // Nothing to put money in yet.
+  await plan({ emergencyCents: 0 });
+  await visit('/plans/normal');
+  expect(await shown()).toEqual([]);
+  await page.getByText('first add a goal for it').waitFor();
+  await fits();
+
+  await addGoal('emergency', 'Rainy day');
+  for (const [kind, label] of [['unexpected', 'Surprises'], ['holiday', 'Gifts']] as const) await addGoal(kind, label);
+  await plan({ holidayCents: 2_500, unexpectedCents: 3_000 });
+  await visit('/month');
+  expect(await shown()).toEqual(all);
+  await type('Money in checking on bill day', '1000');
+  await heading('Unexpected expenses and emergency fund');
+
+  for (const label of ['Surprises', 'Gifts']) {
+    const { funds } = await send('GET', '/api/state');
+    await send('POST', `/api/funds/${funds.find((f: { label: string }) => f.label === label).id}/remove`);
+  }
+  for (const path of ['/plans/normal', '/plans/new', '/month']) {
+    await visit(path);
+    expect(await shown(), path).toEqual(['Emergency fund']);
+    expect(await page.getByText('first add a goal for it').count()).toBe(0);
+  }
+  await page.getByText('Change amounts for this month only').click();
+  await type('Money in checking on bill day', '1000');
+  await page.getByRole('heading', { name: 'Emergency fund', exact: true }).waitFor();
+  expect(await page.getByText('Unexpected expenses').count()).toBe(0);
+  // 1000 less 400 living money and 100 for the emergency fund.
+  await page.locator('.panel', { hasText: 'Left over' }).getByText('$500.00').waitFor();
+  await fits();
+
+  // An amount saved without a goal, such as from a phone that still had the old form open, is in plain sight.
+  await plan({ holidayCents: 2_500 });
+  await visit('/month');
+  expect(await shown()).toEqual(['Holiday or special set-aside', 'Emergency fund']);
+  await page.getByText('Change amounts for this month only').click();
+  await page.getByText('There is no savings goal for this').waitFor();
+  await type('Money in checking on bill day', '1000');
+  await page.locator('.panel', { hasText: 'Left over' }).getByText('$475.00').waitFor();
+  await fits();
+  // It does not disappear while someone empties it.
+  await type('Holiday or special set-aside', '0');
+  await page.locator('.panel', { hasText: 'Left over' }).getByText('$500.00').waitFor();
+  expect(await shown()).toEqual(['Holiday or special set-aside', 'Emergency fund']);
+  await plan({});
+
+  // In a session too, and it comes back with the goal.
+  await open('/session');
+  await page.reload();
+  await press('Start for real');
+  await answerBalances('1000');
+  expect(await shown()).toEqual(['Emergency fund']);
+  await addGoal('unexpected', 'Surprises');
+  await page.reload();
+  await heading("Choose this month's plan");
+  expect(await shown()).toEqual(['Unexpected expenses', 'Emergency fund']);
+});
+
 it('signs in with a second step, and warns when backups stop', async () => {
   await createAccount();
   await open('/settings');
