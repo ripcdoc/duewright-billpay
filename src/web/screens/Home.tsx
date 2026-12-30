@@ -3,7 +3,7 @@ import { activeCardDue, activeDue, amountDue, cardMinimum, addDays, duesUntil, f
 import type { Reminder } from '../../money/index.ts';
 import { comeBackTo } from '../nav.ts';
 import { Icon } from '../icons.tsx';
-import { count, EmptyState, Goal, minimumPaid, Notice, partPaid, Row, Screen, showSession, useApp } from '../ui.tsx';
+import { count, EmptyState, Goal, minimumPaid, Notice, partPaid, Row, showSession, useApp } from '../ui.tsx';
 import { CardRow } from './Cards.tsx';
 import { RefillRow } from './Refill.tsx';
 import { describeReminder } from './Reminders.tsx';
@@ -45,7 +45,16 @@ export function Home() {
     return goal !== null && goal > 0 && !bill?.endDate ? [{ f, goal }] : [];
   });
   return (
-    <Screen title={`Hello, ${state.me.name}`} wide>
+    <div className="stack wide">
+      <div className="hero">
+        <h1>Hello, {state.me.name}</h1>
+        {state.bills.length > 0 && (
+          <div className="panel">
+            {!session && <p>It asks one thing at a time and saves as you go. You can stop whenever you like and carry on later.</p>}
+            <a className="button" href="#/session">{session ? `Carry on with ${showSession(session.month)}` : `Start the ${showSession(state.nextSession)} session`}</a>
+          </div>
+        )}
+      </div>
       {!settings.setupDone && !settings.sampleData && !state.practice && <Notice><a href="#/setup">Finish setting up</a></Notice>}
       {settings.setupDone && !settings.billDaySet && !settings.sampleData && <Notice>First, <a href="#/settings">set your bill day</a>, so savings are worked out correctly.</Notice>}
       {state.backupLate && state.bills.length > 0 && !state.practice && (
@@ -58,15 +67,7 @@ export function Home() {
       {state.bills.length === 0 && <EmptyState>No bills yet. <a href="#/bills/new">Add one</a>, <a href="#/import-bills">use a spreadsheet</a>, or <a href="#/import">bring them in from the old app</a>.</EmptyState>}
       <div className="page-grid">
         <div className="stack">
-          {state.bills.length > 0 && (
-            <div className="buttons">
-              <div className="panel">
-                {!session && <p>It asks one thing at a time and saves as you go. You can stop whenever you like and carry on later.</p>}
-                <a className="button" href="#/session">{session ? `Carry on with ${showSession(session.month)}` : `Start the ${showSession(state.nextSession)} session`}</a>
-              </div>
-              <a className="button" href="#/one-off">Something came up</a>
-            </div>
-          )}
+          {state.bills.length > 0 && <a className="button" href="#/one-off">Something came up</a>}
           {shown.length > 0 && (
             <section>
               <h2>Needs attention</h2>
@@ -110,6 +111,6 @@ export function Home() {
           )}
         </div>
       </div>
-    </Screen>
+    </div>
   );
 }

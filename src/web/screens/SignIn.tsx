@@ -13,12 +13,10 @@ const Door = ({ children }: { children: ReactNode }) => (
         <img className="logo" src={branding.logo.onDark} width="743" height="104" alt={branding.fullName} />
         <p>{branding.tagline}</p>
       </div>
-      <div className="sunrise"><img src={branding.mascot.image} width="636" height="825" alt="" /></div>
+      <div className="dewey"><img src={branding.mascot.image} width="636" height="825" alt="" /></div>
     </header>
-    <div className="door-side">
-      <main className="stack">{children}</main>
-      <Credit />
-    </div>
+    <main className="stack">{children}</main>
+    <Credit alwaysDark />
   </div>
 );
 

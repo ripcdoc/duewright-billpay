@@ -244,13 +244,26 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 ## Assumed, please confirm (sign-in page and signing out)
 
 1. Dewey Hoot is on the sign-in page too. The brand rules name the welcome card, empty screens and the user guide, and rule out overdue, shortfall, error and offline screens. He stays in the picture when a wrong password is typed; the message itself is beside the form.
-2. The picture uses only the logo, Dewey Hoot and a plain half circle for the logo's rising sun.
+2. The picture is the sunrise described under "The sunrise look".
 3. "Sign out" in the menu acts at once, without asking. It is left out during a session, like the rest of the menu.
+
+## The sunrise look
+
+The owner found the screens a little boring and chose this look from three on 2026-12-30: a sunrise over hills and pines, with a starry night in dark mode.
+
+Assumed, please confirm:
+
+1. The picture is only on the sign-in page and behind the greeting on Home. Lists, amounts and the steps of a session stay plain.
+2. Messages about backups or reminder emails that stopped come right below the picture on Home.
+3. The sun no longer rises when the sign-in page opens. Nothing in the picture moves.
+4. Printed pages leave the picture out.
 
 ## Assumed, please confirm (removing a savings goal)
 
 1. Only emergency, unexpected or holiday money that never held anything can be removed. One with a history stays, because old records point to it.
 2. Removing it sets its amount to $0.00 in every plan, after the screen names those plans. Otherwise that money would be kept back in checking each month with no place to go. It is not added to another goal by itself.
+3. The owner asked for the boxes of a removed goal to go (2026-12-30). Plans, "Plan a month" and the session ask only for amounts that have a goal. The emergency fund follows the same rule.
+4. An amount that is in a plan without a goal is still shown, with a note. It is kept back in checking as before, not offered to a card.
 
 ## Assumed, please confirm (changes during an open session)
 
