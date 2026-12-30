@@ -7,7 +7,10 @@
 
 <p align="center"><strong>You pay what's due. It sees what's coming.</strong></p>
 
-https://github.com/user-attachments/assets/def121da-4f1d-4f8d-a19b-3f17524d01ab
+<p align="center">
+  <a href="https://duewright.nobull-it.com/#video"><img src="docs/video-poster.jpg" alt="Watch the one-minute video on the Duewright website" width="640"></a>
+  <br><a href="https://duewright.nobull-it.com/#video">Watch the one-minute video</a>
+</p>
 
 Duewright is a bill-pay planner for a household, on a server you run yourself. Once a month, or on each payday, it walks you through your bills one at a time. In between, it saves a little toward the big ones, so a yearly bill is not a surprise.
 
