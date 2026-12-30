@@ -2,10 +2,13 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Unreleased
+## 0.21.2
+
+The database is not changed from 0.21.1. As with every update, finish or cancel an open bill session first.
 
 - **"by NoBull IT Solutions" is centered at the bottom, with the company logo,** on the sign-in and About screens.
 - **Fixed: the update notice in the menu was hard to read on a computer.** In light mode it was white text on a pale background until the mouse was over it.
+- **A supporting package was updated** because it had a published security warning.
 
 ## 0.21.1
 
