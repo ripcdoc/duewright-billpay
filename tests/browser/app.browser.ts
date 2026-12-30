@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import type { Browser, Page } from 'playwright-core';
+import type { Browser, Locator, Page } from 'playwright-core';
 import Database from 'better-sqlite3';
 import { addMonths, monthOf } from '../../src/money/index.ts';
 import { codeAt, stepOf } from '../../src/server/two-step.ts';
@@ -59,6 +59,17 @@ const fits = async () => {
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `s-${String(++shots).padStart(2, '0')}.png`), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth), page.url()).toBeLessThanOrEqual(360);
 };
+/** How far the text stands out from what is really behind it, as drawn. 4.5 is the least that is easy to read. */
+const contrastOf = (place: Locator) => place.evaluate((e) => {
+  const numbers = (color: string) => color.match(/[\d.]+/g)!.map(Number);
+  let behind: Element = e;
+  while (numbers(getComputedStyle(behind).backgroundColor)[3] === 0) behind = behind.parentElement!;
+  const [low, high] = [getComputedStyle(e).color, getComputedStyle(behind).backgroundColor].map((color) => {
+    const [r, g, b] = numbers(color).map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  }).sort((x, y) => x - y);
+  return (high! + 0.05) / (low! + 0.05);
+});
 const day = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
 async function createAccount() {
@@ -1367,7 +1378,23 @@ it('shows the version on every page but not in a session, and the manual inside 
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.locator('nav.side').getByRole('link', { name: /Version 9\.9\.9/ }).waitFor();
   expect(await page.locator('nav.side .version').evaluate((e) => e.getBoundingClientRect().bottom)).toBeLessThanOrEqual(600);
-  await page.setViewportSize({ width: 360, height: 740 });
+  // It has to be readable before anyone points at it, not only then, in light and dark and in both layouts.
+  for (const [width, place] of [[1280, 'nav.side'], [360, 'footer']] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    const notice = page.locator(`${place} .version.newer`);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, colorScheme);
+      await page.mouse.move(width / 2, 5);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      expect(await contrastOf(notice), `${place}, ${colorScheme}`).toBeGreaterThanOrEqual(4.5);
+      await notice.focus();
+      expect(await contrastOf(notice), `${place}, ${colorScheme}, keyboard focus`).toBeGreaterThanOrEqual(4.5);
+      await notice.hover();
+      expect(await contrastOf(notice), `${place}, ${colorScheme}, mouse over it`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
 
   await open('/more');
   await follow('Help');

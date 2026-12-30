@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+- **Fixed: the update notice in the menu was hard to read on a computer.** In light mode it was white text on a pale background until the mouse was over it.
+
 ## 0.21.1
 
 The database is upgraded the first time this version starts. The app copies it first. To go back to an earlier version, restore that copy or a snapshot. As with every update, finish or cancel an open bill session first.
