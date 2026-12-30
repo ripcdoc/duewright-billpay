@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Next version (not released yet)
+
+- **Reminder emails now say they are from "Duewright",** not only an address, and say why you get them. They also introduce themselves properly to the mail server. If one lands in the spam folder, Settings, Reminders by email shows what to do.
+
 ## 0.21.2
 
 The database is not changed from 0.21.1. As with every update, finish or cancel an open bill session first.

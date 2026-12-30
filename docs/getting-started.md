@@ -101,6 +101,7 @@ Under **More, Settings, Reminders by email**, choose who provides your email, fo
 - Gmail, Yahoo and iCloud are filled in for you. Outlook.com and Hotmail cannot send the reminders, but they can get them.
 - Up to five addresses can get them. They name the bill and the date, never an amount.
 - If a reminder cannot be sent, the home screen says so.
+- If a message lands in the spam folder, mark it as not spam and add the sending address to your contacts.
 - Changing your Google password cancels its app passwords. Make a new one and enter it here.
 
 ## Due dates in your calendar
