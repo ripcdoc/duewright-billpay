@@ -979,6 +979,8 @@ it('sets up reminders by email without touching the server, and sends a test', a
   await page.getByText('✓ It is on.').waitFor();
   await press('Send test');
   await page.getByText('✓ Sent.').waitFor();
+  await page.getByText('It went to the spam folder').click();
+  await page.getByText('Add bills@example.com to your contacts.').waitFor();
   expect(heard).toContain('RCPT TO:<sam@example.com>');
   await fits();
   mail.close();

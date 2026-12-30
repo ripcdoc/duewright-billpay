@@ -31,6 +31,8 @@ const PROVIDERS: Record<string, Provider> = {
     </ol>
   ) },
 };
+/** Settings made on the server may have a name in front of the address. */
+const senderAddress = (from: string) => /<([^<>]+)>/.exec(from)?.[1] ?? from;
 const OTHER = 'other';
 const OUTLOOK = 'outlook';
 /** A separate sign-in name only has a box under "Another provider". */
@@ -147,6 +149,14 @@ export function EmailReminders() {
             setState(await api('GET', '/api/state'));
             setDone('test');
           }); }}>{busy ? 'One moment…' : 'Send test'}</button>
+          <details>
+            <summary>It went to the spam folder</summary>
+            <p>Do these two things in the mail account that gets the reminders. Each person who gets them does this once.</p>
+            <ol>
+              <li>Open the message and mark it as not spam.</li>
+              <li>Add {senderAddress(view.from)} to your contacts. Gmail then normally keeps its messages out of spam.</li>
+            </ol>
+          </details>
           <p role="status">{done === 'test' && '✓ Sent. If you do not see it in a few minutes, look in the spam folder.'}</p>
           <button disabled={busy} onClick={() => { setDone(''); setChanging(true); }}>Change the settings</button>
           <button disabled={busy} onClick={() => switchTo('off')}>Turn it off</button>

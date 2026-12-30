@@ -1,3 +1,4 @@
+import { domainToASCII } from 'node:url';
 import { createTransport } from 'nodemailer';
 import type { Db } from './db.ts';
 import { sendNew } from './push.ts';
@@ -18,20 +19,30 @@ export function emailTargetFrom(env: Record<string, string | undefined>): EmailT
   return { host, port, user: user || null, password: password || null, from, to };
 }
 
+/** The From line, with a name unless the server's settings already give one, and the domain to greet the mail server with. */
+export function senderOf(from: string) {
+  const domain = domainToASCII(/@([^@\s<>]+)>?\s*$/.exec(from)?.[1] ?? '');
+  return { from: /^[^\s<>]+$/.test(from) ? { name: 'Duewright', address: from } : from, domain: domain.includes('.') ? domain : null };
+}
+
 export function mailerFor(target: EmailTarget): Mailer {
   // A mail server on this machine often has no certificate, and nothing crosses a network to reach it.
   const local = ['localhost', '127.0.0.1', '::1'].includes(target.host);
+  const { from, domain } = senderOf(target.from);
   const transport = createTransport({
+    // Without this, the greeting is [127.0.0.1], as the machine or container rarely has a full name of its own.
+    ...(domain && { name: domain }),
     host: target.host, port: target.port, secure: target.port === 465, requireTLS: !local, ignoreTLS: local,
     ...(target.user && { auth: { user: target.user, pass: target.password! } }),
     dnsTimeout: 10_000, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000,
   });
-  return (message) => transport.sendMail(message);
+  return (message) => transport.sendMail({ ...message, from, headers: { 'Auto-Submitted': 'auto-generated' } });
 }
 
-export const TEST_MESSAGE = { subject: 'Duewright: test message', text: 'Email reminders are set up. Bill reminders will arrive like this one.\n' };
+const WHY = 'You get this because email reminders are on in Duewright. To change or stop them, open Duewright and go to Settings, Reminders by email.';
+export const TEST_MESSAGE = { subject: 'Duewright: test message', text: `Email reminders are set up. Bill reminders will arrive like this one.\n\n${WHY}\n` };
 
 /** Emails every reminder that has not been emailed yet, as one message. Returns how many it held. */
 export const emailReminders = (db: Db, target: EmailTarget, now = new Date(), send = mailerFor(target)): Promise<number> =>
   sendNew(db, 'emails_sent', now, (title, lines) =>
-    send({ from: target.from, to: target.to, subject: `Duewright: ${title.toLowerCase()}`, text: `${lines.join('\n')}\n\nOpen Duewright to pay or put off a reminder.\n` }));
+    send({ from: target.from, to: target.to, subject: `Duewright: ${title.toLowerCase()}`, text: `${lines.join('\n')}\n\nOpen Duewright to pay or put off a reminder.\n\n${WHY}\n` }));
