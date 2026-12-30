@@ -574,6 +574,7 @@ it('shows what is left in checking after a session, and asks if a savings transf
   await open('/payments');
   await type('Find a payment', 'power');
   await page.locator('.payment', { hasText: 'paid from Sample prepaid' }).waitFor();
+  await page.locator('.payment', { hasText: '$80.00' }).getByText('paid from Sample checking').waitFor();
   await page.locator('.payment', { hasText: '$80.00' }).getByRole('link', { name: /^Correct or remove/ }).click();
   await page.getByLabel('Paid from').selectOption({ label: "An untracked account" });
   await page.getByText('No balance in Duewright changes.').waitFor();

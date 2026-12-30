@@ -4,6 +4,7 @@ import { formatMoney, isMonthKey, isUnusual, sum } from '../../money/index.ts';
 import type { Report } from '../../server/report.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
+import { placeOf } from '../records.ts';
 import { Goal, Problem, Screen, showDate, showSession, useApp, useSave } from '../ui.tsx';
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h2>{title}</h2>{children}</section>;
@@ -14,8 +15,7 @@ export const Total = ({ cents }: { cents: number }) => <p className="row total">
 
 type Paid = Report['payments'][number];
 const describe = (p: Paid, planned?: string | false) => [
-  planned, `${showDate(p.paidOn)}, ${p.paidBy}`, p.confirmation && `confirmation ${p.confirmation}`, p.note && `not the usual amount: ${p.note}`,
-  p.fromFundCents > 0 ? `${formatMoney(p.fromFundCents)} from savings` : p.source === 'other' && 'paid from somewhere else', p.account && `paid from ${p.account}`,
+  planned, `${showDate(p.paidOn)}, ${p.paidBy}`, `paid from ${placeOf(p)}`, p.confirmation && `confirmation ${p.confirmation}`, p.note && `not the usual amount: ${p.note}`,
 ].filter(Boolean).join(' · ');
 
 /** One finished month on paper. Printing uses the print rules at the end of styles.css. */

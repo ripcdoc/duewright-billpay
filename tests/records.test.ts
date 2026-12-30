@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { toCsv } from '../src/web/csv.ts';
-import { findPayments, monthsOf, yearsOf, yearTotals } from '../src/web/records.ts';
+import { findPayments, monthsOf, placeOf, yearsOf, yearTotals } from '../src/web/records.ts';
 import type { Paid } from '../src/web/records.ts';
 import { testServer } from './server.ts';
 
 const paid = (over: Partial<Paid>): Paid => ({
-  id: 'x', key: 'bill:power', label: 'Sample power', amountCents: 5_000, paidOn: '2030-01-05', paidBy: 'Alex', confirmation: null, note: null, cleared: 1, month: '2030-01', payerId: 'a', inOpenSession: 0, paidFrom: null, ...over,
+  id: 'x', key: 'bill:power', label: 'Sample power', amountCents: 5_000, paidOn: '2030-01-05', paidBy: 'Alex', confirmation: null, note: null, cleared: 1, month: '2030-01', payerId: 'a', inOpenSession: 0, paidFrom: null, source: 'checking', fromFundCents: 0, savings: null, account: 'Checking', ...over,
 });
 const rows = [
   paid({ paidOn: '2030-12-31', label: 'Sample electric', amountCents: 123_450, confirmation: 'OK-77' }),
@@ -19,6 +19,14 @@ describe('looking through payments', () => {
     const find = (words: string, from = '', to = '') => findPayments(rows, words, from, to).length;
     expect([find(''), find('tow'), find('$1,234.50'), find('ok-77'), find('late sample'), find('nothing')]).toEqual([6, 2, 1, 1, 1, 0]);
     expect([find('', '2030-03-02', '2030-03-20'), find('', '2030-12-31'), find('', '', '2029-12-30')]).toEqual([2, 1, 1]);
+  });
+  it('names where every payment came from, and finds it by that name', () => {
+    const vault = { source: 'savings', savings: 'Vault', fromFundCents: 5_000 };
+    const from = [paid({}), paid({ account: 'Prepaid' }), paid({ source: 'other', account: null }), paid(vault), paid({ ...vault, savings: null }), paid({ account: null })];
+    expect(from.map(placeOf)).toEqual(['Checking', 'Prepaid', 'an untracked account', 'Vault', 'savings', 'checking']);
+    expect(placeOf(paid({ ...vault, source: 'checking', fromFundCents: 2_000 }))).toBe('Vault ($20.00) and Checking ($30.00)');
+    expect(placeOf(paid({ ...vault, source: 'other', account: null, fromFundCents: 2_000 }))).toBe('Vault ($20.00) and an untracked account ($30.00)');
+    expect([findPayments(from, 'prepaid', '', '').length, findPayments(from, 'untracked', '', '').length]).toEqual([1, 1]);
   });
   it('adds up a year for each biller, even one that was renamed', () => {
     expect(yearTotals(rows, '2030')).toEqual([

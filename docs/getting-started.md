@@ -72,7 +72,7 @@ Under **More, Settings, Paydays**, choose how often money comes in. Each payday 
 | You want to see how a month would work out | **More, Plan a month** |
 | You want to be rid of card debt | **Cards, Pay off my cards** |
 | Money is tight and you choose not to pay something | **Bills, Mark some as Not paying**. Nothing is forgotten, and you can switch it back. |
-| You need to know if something was paid | **More, Payments**, then type a name or amount |
+| You need to know if something was paid, and from which account | **More, Payments**, then type a name or amount |
 | You recorded a payment wrong, or one that was never made | **More, Payments**, then **Correct or remove** under that payment. In an open session, use **Take this back** on its list. |
 | You called about a bill, or something changed | Open the bill or card, then **Add a dated note** |
 | You want to compare savings with your bank | **Savings, Transfer history** |

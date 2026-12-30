@@ -2,6 +2,10 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## Unreleased
+
+- **Every payment names the account it was paid from.** Under More, Payments, and in the report of a month, that now includes your usual account, an untracked one, and an account you closed since. You can search by account name, and the spreadsheet has a new last column, "Paid from".
+
 ## 0.21.2
 
 The database is not changed from 0.21.1. As with every update, finish or cancel an open bill session first.

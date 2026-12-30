@@ -3,10 +3,10 @@ import { formatMoney, isMonthKey, parseMoney, sum } from '../../money/index.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
 import { downloadCsv } from '../csv.ts';
-import { findPayments, monthsOf, yearsOf, yearTotals } from '../records.ts';
+import { findPayments, monthsOf, placeOf, yearsOf, yearTotals } from '../records.ts';
 import type { Paid } from '../records.ts';
 import { asText, Check, count, EmptyState, Field, Form, Goal, MoneyField, Notice, Problem, Row, Screen, Select, showDate, showMonth, useApp, useSave } from '../ui.tsx';
-import { PaidFromSelect, UNTRACKED } from './PaidFrom.tsx';
+import { PaidFromSelect } from './PaidFrom.tsx';
 import { Line, Total } from './Report.tsx';
 
 /** Every payment, newest first. null until they arrive. */
@@ -46,17 +46,10 @@ export function Payments() {
     const diff = then === undefined ? null : totals.get(month)! - then;
     return diff === null ? null : diff === 0 ? `Same as ${name}` : `${formatMoney(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than ${name}`;
   };
-  /** Only where it is not the usual account. */
-  const cameFrom = (p: Paid) => {
-    if (p.paidFrom === null || p.paidFrom === `account:${state.billsFrom}`) return null;
-    if (p.paidFrom === 'untracked') return ` · paid from ${UNTRACKED.replace('An', 'an')}`;
-    const account = state.accounts.find((a) => p.paidFrom === `account:${a.id}`)?.name;
-    return ` · paid from ${account ?? (p.paidFrom.startsWith('account:') ? 'a closed account' : 'savings')}`;
-  };
   const payment = (p: Paid) => (
     <div key={p.id} className="payment">
       <p className="row-top"><strong>{p.label}</strong> <span className="amount">{formatMoney(p.amountCents)}</span></p>
-      <small>{showDate(p.paidOn)} · {p.paidBy}{p.confirmation && ` · confirmation ${p.confirmation}`}{p.note && ` · not the usual amount: ${p.note}`}{cameFrom(p)}</small>
+      <small>{showDate(p.paidOn)} · {p.paidBy} · paid from {placeOf(p)}{p.confirmation && ` · confirmation ${p.confirmation}`}{p.note && ` · not the usual amount: ${p.note}`}</small>
       {p.paidFrom !== 'untracked' && <Check label="It has left the account" checked={p.cleared === 1} onValue={(cleared) => {
         if (busy) return;
         void save('POST', '/api/payments/cleared', { ids: [p.id], cleared }, () => setRows((r) => r!.map((x) => (x.id === p.id ? { ...x, cleared: Number(cleared) } : x))));
@@ -73,14 +66,14 @@ export function Payments() {
       {rows?.length === 0 && <p>No payments recorded yet.</p>}
       {rows !== null && rows.length > 0 && (
         <>
-          <Field label="Find a payment" hint="A name, amount, confirmation number or note." type="search" value={words} onValue={setWords} />
+          <Field label="Find a payment" hint="A name, amount, account, confirmation number or note." type="search" value={words} onValue={setWords} />
           <details>
             <summary>Choose dates or save a spreadsheet</summary>
             <Field label="From" type="date" value={from} onValue={setFrom} />
             <Field label="To" type="date" value={to} onValue={setTo} />
             <button disabled={found.length === 0} onClick={() => downloadCsv(`duewright-payments-${state.today}.csv`, [
-              ['Date paid', 'Paid to', 'Amount', 'Paid by', 'Confirmation', 'Note', 'Bill month', 'Left the account'],
-              ...found.map((p) => [p.paidOn, p.label, p.amountCents / 100, p.paidBy, p.confirmation, p.note, p.month, p.cleared === 1 ? 'yes' : 'no']),
+              ['Date paid', 'Paid to', 'Amount', 'Paid by', 'Confirmation', 'Note', 'Bill month', 'Left the account', 'Paid from'],
+              ...found.map((p) => [p.paidOn, p.label, p.amountCents / 100, p.paidBy, p.confirmation, p.note, p.month, p.cleared === 1 ? 'yes' : 'no', placeOf(p)]),
             ])}>Save {searching ? count(found.length, 'payment') : 'all payments'} as a spreadsheet</button>
             <p className="hint">It opens in Excel, Google Sheets or LibreOffice. Keep it somewhere private.</p>
           </details>

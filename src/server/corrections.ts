@@ -4,7 +4,7 @@ import type { Person } from './auth.ts';
 import type { Db } from './db.ts';
 import { orUserError, UserError } from './errors.ts';
 import type { FinishedMonth } from './report.ts';
-import { audit, billAccount, moveFundMoney, paidFromOf, readAccounts, readBills, readCards, readFunds, takeFromFund, todayFor } from './store.ts';
+import { audit, billAccount, moveFundMoney, paidFromOf, PLACE_JOINS, PLACES, readAccounts, readBills, readCards, readFunds, takeFromFund, todayFor } from './store.ts';
 
 type Pair<T> = [before: T, after: T];
 /** What recording one payment changed. Saved with it, so taking it back undoes that and nothing that was corrected since. */
@@ -212,5 +212,5 @@ function changeAmount(db: Db, me: Person, p: PaymentRow, amountCents: Cents): vo
 }
 
 /** Every payment, newest first. Kept out of app.ts because GitHub seems to raise a new alert for a route each time a query written inside it changes. */
-export const readPayments = (db: Db) => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, p.source, p.confirmation,
-    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month, ${PAID_FROM} AS paidFrom FROM payments p JOIN people who ON who.id = p.paid_by LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all({ billsFrom: billAccount(db)?.id ?? null });
+export const readPayments = (db: Db) => db.prepare(`SELECT p.id, CASE WHEN p.bill_id IS NOT NULL THEN 'bill:' || p.bill_id WHEN p.card_id IS NOT NULL THEN 'card:' || p.card_id END AS key, p.label, p.amount_cents AS amountCents, p.paid_on AS paidOn, who.name AS paidBy, ${PLACES}, p.confirmation,
+    p.note, p.cleared, p.paid_by AS payerId, coalesce(s.status = 'active', 0) AS inOpenSession, s.month, ${PAID_FROM} AS paidFrom FROM payments p JOIN people who ON who.id = p.paid_by ${PLACE_JOINS} LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.paid_on DESC, p.rowid DESC`).all({ billsFrom: billAccount(db)?.id ?? null });
