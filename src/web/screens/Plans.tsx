@@ -32,14 +32,27 @@ export function LivingNote({ settings, children }: { settings: PlanSettings | nu
   );
 }
 
+/** Set-aside amounts, and the savings goal each one goes to. */
+const GOALS = ['holiday', 'unexpected', 'emergency'] as const;
+
+/**
+ * An amount with no savings goal to go to is not asked for. One that is already in the plan still shows, because it keeps money back in checking.
+ * Give it a `key` that changes with the plan, so a box does not disappear while someone empties it.
+ */
 export function PlanFields({ texts, onChange }: { texts: Texts; onChange: (texts: Texts) => void }) {
+  const { state } = useApp();
+  const hasGoal = (kind: (typeof GOALS)[number]) => state.funds.some((f) => f.kind === kind);
+  const [atFirst] = useState(() => GOALS.filter((k) => hasGoal(k) || parseMoney(texts[k]) !== 0));
+  const goalField = (kind: (typeof GOALS)[number], hint?: string) => (hasGoal(kind) || atFirst.includes(kind)) && (
+    <MoneyField label={NAMES[kind]} hint={hasGoal(kind) ? hint : 'There is no savings goal for this, so the money stays in checking. Enter 0 to stop keeping it back.'} value={texts[kind]} onValue={set(kind)} />
+  );
   const set = (key: keyof Texts) => (value: string) => onChange({ ...texts, [key]: value });
   return (
     <>
       <MoneyField label="Living money to keep back" hint="Groceries, gas and everyday spending." value={texts.living} onValue={set('living')} />
-      <MoneyField label={NAMES.holiday} value={texts.holiday} onValue={set('holiday')} />
-      <MoneyField label={NAMES.unexpected} value={texts.unexpected} onValue={set('unexpected')} />
-      <MoneyField label={NAMES.emergency} hint="Stops by itself when the fund reaches its goal." value={texts.emergency} onValue={set('emergency')} />
+      {goalField('holiday')}
+      {goalField('unexpected')}
+      {goalField('emergency', 'Stops by itself when the fund reaches its goal.')}
       <Select label="Extra card payment" value={texts.mode} onValue={set('mode')} options={[['rest', 'Whatever is left'], ['fixed', 'A set amount']]} />
       {texts.mode === 'fixed' && <MoneyField label="How much extra?" value={texts.extra} onValue={set('extra')} />}
     </>
@@ -85,6 +98,7 @@ export function PlanForm({ id, copyOf }: { id: string | null; copyOf: string | n
         <WholeMonth />
         <Field label="Plan name" value={name} onValue={setName} />
         <PlanFields texts={texts} onChange={setTexts} />
+        {!state.funds.some((f) => f.kind !== 'bill') && <p className="hint">To put money aside for emergencies, surprises or holidays too, first add a goal for it under <a href="#/savings">Savings</a>. Its amount then shows here.</p>}
         <LivingNote settings={toSettings(texts, () => {})}>Enter what an ordinary month needs above.</LivingNote>
       </Form>
       {id && <a className="button" href={`#/plans/new/${id}`}>Make a copy</a>}
@@ -133,6 +147,10 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
   const { state } = useApp();
   const diff = differenceByStep(result, baseline);
   const homeless = result.lines.filter((l) => l.kind === 'fund' && l.step !== 'saveAhead' && l.assignedCents > 0 && !state.funds.some((f) => f.id === l.refId));
+  /** Two goals share this step. Only the ones in use are named. */
+  const inUse = (['unexpected', 'emergency'] as const).filter((k) => state.funds.some((f) => f.kind === k)
+    || [result, baseline].some((r) => r.lines.some((l) => l.kind === 'fund' && l.label === NAMES[k] && l.neededCents > 0)));
+  const stepName = (s: Step) => (s === 'unexpected' && inUse.length === 1 ? NAMES[inUse[0]!] : STEP_NAMES[s]);
   const differs = STEPS.filter((s) => diff[s] !== 0);
   return (
     <>
@@ -142,7 +160,7 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
         return lines.length > 0 && (
           <section key={step} className="rows">
             <div className={step === 'survival' ? 'group first' : 'group'}>
-              <h2>{STEP_NAMES[step]}</h2><span className="amount">{formatMoney(total)}</span>
+              <h2>{stepName(step)}</h2><span className="amount">{formatMoney(total)}</span>
               <Bar part={total} whole={result.moneyInCents} />
             </div>
             {lines.map((l, i) => (
@@ -171,7 +189,7 @@ export function MonthResult({ result, baseline, normalName, isLater = false }: {
         )}
         {differs.length > 0 && (
           <><h3>Compared with {normalName}</h3>
-            <ul>{differs.map((s) => <li key={s}>{STEP_NAMES[s]}: {diff[s] > 0 ? 'up' : 'down'} {formatMoney(Math.abs(diff[s]))}</li>)}</ul></>
+            <ul>{differs.map((s) => <li key={s}>{stepName(s)}: {diff[s] > 0 ? 'up' : 'down'} {formatMoney(Math.abs(diff[s]))}</li>)}</ul></>
         )}
         <p className="hint">Bill amounts are estimates.{isLater && ' This assumes everything before it goes to plan, with card balances as they are today.'}</p>
       </section>
@@ -222,7 +240,7 @@ export function MonthScreen() {
           <RefillNote settings={settings} />
           <details open={startsAtZero}>
             <summary>Change amounts for this {period(state)} only</summary>
-            <PlanFields texts={texts} onChange={(t) => { setTexts(t); setIsSaved(false); }} />
+            <PlanFields key={`${month} ${planId}`} texts={texts} onChange={(t) => { setTexts(t); setIsSaved(false); }} />
           </details>
           {money.trim() === '' && <p className="hint">Enter an amount to see where the money would go.</p>}
           {money.trim() !== '' && checkingCents === null && <Problem text="That is not a clear amount. Type it like 1200.00." />}

@@ -251,6 +251,8 @@ The owner asked for old backups to be cleared out. These limits are assumed:
 
 1. Only emergency, unexpected or holiday money that never held anything can be removed. One with a history stays, because old records point to it.
 2. Removing it sets its amount to $0.00 in every plan, after the screen names those plans. Otherwise that money would be kept back in checking each month with no place to go. It is not added to another goal by itself.
+3. The owner asked for the boxes of a removed goal to go (2026-12-30). Plans, "Plan a month" and the session ask only for amounts that have a goal. The emergency fund follows the same rule.
+4. An amount that is in a plan without a goal is still shown, with a note. It is kept back in checking as before, not offered to a card.
 
 ## Assumed, please confirm (changes during an open session)
 
