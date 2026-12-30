@@ -253,7 +253,7 @@ function PlanStep({ session }: { session: SessionState }) {
       {session.livingSpentCents > 0 && <Notice>{formatMoney(session.livingSpentCents)} of living money is already spent, so this plan keeps back that much less.</Notice>}
       <details open={startsAtZero}>
         <summary>Change amounts for this {word} only</summary>
-        <PlanFields texts={texts} onChange={(t) => { setTexts(t); change(); }} />
+        <PlanFields key={planId} texts={texts} onChange={(t) => { setTexts(t); change(); }} />
       </details>
       {contributions.length > 0 && (
         <details>

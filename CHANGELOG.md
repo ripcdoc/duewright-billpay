@@ -5,6 +5,7 @@ Versions follow [semantic versioning](https://semver.org). Before any update, ba
 ## Unreleased
 
 - **A livelier look.** The sign-in page and Home now show a sunrise over hills and pines, with a starry night in dark mode. Headings, buttons, cards and the menu match it on every screen. Lists and amounts stay plain and easy to read.
+- **Plans only ask for savings you have a goal for.** After you remove the holiday or unexpected expenses goal, its box is gone from "Plan a month", the bill session and Monthly plans. Add the goal again, and the box comes back. An amount still saved in a plan without a goal keeps showing, with a note, so it never keeps money back unseen.
 - **"by NoBull IT Solutions" is centered at the bottom, with the company logo,** on the sign-in and About screens.
 - **Fixed: the update notice in the menu was hard to read on a computer.** In light mode it was white text on a pale background until the mouse was over it.
 

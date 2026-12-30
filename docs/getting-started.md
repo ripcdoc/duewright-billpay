@@ -39,7 +39,7 @@ Have these ready:
 
 Skip **Import from the old app**. It is for people who used an earlier program.
 
-Then open **More, Monthly plans** and choose **Normal**. Fill in anything else an ordinary month needs, such as holiday or emergency money.
+Then open **More, Monthly plans** and choose **Normal**. Fill in anything else an ordinary month needs. To put money aside for holidays, surprises or emergencies, first add a goal for it under **Savings**. Its amount then shows in the plan.
 
 ## Pay the bills once a month
 
