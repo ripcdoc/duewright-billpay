@@ -39,6 +39,14 @@ export function explain(error: unknown): string {
   }
 }
 
+/** The mail server can take a message for some addresses and refuse the others. Only a refusal of all of them is an error. */
+function refusedBy(answer: unknown, { to }: EmailTarget): string[] {
+  const rejected = (answer as { rejected?: unknown } | undefined)?.rejected;
+  if (!Array.isArray(rejected) || rejected.length === 0) return [];
+  const named = to.filter((address) => rejected.includes(address));
+  return named.length ? named : to;
+}
+
 /** For the server's log: codes only, never an address, a password or what the mail server said. */
 export function forLog(error: unknown): string {
   const { code, responseCode } = (error ?? {}) as { code?: string; responseCode?: number };
@@ -81,14 +89,14 @@ export function emailSettings(folder: string, server: EmailTarget | null, mailer
     sends = sends.filter((at) => at > now - SENDS_MS);
     if (sends.length >= SENDS) throw new UserError('Too many test messages. Wait 10 minutes, then try again.', 429);
     sends.push(now);
-    let refused: unknown;
+    let refused: string[];
     try {
-      refused = ((await mailer(to)({ from: to.from, to: to.to, ...TEST_MESSAGE })) as { rejected?: unknown[] } | undefined)?.rejected;
+      refused = refusedBy(await mailer(to)({ from: to.from, to: to.to, ...TEST_MESSAGE }), to);
     } catch (error) {
       console.error(`The test email was not sent. ${forLog(error)}`);
       throw new UserError(explain(error));
     }
-    if (Array.isArray(refused) && refused.length) throw new UserError('The mail server refused one of the addresses that should get the reminders. Check their spelling.');
+    if (refused.length) throw new UserError('The mail server refused one of the addresses that should get the reminders. Check their spelling.');
   }
 
   return {
@@ -139,10 +147,16 @@ export function emailSettings(folder: string, server: EmailTarget | null, mailer
       const to = target();
       if (!to) return;
       try {
+        const send = mailer(to);
+        let refused: string[] = [];
+        const count = await emailReminders(db, to, now, async (message) => { refused = refusedBy(await send(message), to); });
         // Nothing to send proves nothing, so an earlier problem stays until a message gets through.
-        if ((await emailReminders(db, to, now, mailer(to))) > 0) problem = null;
+        if (count === 0) return;
+        // Not sent again: the others already have it.
+        problem = refused.length ? `The mail server refused an address, so ${refused.join(' and ')} did not get the last reminder. Check the spelling, or ask that person's mail provider.` : null;
+        if (refused.length) console.error('Email reminders were sent, but the mail server refused one of the addresses.');
       } catch (error) {
-        problem = explain(error);
+        problem = `${explain(error)} Duewright tries again every hour.`;
         console.error(`Email reminders were not sent. Trying again in an hour. ${forLog(error)}`);
       }
     },

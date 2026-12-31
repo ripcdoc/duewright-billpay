@@ -313,3 +313,16 @@ Assumed, please confirm:
 1. It is named even when there is only one checking account. Savings and untracked accounts can still pay a bill, so the name is never a given.
 2. A payment from before the account was kept shows the usual account, because its money is already counted against that one.
 3. The printed report of a month names the account on every payment too. The year report and a bill's monthly amounts are totals, so they name none.
+
+## Asking for the password again, and turning accounts off
+
+The owner approved (2026-12-31): far-off dates are refused, downloading and restoring a backup and adding a person ask for the password, an account can be turned off, and a refused reminder address is shown.
+
+Assumed, please confirm:
+
+1. Dates can be from 2000 to 2199. Records with other dates from before this are still read.
+2. The password is asked for, not the two-factor code as well.
+3. The downloaded file still holds scrambled passwords and two-factor keys, so that restoring brings everything back. The screen says so. Each download is written in the history.
+4. Anyone with an account can turn off anyone else's, with their own password. Nobody can turn off their own, so someone can always sign in.
+5. Turning off ends that person's sign-ins and two-factor setup. Their name stays on what they recorded, and they stay in the "Who paid?" list. Adding the same name again gives the account back, with a new password.
+6. A reminder that one address refused is not sent again, because the others already have it.

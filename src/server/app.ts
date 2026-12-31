@@ -10,7 +10,7 @@ import {
   retireBill, setNotPaying, sum, taskDone,
 } from '../money/index.ts';
 import type { CardOrder, NotPaying, PlanSettings, SeveralPaydays } from '../money/index.ts';
-import { confirmPassword, deviceOwner, endLogin, hashPassword, newDevice, personFor, signIn, startLogin } from './auth.ts';
+import { assertAccount, confirmPassword, deviceOwner, endLogin, hashPassword, newDevice, personFor, signIn, startLogin, turnOffAccount } from './auth.ts';
 import type { Person } from './auth.ts';
 import { createBackup, exportData, isBackupLate, lastBackup, restoreData, stamp } from './backup.ts';
 import type { Export } from './backup.ts';
@@ -86,6 +86,8 @@ const cardBody = body({
   name: words(), lastFour, website: billBody.schema.body.properties.website!, phone: orNull(words(50)), balanceCents: money, minimumCents: money,
   aprBasisPoints: orNull({ type: 'integer', minimum: 0, maximum: 10_000 }), dueDay: orNull(dueDay), limitCents: orNull(money),
 }, ['limitCents']);
+/** Your own password again, for what a phone left open must not be enough for. */
+const ownPassword = { type: 'string', maxLength: 200 };
 const nameAndPassword = body({ name: words(60), password: { type: 'string', minLength: 1, maxLength: 200 } });
 
 type Named = { name: string; password: string };
@@ -102,7 +104,7 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
 };
 
-const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/password', '/api/two-step/on', '/api/two-step/off', '/api/email']);
+const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/people/:id/turn-off', '/api/password', '/api/two-step/on', '/api/two-step/off', '/api/email', '/api/export', '/api/restore']);
 const PASSWORD_CHECKS_A_MINUTE = 20;
 /** From everyone together who has not signed in on that device before. */
 const PASSWORD_CHECKS_FROM_STRANGERS = 60;
@@ -247,15 +249,26 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     setCookie(req, reply, '', 0);
     return { ok: true };
   });
-  app.post<{ Body: Named }>('/api/people', nameAndPassword, async (req) => {
-    const person = addPerson(req.body.name.trim(), await hashPassword(req.body.password));
+  app.post<{ Body: Named & { current: string } }>('/api/people', body({ ...nameAndPassword.schema.body.properties, current: ownPassword }), async (req) => {
+    await confirmPassword(db, me(req), req.body.current);
+    const hash = await hashPassword(req.body.password);
+    assertAccount(db, me(req));
+    const person = addPerson(req.body.name.trim(), hash);
     audit(db, me(req), 'account', `Added an account for ${person.name}`);
     return changed(me(req));
+  });
+  app.post<{ Params: { id: string }; Body: { password: string } }>('/api/people/:id/turn-off', body({ password: ownPassword }), async (req) => {
+    // So there is always someone left who can sign in.
+    if (req.params.id === me(req).id) throw new UserError('You cannot turn off your own account. Someone else here can do it for you.');
+    await confirmPassword(db, me(req), req.body.password);
+    practice.stop(req.params.id);
+    return change(req, (p) => audit(db, p, 'account', `Turned off the account of ${turnOffAccount(db, req.params.id).name}`));
   });
   app.post<{ Body: { current: string; next: string } }>('/api/password',
     body({ current: { type: 'string', maxLength: 200 }, next: { type: 'string', maxLength: 200 } }), async (req, reply) => {
       await confirmPassword(db, me(req), req.body.current);
       const hash = await hashPassword(req.body.next);
+      assertAccount(db, me(req));
       db.prepare('UPDATE people SET password_hash = ? WHERE id = ?').run(hash, me(req).id);
       db.prepare('DELETE FROM login_sessions WHERE person_id = ?').run(me(req).id);
       audit(db, me(req), 'account', 'Changed their password');
@@ -929,14 +942,18 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     createBackup(db, options.backupFolder, `manual-${stamp()}`);
     return changed(me(req));
   });
-  app.get('/api/export', (_req, reply) => {
-    reply.header('content-disposition', `attachment; filename="duewright-backup-${todayFor(db)}.json"`);
+  // The file also holds what signs people in, and restoring replaces it. So both ask for the password.
+  app.post<{ Body: { password: string } }>('/api/export', body({ password: ownPassword }), async (req) => {
+    await confirmPassword(db, me(req), req.body.password);
+    audit(db, me(req), 'backup', 'Downloaded everything as a file');
     return exportData(db);
   });
-  app.post<{ Body: Export }>('/api/restore', { bodyLimit: BIG_FILE }, (req, reply) => {
+  app.post<{ Body: { password: string; file: Export } }>('/api/restore', { bodyLimit: BIG_FILE, ...body({ password: ownPassword, file: {} }) }, async (req, reply) => {
+    const { password, file } = req.body;
     const by = me(req).name;
-    restoreData(db, req.body, options.backupFolder);
-    audit(db, null, 'restored', `${by} restored a backup made ${String(req.body.exportedAt).slice(0, 10)}`);
+    await confirmPassword(db, me(req), password);
+    restoreData(db, file, options.backupFolder);
+    audit(db, null, 'restored', `${by} restored a backup made ${String(file.exportedAt).slice(0, 10)}`);
     setCookie(req, reply, '', 0);
     return { ok: true };
   });

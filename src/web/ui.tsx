@@ -1,6 +1,6 @@
 import { createContext, useContext, useId, useState } from 'react';
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
-import { amountDue, formatMoney, isMonthKey, isMonthly, wholeMinimum } from '../money/index.ts';
+import { amountDue, FIRST_DATE, formatMoney, isMonthKey, isMonthly, LAST_DATE, wholeMinimum } from '../money/index.ts';
 import type { Bill, Card } from '../money/index.ts';
 import type { AppState } from '../server/store.ts';
 import { api, ApiError } from './api.ts';
@@ -81,7 +81,7 @@ export function Field({ label, hint, onValue, ...input }: FieldProps) {
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {hint && <p className="hint" id={`${id}-hint`}>{hint}</p>}
-      <input id={id} aria-describedby={hint ? `${id}-hint` : undefined} onChange={(e) => onValue(e.target.value)} {...input} />
+      <input id={id} aria-describedby={hint ? `${id}-hint` : undefined} {...(input.type === 'date' && { min: FIRST_DATE, max: LAST_DATE })} onChange={(e) => onValue(e.target.value)} {...input} />
     </div>
   );
 }

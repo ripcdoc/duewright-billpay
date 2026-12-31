@@ -105,7 +105,7 @@ The backups hold the household's full records. Keep them where only the two peop
 
 ## 4. Restore
 
-**From the app,** when it still opens: **Settings, Backup and restore**, then choose a file made earlier with **Download everything as a file**. The current data is backed up first.
+**From the app,** when it still opens: **Settings, Backup and restore**, then choose a file made earlier with **Download everything as a file**. The current data is backed up first. It asks for your password. The file also holds scrambled passwords and two-factor keys, so keep it as private as the backups. After restoring, everyone signs in with the password they had when the file was made.
 
 **From a nightly file,** when the app will not open or the machine is new:
 

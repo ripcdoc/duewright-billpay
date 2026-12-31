@@ -90,6 +90,8 @@ Under **More, Settings, Paydays**, choose how often money comes in. Each payday 
 
 Under **More, Settings, Two-factor sign-in**, Duewright can ask for a six-digit code from an app on your phone as well as your password. Save the backup codes it shows, because they are shown only once. Each person turns it on for their own account.
 
+If someone should no longer sign in, open **More, Settings, People** and choose to turn off their account. You need your own password. Everything they recorded stays.
+
 ## Light or dark
 
 Duewright uses dark colors when your phone or computer does. To choose for yourself, go to **More, Settings, Light or dark**. The choice is for that device only, so each person can have their own. Printed pages are always light.
@@ -100,7 +102,7 @@ Under **More, Settings, Reminders by email**, choose who provides your email, fo
 
 - Gmail, Yahoo and iCloud are filled in for you. Outlook.com and Hotmail cannot send the reminders, but they can get them.
 - Up to five addresses can get them. They name the bill and the date, never an amount.
-- If a reminder cannot be sent, the home screen says so.
+- If a reminder cannot be sent, or an address is refused, the home screen says so.
 - If a message lands in the spam folder, mark it as not spam and add the sending address to your contacts.
 - Changing your Google password cancels its app passwords. Make a new one and enter it here.
 

@@ -157,7 +157,11 @@ export function markPaidOutside(bill: Bill, upTo: ISODate): Bill {
   assertDate(upTo);
   let due = activeDue(bill);
   if (due === null || due > upTo) throw new Error(`Nothing is due for ${bill.name} by then`);
-  while (due !== null && due <= upTo) due = dueAfter(bill, due);
+  while (due !== null && due <= upTo) {
+    const next = dueAfter(bill, due);
+    if (next !== null && next <= due) throw new Error('That date is too far away');
+    due = next;
+  }
   return { ...bill, nextDue: due, partPaidCents: 0 };
 }
 

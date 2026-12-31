@@ -134,7 +134,7 @@ export function EmailReminders() {
       {view && isOn && !changing && (
         <>
           {view.problem
-            ? <div className="problem"><strong>The last reminder could not be sent.</strong> {view.problem} Duewright tries again every hour.</div>
+            ? <div className="problem"><strong>The last reminder did not reach everyone.</strong> {view.problem}</div>
             : <p className="good" role="status"><strong>✓ It is on.</strong> {done === 'saved' && 'A test message is on its way. If you do not see it in a few minutes, look in the spam folder.'}</p>}
           <div className="card">
             <p><strong>Sent from:</strong> {view.from}</p>

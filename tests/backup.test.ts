@@ -170,10 +170,10 @@ describe('backup and restore', () => {
   it('works through the app, without exporting sign-ins, and signs everyone out after a restore', async () => {
     const s = testServer();
     await s.setup();
-    const file = (await s.send('GET', '/api/export')).json();
+    const file = (await s.send('POST', '/api/export', { password: 'correct horse' })).json();
     expect(Object.keys(file.tables)).not.toContain('login_sessions');
     await s.ok('PUT', '/api/settings', { billDay: 9, timeZone: 'America/New_York' });
-    expect((await s.send('POST', '/api/restore', file)).statusCode).toBe(200);
+    expect((await s.send('POST', '/api/restore', { password: 'correct horse', file })).statusCode).toBe(200);
     expect((await s.send('GET', '/api/state')).statusCode).toBe(401);
     const state = await s.ok('POST', '/api/login', { name: 'Alex', password: 'correct horse' });
     expect(state.settings.billDaySet).toBe(false);

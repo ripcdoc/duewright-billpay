@@ -14,7 +14,7 @@ const account = (type: string, name = type) => ({ name, type, lastFour: null, ab
 describe('signing in', () => {
   it('needs a sign-in for everything but the status, and only sets up once', async () => {
     s.signOut();
-    for (const [method, url] of [['GET', '/api/state'], ['GET', '/api/export'], ['GET', '/api/audit'], ['POST', '/api/bills'], ['POST', '/api/restore'], ['POST', '/api/people']] as const) {
+    for (const [method, url] of [['GET', '/api/state'], ['POST', '/api/export'], ['GET', '/api/audit'], ['POST', '/api/bills'], ['POST', '/api/restore'], ['POST', '/api/people']] as const) {
       expect((await s.send(method, url, method === 'POST' ? {} : undefined)).statusCode, url).toBe(401);
     }
     expect((await s.send('GET', '/api/status')).json()).toEqual({ needsSetup: false });
@@ -53,11 +53,11 @@ describe('signing in', () => {
     expect((await s.send('GET', '/api/state')).statusCode).toBe(401);
   });
   it('gives the second person equal rights', async () => {
-    await s.ok('POST', '/api/people', { name: 'Sam', password: 'sam has a secret' });
+    await s.ok('POST', '/api/people', { name: 'Sam', password: 'sam has a secret', current: 'correct horse' });
     await s.ok('POST', '/api/login', { name: 'Sam', password: 'sam has a secret' });
     expect((await s.ok('POST', '/api/bills', billInput())).me.name).toBe('Sam');
-    expect((await s.send('POST', '/api/people', { name: 'sam', password: 'sam has a secret' })).json().message).toMatch(/already/);
-    expect((await s.send('POST', '/api/people', { name: 'Kim', password: 'short' })).json().message).toMatch(/at least 10/);
+    expect((await s.send('POST', '/api/people', { name: 'sam', password: 'sam has a secret', current: 'sam has a secret' })).json().message).toMatch(/already/);
+    expect((await s.send('POST', '/api/people', { name: 'Kim', password: 'short', current: 'sam has a secret' })).json().message).toMatch(/at least 10/);
   });
 });
 

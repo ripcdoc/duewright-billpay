@@ -2,6 +2,15 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 1.0.1
+
+Update soon: this version fixes security and safety problems. The database is not changed from 1.0.0. As with every update, finish or cancel an open bill session first.
+
+- **Fixed: a date thousands of years away could stop Duewright.** Dates now have to be from 2000 to 2199. A pause that already has a later date no longer causes trouble. To pause a bill for good, choose "Not paying" instead.
+- **Downloading or restoring everything now asks for your password.** So does adding an account. A phone left open is no longer enough. The screen also says that the downloaded file holds what is needed to sign in, and the history shows each download.
+- **You can turn off someone's account,** under More, Settings, People. They are signed out everywhere, and everything they recorded stays.
+- **Reminder emails tell you when an address is refused.** Before, that person got nothing and nobody was told.
+
 ## 1.0.0
 
 The first version we call finished. It has been through a real bill session, and the guides were checked against it. The database is not changed from 0.21.2. As with every update, finish or cancel an open bill session first.
