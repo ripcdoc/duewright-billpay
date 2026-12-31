@@ -5,7 +5,8 @@ import { UserError } from './errors.ts';
 import { audit, getSetting, setSetting } from './store.ts';
 import { hasTwoStep, turnOff, useCode } from './two-step.ts';
 
-const COST = { N: 32_768, r: 8, p: 1 };
+/** One of the settings OWASP recommends for scrypt. A higher `p` takes longer, but no more memory. */
+const COST = { N: 32_768, r: 8, p: 3 };
 const SESSION_MS = 30 * 86_400_000;
 export const MAX_FAILURES = 5;
 /** For one name, from every place that person has not signed in from before. */
@@ -21,6 +22,9 @@ const derive = (password: string, salt: Buffer, length: number, cost: ScryptOpti
 
 export async function hashPassword(password: string): Promise<string> {
   if (password.length < MIN_PASSWORD) throw new UserError(`Use a password of at least ${MIN_PASSWORD} characters`);
+  return encode(password);
+}
+async function encode(password: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await derive(password, salt, 32, COST);
   return ['scrypt', COST.N, COST.r, COST.p, salt.toString('base64'), key.toString('base64')].join('$');
@@ -30,11 +34,25 @@ async function matches(password: string, stored: string): Promise<boolean> {
   const [, N, r, p, salt, key] = stored.split('$');
   const expected = Buffer.from(key!, 'base64');
   const actual = await derive(password, Buffer.from(salt!, 'base64'), expected.length, { N: Number(N), r: Number(r), p: Number(p) });
+  // An older password is quicker to check. Taking as long as for a name nobody has keeps the time from telling which names exist.
+  if (Number(p) < COST.p) await derive(password, Buffer.from(salt!, 'base64'), expected.length, { ...COST, p: COST.p - Number(p) });
   return timingSafeEqual(actual, expected);
 }
 
 const passwordOf = (db: Db, personId: string) =>
   (db.prepare('SELECT password_hash FROM people WHERE id = ?').get(personId) as { password_hash: string | null } | undefined)?.password_hash ?? null;
+const isOlder = (stored: string) => Number(stored.split('$')[3]) < COST.p;
+/** Whether this is the person's password. One saved by an earlier version is saved again the newer way. */
+async function verify(db: Db, personId: string, password: string, stored: string): Promise<boolean> {
+  if (!(await matches(password, stored))) return false;
+  if (isOlder(stored)) {
+    const newer = await encode(password);
+    if (db.prepare('UPDATE people SET password_hash = ? WHERE id = ? AND password_hash = ?').run(newer, personId, stored).changes === 1) return true;
+  }
+  // Read again, as the account can be turned off or get a new password during the slow check. Another sign-in may also have just saved it the newer way.
+  const now = passwordOf(db, personId);
+  return now === stored || (now !== null && verify(db, personId, password, now));
+}
 /** For after a slow step: the account may have been turned off meanwhile. */
 export function assertAccount(db: Db, person: Person): void {
   if (passwordOf(db, person.id) === null) throw new UserError('Please sign in', 401);
@@ -88,9 +106,8 @@ async function check(db: Db, name: string, password: string, secondStep: (person
   const added = limits.map(([k]) => db.prepare('INSERT INTO login_failures (name, at) VALUES (?, ?)').run(k, now).lastInsertRowid);
   const person = db.prepare('SELECT id, name, password_hash FROM people WHERE lower(name) = ?').get(key) as
     | (Person & { password_hash: string | null }) | undefined;
-  const ok = await matches(password, person?.password_hash ?? (await decoy));
-  // Read again, as the account can be turned off or get a new password during the slow check.
-  if (!ok || !person?.password_hash || passwordOf(db, person.id) !== person.password_hash) throw new UserError('That name and password do not match', 401);
+  const ok = person?.password_hash ? await verify(db, person.id, password, person.password_hash) : (await matches(password, await decoy), false);
+  if (!ok || !person) throw new UserError('That name and password do not match', 401);
   const found = { id: person.id, name: person.name };
   const second = secondStep(found);
   if (second === 'wrong') throw new UserError('That code is not right. Use the newest one in your authenticator app.', 401);

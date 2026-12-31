@@ -103,7 +103,7 @@ it('needs a sign-in, and the right Duewright password to change anything', async
   expect((await s.send('GET', '/api/email')).statusCode).toBe(401);
   expect((await set()).statusCode).toBe(401);
   expect((await s.send('POST', '/api/email/test', {})).statusCode).toBe(401);
-  expect((await s.send('POST', '/api/email/switch', { to: 'off' })).statusCode).toBe(401);
+  expect((await s.send('POST', '/api/email/switch', { password: 'correct horse', to: 'off' })).statusCode).toBe(401);
   expect(sent).toHaveLength(0);
 });
 
@@ -144,20 +144,30 @@ it("uses the server's own settings until someone chooses in the app, also after 
   expect((await set({ mailPassword: null })).statusCode).toBe(400);
   await set();
   expect(make(onServer).target()).toMatchObject({ host: 'smtp.example.com' });
-  await s.send('POST', '/api/email/switch', { to: 'off' });
+  await s.send('POST', '/api/email/switch', { password: 'correct horse', to: 'off' });
   expect(make(onServer).target()).toBeNull();
   expect(readFileSync(file(), 'utf8')).not.toContain(SECRET);
-  const back = await s.send('POST', '/api/email/switch', { to: 'server' });
+  const back = await s.send('POST', '/api/email/switch', { password: 'correct horse', to: 'server' });
   expect(back.json().email.source).toBe('server');
   expect(make(onServer).target()).toBe(onServer);
+});
+
+it('asks for the password before email is turned off or back to the server', async () => {
+  const email = await start(onServer);
+  for (const to of ['off', 'server']) {
+    expect((await s.send('POST', '/api/email/switch', { to })).statusCode).toBe(400);
+    expect((await s.send('POST', '/api/email/switch', { password: 'wrong wrong', to })).json().message).toContain('not your password');
+  }
+  expect(email.target()).toBe(onServer);
+  expect(existsSync(file())).toBe(false);
 });
 
 it('turned off with nothing on the server leaves no file behind', async () => {
   await start();
   await set();
-  expect((await s.send('POST', '/api/email/switch', { to: 'off' })).json().state.email).toEqual({ on: false, problem: null });
+  expect((await s.send('POST', '/api/email/switch', { password: 'correct horse', to: 'off' })).json().state.email).toEqual({ on: false, problem: null });
   expect(existsSync(file())).toBe(false);
-  expect((await s.send('POST', '/api/email/switch', { to: 'server' })).statusCode).toBe(400);
+  expect((await s.send('POST', '/api/email/switch', { password: 'correct horse', to: 'server' })).statusCode).toBe(400);
 });
 
 it('stays off, without quoting the file, when the file is damaged', async () => {

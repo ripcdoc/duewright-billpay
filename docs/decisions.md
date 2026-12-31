@@ -149,7 +149,7 @@ The owner decided (2026-12-28) that email reminders are offered only because the
 
 Assumed, please confirm:
 
-1. Anyone with an account may set it up, change it or turn it off. Setting it up or changing it asks for their own Duewright password, and the History names who did it and where the reminders go.
+1. Anyone with an account may set it up, change it or turn it off. Each of these asks for their own Duewright password, and the History names who did it and where the reminders go.
 2. What is chosen in the app wins over email settings made on the server, also after turning it off in the app.
 3. The mail password is in a file beside the database, not in it. No backup, download or practice copy has it. It is not encrypted there.
 4. New settings are kept only if a test message was sent with them.
@@ -329,3 +329,13 @@ Assumed, please confirm:
 2. Anyone with an account can turn off anyone else's, with their own password. Nobody can turn off their own, so someone can always sign in.
 3. Turning off ends that person's sign-ins and two-factor setup. Their name stays on what they recorded, and they stay in the "Who paid?" list. Adding the same name again gives the account back, with a new password.
 4. A reminder that one address refused is not sent again, because the others already have it.
+
+## After the check of 1.0
+
+Assumed, please confirm:
+
+1. A backup is refused when nobody in it has a password, or when the app cannot read all of it.
+2. A password saved by an earlier version is saved again the newer way when its owner next types it correctly. Until then the older one stays.
+3. Sending a test email does not ask for the password, because it only goes to the addresses already set.
+4. Only checked backups count for "Last good backup". The copy made before a database upgrade is not checked, so it does not count.
+5. The build uses exact versions of its tools and of the base image. Security updates to that image then arrive as Dependabot's monthly pull requests, and need a new release.

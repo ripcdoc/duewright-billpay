@@ -22,9 +22,9 @@ it('refuses a stranger everywhere else', async () => {
   for (const [i, [method, url]] of routes.entries()) {
     if (OPEN.includes(names[i]!)) continue;
     const plain = url.replace(/:\w+/g, 'x');
-    // The router reads %61 as "a".
+    // Each from another address, or the limit on password checks would answer first. The router reads %61 as "a".
     for (const typed of [plain, plain.replace('/api', '/%61pi')]) {
-      const res = await s.app.inject({ method: method as 'GET', url: typed, headers: { 'x-duewright': '1' } });
+      const res = await s.app.inject({ method: method as 'GET', url: typed, headers: { 'x-duewright': '1', 'x-forwarded-for': `203.0.113.${i}` } });
       expect(res.statusCode, `${method} ${typed}`).toBe(401);
     }
   }

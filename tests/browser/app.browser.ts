@@ -987,6 +987,12 @@ it('sets up reminders by email without touching the server, and sends a test', a
   await press('Change the settings');
   expect(await page.getByLabel('Who gets the reminders?').inputValue()).toBe('alex@example.com, sam@example.com');
   await press('Go back');
+  await page.getByText('Turn off reminders by email').click();
+  await type('Your own password', 'wrong wrong');
+  await press('Turn it off');
+  await page.getByText('That is not your password').waitFor();
+  await fits();
+  await type('Your own password', 'correct horse');
   await press('Turn it off');
   await heading('Get an app password');
   expect(readdirSync(folder)).not.toContain('email.json');

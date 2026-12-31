@@ -30,7 +30,8 @@ describe('wrong passwords from a stranger', () => {
     expect((await login(RIGHT, from('198.51.100.7'))).statusCode).toBe(429);
     expect((await login(RIGHT, { ...from('198.51.100.7'), cookie: device })).statusCode).toBe(200);
     await expect(signIn(s.db, 'Alex', RIGHT, null, Date.now() + LOCK_MS + 1)).resolves.toMatchObject({ name: 'Alex' });
-  });
+    // Checking a password is slow on purpose, and this does it more than 20 times in a row.
+  }, 30_000);
   it('leave room for a known device when many tries come at once', async () => {
     const device = deviceOf(await login(RIGHT));
     const codes = (await Promise.all(Array.from({ length: 80 }, (_, i) => login('wrong wrong', from(`203.0.113.${i}`), `Name ${i}`)))).map((r) => r.statusCode);
