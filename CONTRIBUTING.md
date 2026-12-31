@@ -8,6 +8,10 @@ Bug reports and ideas are welcome. This is a small project with one maintainer, 
 
 Open an [issue](https://github.com/ripcdoc/duewright-billpay/issues/new/choose). For a security problem, follow [SECURITY.md](SECURITY.md) instead.
 
+## Ask a question
+
+Ask in [Discussions](https://github.com/ripcdoc/duewright-billpay/discussions). Discussions are public too, so use made-up names and amounts.
+
 ## Send a change
 
 1. Open an issue first, unless it is a small fix, so you do not build something that will not fit.

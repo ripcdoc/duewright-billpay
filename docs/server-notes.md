@@ -293,7 +293,7 @@ docker exec duewright node dist/server/server/send-test-email.js
 
 It says `Sent`, or what went wrong. The connection is always encrypted, except to a mail server on the same machine.
 
-An install that started before this version has an older `docker-compose.yml`. Download it again, as in the [install guide](install.md#3-add-the-two-settings-files), or the container never sees these settings.
+An install that started before 0.13.0 has an older `docker-compose.yml`. Download it again, as in the [install guide](install.md#3-add-the-two-settings-files), or the container never sees these settings.
 
 ### Calendar apps
 

@@ -2,7 +2,9 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
-## Next version (not released yet)
+## 1.0.0
+
+The first version we call finished. It has been through a real bill session, and the guides were checked against it. The database is not changed from 0.21.2. As with every update, finish or cancel an open bill session first.
 
 - **Reminder emails now say they are from "Duewright",** not only an address, and say why you get them. They also introduce themselves properly to the mail server. If one lands in the spam folder, Settings, Reminders by email shows what to do.
 - **Every payment names the account it was paid from.** Under More, Payments, and in the report of a month, that now includes your usual account, an untracked one, and an account you closed since. You can search by account name, and the spreadsheet has a new last column, "Paid from".
