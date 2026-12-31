@@ -45,18 +45,12 @@ Duewright never moves money, never connects to a bank and never stores a biller'
 
 These are plans, not promises, and there are no dates. Each links to its issue, where you can follow along or say what would help you.
 
-**Next**
-
-- **Fixes from real use.** Whatever gets in the way in the first months of paying real bills, and anything unclear in the install guide. ([#1](https://github.com/ripcdoc/duewright-billpay/issues/1))
-
-**Ideas for after 1.0**
-
 Nothing here is designed or being built yet.
 
 - **A desktop app.** For people who have a laptop or computer and don't want to set up a server, such as a college student. You would install it like any other program. ([#112](https://github.com/ripcdoc/duewright-billpay/issues/112))
 - **A phone app,** after the desktop one. ([#112](https://github.com/ripcdoc/duewright-billpay/issues/112))
 
-Have an idea? [Suggest it](CONTRIBUTING.md), with made-up amounts only. Questions are welcome in [Discussions](https://github.com/ripcdoc/duewright-billpay/discussions). What is already done is in the [changelog](CHANGELOG.md).
+Something gets in the way, or the install guide is unclear? [Open an issue](https://github.com/ripcdoc/duewright-billpay/issues/new/choose). Have an idea? [Suggest it](CONTRIBUTING.md). Use made-up amounts only. Questions are welcome in [Discussions](https://github.com/ripcdoc/duewright-billpay/discussions). What is already done is in the [changelog](CHANGELOG.md).
 
 ## Install
 
