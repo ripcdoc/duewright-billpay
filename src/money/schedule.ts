@@ -25,7 +25,8 @@ export function rollForward(bill: Bill, date: ISODate): ISODate | null {
   let due = bill.nextDue;
   while (due !== null && due < date) {
     const next = dueAfter(bill, due);
-    if (next === null) return due;
+    // Not later only past the year 9999, which earlier versions let someone enter. Without this it would never end.
+    if (next === null || next <= due) return due;
     due = next;
   }
   return due;

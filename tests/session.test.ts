@@ -288,7 +288,7 @@ describe('practice', () => {
     state = await go('POST', '/api/pay', payFor(item(state, 'Power').key, 8_000));
     state = await go('POST', '/api/session/finish', { skipRest: true });
     expect(state).toMatchObject({ practice: true, completedMonths: [month] });
-    expect((await s.send('GET', '/api/export', undefined, practicing)).statusCode).toBe(400);
+    expect((await s.send('POST', '/api/export', { password: 'correct horse' }, practicing)).statusCode).toBe(400);
     expect((await s.ok('POST', '/api/practice/stop')).practice).toBe(false);
     expect(exportData(s.db).tables).toEqual(before);
     expect((await s.send('POST', '/api/one-offs', {}, practicing)).statusCode).not.toBe(200);

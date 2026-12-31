@@ -83,7 +83,7 @@ describe('importing', () => {
     ]);
     expect(state.lastBackup).not.toBeNull();
     expect((await s.send('POST', '/api/import/commit', { legacy, billList, choices })).json().message).toMatch(/already imported/);
-    expect((await s.ok('POST', '/api/people', { name: 'Sam', password: 'sam has a secret' })).people).toHaveLength(2);
+    expect((await s.ok('POST', '/api/people', { name: 'Sam', password: 'sam has a secret', current: 'correct horse' })).people).toHaveLength(2);
   });
   it('undoes everything if one part fails', async () => {
     const choices = choicesFor((await s.send('POST', '/api/import/preview', { legacy, billList })).json());

@@ -33,6 +33,13 @@ async function matches(password: string, stored: string): Promise<boolean> {
   return timingSafeEqual(actual, expected);
 }
 
+const passwordOf = (db: Db, personId: string) =>
+  (db.prepare('SELECT password_hash FROM people WHERE id = ?').get(personId) as { password_hash: string | null } | undefined)?.password_hash ?? null;
+/** For after a slow step: the account may have been turned off meanwhile. */
+export function assertAccount(db: Db, person: Person): void {
+  if (passwordOf(db, person.id) === null) throw new UserError('Please sign in', 401);
+}
+
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 // Checked when the name is unknown, so a wrong name takes as long as a wrong password.
 const decoy = hashPassword(randomBytes(16).toString('hex'));
@@ -82,7 +89,8 @@ async function check(db: Db, name: string, password: string, secondStep: (person
   const person = db.prepare('SELECT id, name, password_hash FROM people WHERE lower(name) = ?').get(key) as
     | (Person & { password_hash: string | null }) | undefined;
   const ok = await matches(password, person?.password_hash ?? (await decoy));
-  if (!ok || !person?.password_hash) throw new UserError('That name and password do not match', 401);
+  // Read again, as the account can be turned off or get a new password during the slow check.
+  if (!ok || !person?.password_hash || passwordOf(db, person.id) !== person.password_hash) throw new UserError('That name and password do not match', 401);
   const found = { id: person.id, name: person.name };
   const second = secondStep(found);
   if (second === 'wrong') throw new UserError('That code is not right. Use the newest one in your authenticator app.', 401);
@@ -142,6 +150,16 @@ export const personFor = (db: Db, token: string, now = Date.now()): Person | und
 
 export const endLogin = (db: Db, token: string) =>
   db.prepare('DELETE FROM login_sessions WHERE token_hash = ?').run(hashToken(token));
+
+/** Ends someone's account, but keeps their name on everything they recorded. They are then like a person from old records, who can be given an account again. */
+export function turnOffAccount(db: Db, personId: string): Person {
+  const person = db.prepare('SELECT id, name FROM people WHERE id = ? AND password_hash IS NOT NULL').get(personId) as Person | undefined;
+  if (!person) throw new UserError('That person has no account', 404);
+  turnOff(db, person.id);
+  db.prepare('UPDATE people SET password_hash = NULL WHERE id = ?').run(person.id);
+  db.prepare('DELETE FROM login_sessions WHERE person_id = ?').run(person.id);
+  return person;
+}
 
 /** Gives someone a new random password, turns off their second step and signs them out everywhere. Not reachable from the app: only from the server itself. */
 export async function resetPassword(db: Db, name: string): Promise<{ person: Person; password: string; hadTwoStep: boolean }> {

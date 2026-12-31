@@ -3,6 +3,7 @@ import { isMonthly, parseMoney } from '../../money/index.ts';
 import type { SelfUpdate } from '../../server/self-update.ts';
 import { api } from '../api.ts';
 import { branding } from '../branding.ts';
+import { download } from '../csv.ts';
 import { backTo } from '../nav.ts';
 import { readTheme, saveTheme } from '../theme.ts';
 import type { Theme } from '../theme.ts';
@@ -24,6 +25,7 @@ export function Settings() {
   const [paycheck, setPaycheck] = useState(asText(settings.paycheckCents));
   const [timeZone, setTimeZone] = useState(settings.timeZone);
   const [name, setName] = useState('');
+  const [mine, setMine] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -36,7 +38,7 @@ export function Settings() {
         <Row href="/backup" title="Backup and restore" detail={state.lastBackup ? `Last good backup: ${showTime(state.lastBackup)}` : 'No backup yet'} />
         <Row href="/two-step" title="Two-factor sign-in" detail={state.twoStep ? 'On for you' : 'Off for you. Asks for a code from your phone as well as your password.'} />
         <Row href="/calendar" title="Due dates in your calendar" detail={state.settings.calendarOn ? 'On' : 'Off'} />
-        <Row href="/email" title="Reminders by email" detail={state.email?.problem ? 'Not working. The last one could not be sent.' : state.email?.on ? 'On' : 'Off'} />
+        <Row href="/email" title="Reminders by email" detail={state.email?.problem ? 'Needs a look. The last one did not reach everyone.' : state.email?.on ? 'On' : 'Off'} />
         <Row href="/import-bills" title="Add bills from a spreadsheet" />
         {!settings.legacyImported && <Row href="/import" title="Import from the old app" />}
         <Row href="/setup" title="Setup steps" detail="Paydays, accounts, bills, cards and reminders" />
@@ -84,16 +86,18 @@ export function Settings() {
       </section>
       <section>
         <h2>People</h2>
-        <ul>{state.people.map((p) => <li key={p.id}>{p.name}{p.id === state.me.id && ' (you)'}{!p.canSignIn && ' (from old records, no account yet)'}</li>)}</ul>
+        <ul>{state.people.map((p) => <li key={p.id}>{p.name}{p.id === state.me.id && ' (you)'}{!p.canSignIn && ' (no account)'}</li>)}</ul>
         <details>
           <summary>Add an account for the other person</summary>
           <Form busy={person.busy} error={person.error} action="Add this person" onSubmit={() =>
-            void person.save('POST', '/api/people', { name, password: newPassword }, () => { setName(''); setNewPassword(''); setDone('person'); })}>
+            void person.save('POST', '/api/people', { name, password: newPassword, current: mine }, () => { setName(''); setNewPassword(''); setMine(''); setDone('person'); })}>
             <Field label="Their name" hint="If they are listed above, use the same name." value={name} onValue={setName} autoComplete="off" />
             <Field label="Their password" hint="At least 10 characters." type="password" value={newPassword} onValue={setNewPassword} autoComplete="new-password" />
+            <Field label="Your own password" hint="To be sure it is you." type="password" value={mine} onValue={setMine} autoComplete="current-password" />
           </Form>
           <p role="status">{done === 'person' && '✓ Added. They can sign in now.'}</p>
         </details>
+        {state.people.filter((p) => p.canSignIn && p.id !== state.me.id).map((p) => <TurnOff key={p.id} person={p} />)}
         <details>
           <summary>Change my password</summary>
           <Form busy={password.busy} error={password.error} action="Change it" onSubmit={() =>
@@ -109,9 +113,28 @@ export function Settings() {
   );
 }
 
+function TurnOff({ person }: { person: { id: string; name: string } }) {
+  const { busy, error, save } = useSave();
+  const [password, setPassword] = useState('');
+  return (
+    <details>
+      <summary>Turn off {person.name}'s account</summary>
+      <p>{person.name} is signed out everywhere and can no longer sign in. Everything {person.name} recorded stays. You can add the account again later, with a new password.</p>
+      <p className="hint">Check these too: <a href="#/email">who gets the reminder emails</a>, and <a href="#/calendar">the calendar address</a> if {person.name} has it.</p>
+      <Form busy={busy} error={error} action={`Turn off ${person.name}'s account`} onSubmit={() => void save('POST', `/api/people/${person.id}/turn-off`, { password })}>
+        <Field label="Your own password" hint="To be sure it is you." type="password" value={password} onValue={setPassword} autoComplete="current-password" />
+      </Form>
+    </details>
+  );
+}
+
 export function BackupScreen() {
   const { state, signedOut } = useApp();
   const { busy, error, setError, run, save } = useSave();
+  const getting = useSave();
+  const [password, setPassword] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [confirm, setConfirm] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ exportedAt: string; tables: Record<string, unknown[]> } | null>(null);
   return (
@@ -119,9 +142,23 @@ export function BackupScreen() {
       <p>{state.lastBackup ? `Last good backup: ${showTime(state.lastBackup)}.` : 'No backup yet.'} A copy is made every night on the server.</p>
       <div className="stack">
         <button className="primary" disabled={busy} onClick={() => void save('POST', '/api/backup', {})}>Make a backup now</button>
-        <a className="button" href="/api/export" download>Download everything as a file</a>
       </div>
-      <Notice>The downloaded file holds all your household's figures. Keep it somewhere private, and never attach it to a GitHub issue.</Notice>
+      <section>
+        <h2>Download everything</h2>
+        <Notice>The file holds all your household's figures, and what is needed to sign in as each of you. Passwords are scrambled in it, but someone with the file could try to guess them. Keep it somewhere private, and never attach it to a GitHub issue.</Notice>
+        <Form busy={getting.busy} error={getting.error} action="Download everything as a file" busyAction="Getting it ready…" onSubmit={() => {
+          setSaved(false);
+          void getting.run(async () => {
+            const file = await api<object>('POST', '/api/export', { password });
+            download(`duewright-backup-${state.today}.json`, 'application/json', JSON.stringify(file));
+            setPassword('');
+            setSaved(true);
+          });
+        }}>
+          <Field label="Your Duewright password" hint="To be sure it is you." type="password" autoComplete="current-password" value={password} onValue={setPassword} />
+        </Form>
+        <p role="status">{saved && '✓ The file is in your downloads.'}</p>
+      </section>
       <section>
         <h2>Restore from a file</h2>
         <p>This replaces everything in Duewright with what is in the file. A backup of the current data is made first.</p>
@@ -136,15 +173,17 @@ export function BackupScreen() {
             setError('That file is not a Duewright backup. Nothing was changed.');
           }
         }} />
-        <Problem text={error} />
+        {!file && <Problem text={error} />}
         {file && (
           <div className="problem">
             <p><strong>Replace everything with this file?</strong></p>
-            <p>Made {showTime(file.exportedAt)}, with {count(file.tables.bills?.length ?? 0, 'bill')} and {count(file.tables.payments?.length ?? 0, 'payment')}. Everyone will need to sign in again.</p>
-            <button className="danger" disabled={busy} onClick={() => void run(async () => { await api('POST', '/api/restore', file); signedOut(); })}>
+            <p>Made {showTime(file.exportedAt)}, with {count(file.tables.bills?.length ?? 0, 'bill')} and {count(file.tables.payments?.length ?? 0, 'payment')}. Everyone will need to sign in again, with the password they had then.</p>
+            <Field label="Your password now" hint="To be sure it is you." type="password" autoComplete="current-password" value={confirm} onValue={setConfirm} />
+            <Problem text={error} />
+            <button className="danger" disabled={busy} onClick={() => void run(async () => { await api('POST', '/api/restore', { password: confirm, file }); signedOut(); })}>
               {busy ? 'Restoring…' : 'Yes, replace everything'}
             </button>
-            <button onClick={() => { setFile(null); if (input.current) input.current.value = ''; }}>Cancel</button>
+            <button onClick={() => { setFile(null); setConfirm(''); setError(null); if (input.current) input.current.value = ''; }}>Cancel</button>
           </div>
         )}
       </section>

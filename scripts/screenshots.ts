@@ -51,7 +51,7 @@ async function takeAll(size: string, port: number, view: { width: number; height
     await shot('no-bills-yet');
 
     // The invented household.
-    let state = await send('POST', '/api/people', { name: 'Sam', password: 'another invented password' });
+    let state = await send('POST', '/api/people', { name: 'Sam', password: 'another invented password', current: 'an invented password' });
     const { today } = state;
     const month = monthOf(today);
     const due = (ahead: number, day: number) => dateInMonth(addMonths(month, ahead), day);

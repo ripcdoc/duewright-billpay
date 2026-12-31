@@ -1592,3 +1592,60 @@ it('a bill changed or added during a session counts right away', async () => {
   await heading('Sample power');
   expect(await page.getByText('Added after the plan').count()).toBe(0);
 });
+
+it('asks for the password for a download, a restore and a new account, and turns an account off', async () => {
+  await createAccount();
+  await open('/settings');
+  await heading('Settings');
+  await page.getByText('Add an account for the other person').click();
+  await type('Their name', 'Sam');
+  await type('Their password', 'sam has a secret');
+  await type('Your own password', 'wrong wrong');
+  await press('Add this person');
+  await page.getByText('That is not your password').waitFor();
+  await fits();
+  await type('Your own password', 'correct horse');
+  await press('Add this person');
+  await page.getByText('✓ Added.').waitFor();
+  await page.getByText('Add an account for the other person').click();
+
+  await open('/backup');
+  await heading('Download everything');
+  await type('Your Duewright password', 'correct horse');
+  const [file] = await Promise.all([page.waitForEvent('download'), press('Download everything as a file')]);
+  expect(file.suggestedFilename()).toMatch(/^duewright-backup-\d{4}-\d\d-\d\d\.json$/);
+  const path = join(folder, 'downloaded.json');
+  await file.saveAs(path);
+  await page.getByText('✓ The file is in your downloads.').waitFor();
+  await fits();
+
+  await open('/settings');
+  await page.getByText("Turn off Sam's account").first().click();
+  await fits();
+  await page.locator('details[open]').getByLabel('Your own password').fill('correct horse');
+  await page.getByRole('button', { name: "Turn off Sam's account" }).click();
+  await page.getByText('Sam (no account)').waitFor();
+  expect(await page.getByText("Turn off Sam's account").count()).toBe(0);
+  await fits();
+
+  // The file is from before that, so restoring it brings Sam's account back.
+  await open('/backup');
+  await page.getByLabel('Backup file').setInputFiles(path);
+  await page.getByText('Replace everything with this file?').waitFor();
+  await press('Yes, replace everything');
+  await page.getByText('That is not your password').waitFor();
+  await fits();
+  await type('Your password now', 'correct horse');
+  await press('Yes, replace everything');
+  await type('Your name', 'Sam');
+  await type('Password', 'sam has a secret');
+  await press('Sign in');
+  await page.getByRole('navigation').first().waitFor();
+});
+
+it('does not offer a date so far away that nothing could be counted to it', async () => {
+  await createAccount();
+  await open('/bills/new');
+  const date = page.getByLabel('Next due date');
+  expect([await date.getAttribute('min'), await date.getAttribute('max')]).toEqual(['2000-01-01', '2199-12-31']);
+});

@@ -10,12 +10,22 @@ export function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-export function assertDate(date: string): void {
+/** The dates that can be entered. Far beyond them, counting by months no longer works. */
+export const FIRST_DATE: ISODate = '2000-01-01';
+export const LAST_DATE: ISODate = '2199-12-31';
+
+function assertReal(date: string): void {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const [year, month, day] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
   if (!m || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) {
     throw new RangeError(`Not a real date: ${date}`);
   }
+}
+
+/** For dates someone enters. */
+export function assertDate(date: string): void {
+  assertReal(date);
+  if (date < FIRST_DATE || date > LAST_DATE) throw new RangeError(`Use a date from ${FIRST_DATE.slice(0, 4)} to ${LAST_DATE.slice(0, 4)}`);
 }
 
 export function assertMonth(month: string): void {
@@ -42,7 +52,8 @@ export function dateInMonth(month: Month, day: number): ISODate {
 }
 
 export function addDays(date: ISODate, days: number): ISODate {
-  assertDate(date);
+  // Not `assertDate`: records from before that limit must still be read.
+  assertReal(date);
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 

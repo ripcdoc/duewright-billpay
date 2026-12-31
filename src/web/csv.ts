@@ -11,12 +11,15 @@ const cell = (value: Cell): string => {
 /** Excel needs the mark at the start to read accents correctly. */
 export const toCsv = (rows: Cell[][]): string => `\uFEFF${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 
-/** Made in the browser from what is on screen, so it also works, and stays invented, while practicing. */
-export function downloadCsv(name: string, rows: Cell[][]): void {
-  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
+/** Saves text that is already in the browser as a file. */
+export function download(name: string, type: string, text: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/** Made in the browser from what is on screen, so it also works, and stays invented, while practicing. */
+export const downloadCsv = (name: string, rows: Cell[][]): void => download(name, 'text/csv', toCsv(rows));

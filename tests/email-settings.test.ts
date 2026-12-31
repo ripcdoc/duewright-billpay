@@ -76,7 +76,7 @@ it('never lets the mail password out: not to the browser, the history, a downloa
   await start();
   await set();
   for (const url of ['/api/email', '/api/state', '/api/audit', '/api/export']) {
-    const res = await s.send('GET', url);
+    const res = await (url === '/api/export' ? s.send('POST', url, { password: 'correct horse' }) : s.send('GET', url));
     expect(res.statusCode, url).toBe(200);
     expect(res.body, url).not.toContain(SECRET);
   }
@@ -182,6 +182,26 @@ it('shows a failed reminder in the app until one gets through, and removes space
   await email.remind(s.db, nine);
   expect((await s.ok('GET', '/api/state')).email!.problem).toBeNull();
   expect(sent.at(-1)!.message.text).toContain('Sample power: due');
+});
+
+it('says who missed a reminder when the mail server refuses one address, and does not send it twice', async () => {
+  const email = await start();
+  const today = todayIn(new Date(), 'UTC');
+  await s.ok('PUT', '/api/settings', { billDay: Number(addDays(today, 15).slice(8)), timeZone: 'UTC' });
+  await s.ok('POST', '/api/bills', billInput({ nextDue: addDays(today, 5), dueDay: Number(addDays(today, 5).slice(8)) }));
+  await set({ to: ['a@example.com', 'b@example.com'] });
+  const nine = new Date(`${today}T09:30:00Z`);
+  answer = () => ({ accepted: ['a@example.com'], rejected: ['b@example.com'] });
+  const before = sent.length;
+  await email.remind(s.db, nine);
+  const { problem } = (await s.ok('GET', '/api/state')).email!;
+  expect(problem).toContain('b@example.com did not get the last reminder');
+  expect(problem).not.toContain('a@example.com');
+  expect(JSON.stringify(log.mock.calls)).toContain('refused one of the addresses');
+  expect(JSON.stringify(log.mock.calls)).not.toContain('b@example.com');
+  await email.remind(s.db, nine);
+  expect(sent).toHaveLength(before + 1);
+  expect((await s.ok('GET', '/api/state')).email!.problem).toBe(problem);
 });
 
 it('explains what a real mail server and a missing one answer', async () => {

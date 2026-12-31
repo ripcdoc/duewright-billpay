@@ -57,7 +57,7 @@ it('a known device still gets only a few wrong tries, and a made-up one is not k
 
 it('one person\'s device is not known for someone else', async () => {
   const device = deviceOf(await login(RIGHT));
-  await s.ok('POST', '/api/people', { name: 'Sam', password: 'battery staple' });
+  await s.ok('POST', '/api/people', { name: 'Sam', password: 'battery staple', current: RIGHT });
   for (let i = 0; i < MAX_FAILURES; i++) await login('wrong wrong', { cookie: device }, 'Sam');
   expect((await login('battery staple', {}, 'Sam')).statusCode).toBe(429);
 });

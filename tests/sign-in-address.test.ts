@@ -14,7 +14,7 @@ describe('an address written in another way', () => {
 
   it('needs a sign-in to read anything', async () => {
     s.signOut();
-    for (const plain of ['/api/state', '/api/audit', '/api/export', '/api/payments', '/api/months', '/api/calendar.ics']) {
+    for (const plain of ['/api/state', '/api/audit', '/api/payments', '/api/months', '/api/calendar.ics']) {
       for (const url of [plain, ...disguises(plain)]) expect((await s.send('GET', url)).statusCode, url).toBe(401);
     }
   });
