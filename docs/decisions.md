@@ -2,6 +2,51 @@
 
 How Duewright handles money and why, and what is still waiting for the owner's answer.
 
+## Confirmed by the owner, 2026-12-31
+
+The owner was asked about these 26 choices and agreed with all of them. Where a section below still says "Assumed, please confirm" about one of them, this list counts. The finer points in those sections stay assumed.
+
+Paying bills:
+
+1. If a bill missed several due dates, each one counts as owed.
+2. A skipped bill stays owed, and its money is kept for it, not sent to a card.
+3. If an estimated bill comes in within 15% or $10, it counts as fully paid. A fixed bill paid short always asks about the rest.
+4. A warning comes when an amount is more than 15% and more than $10 off the usual.
+5. A price increase means at least 5% and at least $1 more.
+6. A bill or card can be changed during a session, and it counts right away.
+7. During a session, "Take this back" is the only way to undo a payment.
+8. Weekly bills: money is kept for every date before the next session.
+
+Cards and savings:
+
+9. Extra card money goes to the highest APR first, unless someone chooses otherwise.
+10. A full statement is paid only if all of it fits. Otherwise the card gets its minimum, plus any extra money when it is that card's turn.
+11. The suggested emergency fund refill is spread over six months, and only starts if someone accepts it.
+12. A savings goal that ever held money cannot be removed.
+13. "Paid from" starts with the usual account, but a bill's own savings are used first.
+14. A closed account is hidden, not erased.
+
+People and security:
+
+15. Everyone with an account has equal rights, including pressing Update and turning off someone else's account.
+16. Two-factor sign-in is each person's choice, and a sign-in lasts 30 days.
+17. Five wrong passwords lock that name for 15 minutes.
+18. Resetting a password on the server also turns off that person's two-factor sign-in.
+19. The page for someone else shows amounts, balances, last four digits and notes, but never passwords.
+20. The calendar link shows names and dates, but no amounts.
+
+Reminders and backups:
+
+21. Phone reminders come as one message a day, from 9 a.m.
+22. Bills due every one or two weeks remind one day before.
+23. A reminder that was put off stays quiet until the chosen day, even if the bill becomes overdue.
+24. Home warns after two days without a good backup.
+25. The newest 30 nightly backups are kept. Other backups go after 90 days, but only if 5 newer ones of the same kind exist.
+
+Look:
+
+26. Light or dark is remembered per device, and the menu is hidden during a session.
+
 ## Assumed, please confirm (milestone 3)
 
 1. If a bill has missed several due dates, each one counts as owed. The payment form asks how many the payment covers.
