@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -179,5 +179,39 @@ describe('backup and restore', () => {
     expect(state.settings.billDaySet).toBe(false);
     expect(state.lastBackup).not.toBeNull();
     await s.close();
+  });
+  it('refuses a file that Duewright could not work with afterwards, and changes nothing', async () => {
+    const s = testServer();
+    await s.setup();
+    await s.ok('PUT', '/api/settings', { billDay: 9, timeZone: 'America/New_York' });
+    const good = (await s.send('POST', '/api/export', { password: 'correct horse' })).json() as Export;
+    const before = await s.ok('GET', '/api/state');
+    const setting = (key: string, value: string) => (file: Export) => { file.tables.settings = [...file.tables.settings!.filter((r) => r.key !== key), { key, value }]; };
+    for (const spoil of [setting('timeZone', 'Nowhere/Bad'), setting('paydays', '{"days":'), (file: Export) => { for (const p of file.tables.people!) p.password_hash = null; }]) {
+      const file = structuredClone(good);
+      spoil(file);
+      const res = await s.send('POST', '/api/restore', { password: 'correct horse', file });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().message).toContain('Nothing was changed');
+      expect((await s.app.inject('/api/status')).json()).toEqual({ needsSetup: false });
+      expect((await s.ok('GET', '/api/state')).settings).toEqual(before.settings);
+    }
+    expect(readdirSync(s.backupFolder)).toEqual([]);
+    expect((await s.send('POST', '/api/restore', { password: 'correct horse', file: good })).statusCode).toBe(200);
+    await s.close();
+  });
+  it('gives the date of the newest backup that was checked, not of a copy made before an upgrade', () => {
+    const backups = join(folder, 'backups');
+    mkdirSync(backups);
+    const put = (name: string, day: number) => { writeFileSync(join(backups, name), ''); utimesSync(join(backups, name), new Date(Date.UTC(2030, 0, day)), new Date(Date.UTC(2030, 0, day))); };
+    put(`before-migration-v9-${stamp()}.db`, 9);
+    put('mine.db', 8);
+    expect(lastBackup(backups)).toBeNull();
+    put('nightly-2030-01-02.db', 2);
+    expect(lastBackup(backups)).toBe('2030-01-02T00:00:00.000Z');
+    for (const [i, kind] of ['manual', 'before-update', 'before-restore', 'before-import', 'before-sample-removal'].entries()) {
+      put(`${kind}-${stamp()}.db`, i + 3);
+      expect(lastBackup(backups), kind).toBe(`2030-01-0${i + 3}T00:00:00.000Z`);
+    }
   });
 });

@@ -104,7 +104,7 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'no-referrer',
 };
 
-const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/people/:id/turn-off', '/api/password', '/api/two-step/on', '/api/two-step/off', '/api/email', '/api/export', '/api/restore']);
+const PASSWORD_ROUTES = new Set(['/api/setup', '/api/login', '/api/people', '/api/people/:id/turn-off', '/api/password', '/api/two-step/on', '/api/two-step/off', '/api/email', '/api/email/switch', '/api/export', '/api/restore']);
 const PASSWORD_CHECKS_A_MINUTE = 20;
 /** From everyone together who has not signed in on that device before. */
 const PASSWORD_CHECKS_FROM_STRANGERS = 60;
@@ -926,11 +926,13 @@ export function buildApp(db: Db, options: AppOptions): FastifyInstance {
     await email().save(input);
     return { state: change(req, (p) => audit(db, p, 'settings', `Set up reminders by email through ${input.host}, to ${input.to.join(' and ')}`)), email: email().view() };
   });
+  // No password: it only goes to the addresses that are already set, and only so many times.
   app.post('/api/email/test', async () => {
     await email().test();
     return { ok: true };
   });
-  app.post<{ Body: { to: 'off' | 'server' } }>('/api/email/switch', body({ to: oneOf('off', 'server') }), (req) => {
+  app.post<{ Body: { password: string; to: 'off' | 'server' } }>('/api/email/switch', body({ password: ownPassword, to: oneOf('off', 'server') }), async (req) => {
+    await confirmPassword(db, me(req), req.body.password);
     const off = req.body.to === 'off';
     if (off) email().turnOff();
     else email().useServerSettings();

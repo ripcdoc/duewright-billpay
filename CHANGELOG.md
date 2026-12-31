@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org). Before any update, back up as the [server notes](docs/server-notes.md) describe.
 
+## 1.0.2
+
+Smaller improvements after a full check of 1.0. The database is not changed from 1.0.1. As with every update, finish or cancel an open bill session first.
+
+- **A backup file is checked more carefully before it is restored.** Duewright now tries to read all of it first. If it cannot, or if nobody in it could sign in, it says so and changes nothing.
+- **Fixed: a payment from an untracked account could make a session show too little money left.** This only happened to something unexpected, with two or more checking accounts and no usual one chosen yet.
+- **Stored passwords are harder to guess.** Yours keeps working. Duewright saves it the new way the next time you type it. Signing in takes a moment longer.
+- **Turning off reminder emails asks for your password.** So does going back to the server's own email settings.
+- **"Last good backup" only counts backups that were checked.** A copy made before a database upgrade no longer counts.
+- **Releases are built from exact versions** of the build tools and the base image.
+
 ## 1.0.1
 
 Update soon: this version fixes security and safety problems. The database is not changed from 1.0.0. As with every update, finish or cancel an open bill session first.

@@ -108,6 +108,16 @@ function Setup({ now, onDone, goBack }: { now: EmailView; onDone: (view: EmailVi
   );
 }
 
+function Switch({ to, action, onDone }: { to: 'off' | 'server'; action: string; onDone: (next: { state: AppState; email: EmailView }) => void }) {
+  const { busy, error, run } = useSave();
+  const [password, setPassword] = useState('');
+  return (
+    <Form busy={busy} error={error} action={action} onSubmit={() => void run(async () => onDone(await api('POST', '/api/email/switch', { password, to })))}>
+      <Field label="Your own password" hint="To be sure it is you." type="password" autoComplete="current-password" value={password} onValue={setPassword} />
+    </Form>
+  );
+}
+
 /** Reminders by email, set up here from start to end, with nothing to do on the server. */
 export function EmailReminders() {
   const { state, setState } = useApp();
@@ -119,12 +129,11 @@ export function EmailReminders() {
   useEffect(() => { if (!state.practice) void run(async () => setView(await api<EmailView>('GET', '/api/email'))); }, []);
   const title = 'Reminders by email';
   if (state.practice) return <Screen title={title} back="/settings"><p>This is not available while practicing.</p></Screen>;
-  const switchTo = (to: 'off' | 'server') => void run(async () => {
+  const switched = (next: { state: AppState; email: EmailView }) => {
     setDone('');
-    const next = await api<{ state: AppState; email: EmailView }>('POST', '/api/email/switch', { to });
     setState(next.state);
     setView(next.email);
-  });
+  };
   const isOn = view !== null && view.source !== null;
   return (
     <Screen title={title} back="/settings">
@@ -159,14 +168,20 @@ export function EmailReminders() {
           </details>
           <p role="status">{done === 'test' && '✓ Sent. If you do not see it in a few minutes, look in the spam folder.'}</p>
           <button disabled={busy} onClick={() => { setDone(''); setChanging(true); }}>Change the settings</button>
-          <button disabled={busy} onClick={() => switchTo('off')}>Turn it off</button>
+          <details>
+            <summary>Turn off reminders by email</summary>
+            <p>Nobody here gets them any more. You can set them up again at any time.</p>
+            <Switch to="off" action="Turn it off" onDone={switched} />
+          </details>
         </>
       )}
       {view && !isOn && view.hasServerSettings && (
         <>
           <Notice>It is off. The server has email settings of its own, which you can use again.</Notice>
-          <Problem text={error} />
-          <button disabled={busy} onClick={() => switchTo('server')}>Use the server's settings</button>
+          <details>
+            <summary>Use the server's settings again</summary>
+            <Switch to="server" action="Use the server's settings" onDone={switched} />
+          </details>
         </>
       )}
       {view && (!isOn || changing) && (

@@ -240,7 +240,6 @@ export function readPrices(db: Db, bills: BillRecord[], today: string): Price[] 
   });
 }
 
-/** Everything that takes money out of checking. A transfer with no account to come from is from checking too. */
 /** The account bills are paid from: the only checking account, or the one someone chose. null when nobody has said yet. */
 export function billAccount(db: Db): Account | null {
   const checking = readAccounts(db).filter((a) => a.type === 'checking');

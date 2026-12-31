@@ -6,6 +6,7 @@ import { openDatabase, versionOf } from './db.ts';
 import type { Db } from './db.ts';
 import { UserError } from './errors.ts';
 import { migrations } from './migrations.ts';
+import { readState } from './store.ts';
 
 const KEEP_NIGHTLY = 30;
 /** Sign-in state belongs to this server, not to the household's records. */
@@ -31,6 +32,7 @@ export function createBackup(db: Db, folder: string, name: string): string {
 
 export const stamp = (now = new Date()) => now.toISOString().replace(/[:.]/g, '-');
 
+const NIGHTLY = /^nightly-\d{4}-\d{2}-\d{2}\.db$/;
 const KEEP_OF_A_KIND = 5;
 const KEEP_DAYS = 90;
 /** Every other backup the app makes, by kind, with the moment it was made. Any other name belongs to somebody else. */
@@ -55,16 +57,18 @@ export function nightlyBackup(db: Db, folder: string, timeZone: string, now = ne
   const name = `nightly-${todayIn(now, timeZone)}`;
   if (existsSync(join(folder, `${name}.db`))) return null;
   const file = createBackup(db, folder, name);
-  const nightly = readdirSync(folder).filter((f) => /^nightly-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+  const nightly = readdirSync(folder).filter((f) => NIGHTLY.test(f)).sort();
   for (const old of nightly.slice(0, -KEEP_NIGHTLY)) rmSync(join(folder, old));
   clearOldBackups(folder, now);
   return file;
 }
 
+/** A copy made before a database upgrade is not checked, and other files belong to somebody else. */
+const wasChecked = (file: string) => NIGHTLY.test(file) || (OTHER_BACKUP.test(file) && !file.startsWith('before-migration'));
 /** When the newest checked backup was made, or null. */
 export function lastBackup(folder: string): string | null {
   if (!existsSync(folder)) return null;
-  const times = readdirSync(folder).filter((f) => f.endsWith('.db')).map((f) => statSync(join(folder, f)).mtimeMs);
+  const times = readdirSync(folder).filter(wasChecked).map((f) => statSync(join(folder, f)).mtimeMs);
   return times.length ? new Date(Math.max(...times)).toISOString() : null;
 }
 
@@ -116,9 +120,20 @@ function fill(db: Db, tables: Record<string, Row[]>): void {
   })();
 }
 
+/** The database accepts values that the app cannot work with, such as a time zone that does not exist. So the app reads all of it once. */
+function checkUsable(db: Db): void {
+  const person = db.prepare('SELECT id, name FROM people WHERE password_hash IS NOT NULL ORDER BY rowid').get() as { id: string; name: string } | undefined;
+  if (!person) throw new UserError('Nobody in that backup could sign in. Nothing was changed.');
+  try {
+    readState(db, person, { version: '', lastBackup: null, backupLate: false, update: null, selfUpdate: null, email: null, practice: false });
+  } catch {
+    throw new UserError('That backup has something in it that Duewright cannot read. Nothing was changed.');
+  }
+}
+
 /**
- * Replaces everything with an exported file. The file is first loaded into a scratch database
- * and upgraded there, so a bad file never touches the real one. The current data is backed up first.
+ * Replaces everything with an exported file. The file is first loaded into a scratch database,
+ * upgraded there, and read by the app, so a bad file never touches the real one. The current data is backed up first.
  */
 export function restoreData(db: Db, data: Export, folder: string): void {
   if (data?.format !== 'duewright-backup' || typeof data.tables !== 'object' || data.tables === null) {
@@ -141,8 +156,13 @@ export function restoreData(db: Db, data: Export, folder: string): void {
       then.close();
     }
     const upgraded = openDatabase(file);
-    const { tables } = exportData(upgraded);
-    upgraded.close();
+    let tables: Export['tables'];
+    try {
+      ({ tables } = exportData(upgraded));
+      checkUsable(upgraded);
+    } finally {
+      upgraded.close();
+    }
     createBackup(db, folder, `before-restore-${stamp()}`);
     db.transaction(() => {
       db.prepare('DELETE FROM login_sessions').run();

@@ -256,6 +256,22 @@ describe('with a second checking account, such as a prepaid card', () => {
   });
 });
 
+it('leaves the session alone when something was paid from an untracked account, also before anyone chose the usual one', async () => {
+  await send('POST', '/api/accounts', { name: 'Second', type: 'checking', lastFour: null, ableFeatures: false });
+  // As in records from before the app asked which account pays the bills.
+  s.db.prepare("DELETE FROM settings WHERE key = 'billsFrom'").run();
+  await send('POST', '/api/session', { month: monthOf(today), payerId: me });
+  await send('PUT', '/api/session/step', { step: 'plan', checkingCents: 100_000 });
+  await send('POST', '/api/session/plan', { planId: 'normal', overrides: {}, saveAhead: {}, acceptShort: false });
+  expect(state.billsFrom).toBeNull();
+  const left = state.session!.leftCents;
+  const oneOff = (over: object) => send('POST', '/api/one-offs', { id: (++count).toString(16).padStart(32, '0'), label: 'Tow', amountCents: 2_500, source: 'checking', paidOn: today, payerId: me, confirmation: null, ...over });
+  await oneOff({ paidFrom: 'untracked' });
+  expect(state.session!.leftCents).toBe(left);
+  await oneOff({});
+  expect(state.session!.leftCents).toBe(left! - 2_500);
+});
+
 describe('records from before version 15', () => {
   it('finds which of two accounts paid the bills, whenever its balance was entered', () => {
     for (const at of ['2030-01-02T10:00:00.000Z', '2030-01-03T10:05:00.000Z']) {
