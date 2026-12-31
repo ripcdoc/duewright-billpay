@@ -537,7 +537,7 @@ export function oneOff(db: Db, me: Person, input: OneOffInput): void {
       p.fromFundCents > 0 ? funds.find((f) => f.id === p.fundId)?.accountId ?? null : null, accountId);
   moveFundMoney(db, funds, home.funds, `Paid "${input.label}"`, me, { paymentId: input.id });
   if (row && plan) {
-    row.progress.otherSpentCents += from && from.accountId !== usual ? 0 : input.amountCents - p.fromFundCents;
+    row.progress.otherSpentCents += from && (from.source !== 'checking' || from.accountId !== usual) ? 0 : input.amountCents - p.fromFundCents;
     plan.livingCents -= livingCents;
     row.progress.livingSpentCents = (row.progress.livingSpentCents ?? 0) + livingCents;
     saveProgress(db, row);

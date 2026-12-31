@@ -339,3 +339,4 @@ Assumed, please confirm:
 3. Sending a test email does not ask for the password, because it only goes to the addresses already set.
 4. Only checked backups count for "Last good backup". The copy made before a database upgrade is not checked, so it does not count.
 5. The build uses exact versions of its tools and of the base image. Security updates to that image then arrive as Dependabot's monthly pull requests, and need a new release.
+6. Something unexpected that was paid from an untracked account never lowers what a session has left, also when nobody has said which account usually pays the bills. Paying a bill already worked that way.
